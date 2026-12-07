@@ -1,52 +1,112 @@
 # Entity Isolation Test Matrix
 
-Status: PLANNED — no test users, test records, or database changes have been created. Execution requires project owner approval (Sprint 0.2A), per Sprint 0.2 restrictions.
+Status: **EXECUTED** (Sprint 0.2A, 2026-12-08). The isolated test suite described in this document has been built, run, and reviewed. Execution command and environment are documented in [SESSION_HANDOVER.md](SESSION_HANDOVER.md#sprint-02a--security-testing-foundation-2026-12-08). Live/runtime results for the flagged risks are in [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02a--security-testing-foundation-live-reproduction-results-2026-12-08).
 
-## Synthetic test personas (not yet created)
+**A passing test is not, by itself, evidence that the application is secure.** Several of the 29 cases below are *defect-reproduction* tests: the assertion documents known-insecure behaviour, and the test passes *because* the application currently behaves insecurely. These are marked **DEFECT** in the classification column. A passing **SECURE** test enforces an expected security boundary. A passing **DOCUMENTS** test records existing application behaviour that is neither a confirmed defect nor a security boundary claim (a capability, a default, or a pending product decision).
 
-| Persona | Role | Entity grants | Module grants | Active | Notes |
+## Execution summary
+
+- Command: `npm run test:security -w @testron/api` (run from the repository root as a workspace script, or `npm run test:security` from `apps/api`).
+- Test file: [`apps/api/security-tests/entityIsolation.test.ts`](../../apps/api/security-tests/entityIsolation.test.ts).
+- Executed **twice** in direct succession: **29/29 passing both runs** — demonstrates repeatability.
+- Fixture reset mechanism: `seedSecurityTestData()` (called once in a top-level `beforeAll`) deletes all rows this fixture set owns (`UserModuleGrant`, `UserEntityAccess`, `EditAuditLog`, `QuotationLineItem`, `Quotation`, `LeadDocument`, `Activity`, `Lead`, `User`, `EntityCountry`, `Entity`, `NumberSequence`) and recreates them from scratch on every run, so the two executions started from an identical, deterministic state rather than relying on idempotent upserts. A small number of individual tests (permission revocation, P0-002) mutate a row mid-test and explicitly restore it before returning, so test order within the file does not matter.
+- Every test that asserts a denial (401/403/404) is followed, where the assertion itself does not already prove it, by the natural absence of any further successful mutation in that test — and three tests (permission revocation, P0-002) explicitly re-query the database after the denial to confirm no unauthorized state change occurred beyond the one the test itself made and then reverted.
+
+## Synthetic test personas (as implemented)
+
+Defined in [`apps/api/security-tests/fixtures/personas.ts`](../../apps/api/security-tests/fixtures/personas.ts); emails are fixed `@security-test.invalid` fixture values, never real addresses.
+
+| Persona key | Role | Entity grants | Module grants | Active | Notes |
 |---|---|---|---|---|---|
-| T-SUPER | super_admin | UAE + India (via `grantAllEntityAccess`) | all (implicit) | yes | Reuse the existing local synthetic admin, or a dedicated second super_admin |
-| T-ADMIN-UAE | admin | UAE only | default admin set | yes | |
-| T-ADMIN-IN | admin | India only | default admin set | yes | |
-| T-SALES-UAE | sales | UAE only | default sales set | yes | |
-| T-SALES-IN | sales | India only | default sales set | yes | |
-| T-NOACCESS | admin or sales | none (0 grants) | role default | yes | Reproduces the original Sprint 0.1 condition deliberately |
-| T-REVOKED | sales | granted then revoked mid-session | role default | yes | Requires two steps: grant, establish session, revoke, re-request |
-| T-INACTIVE | sales | UAE | role default | **no** (`active: false`) | |
-| T-ANON | — | — | — | — | No session/cookie at all |
+| `superAdmin` | super_admin | UAE + India (`grantAllEntityAccess`) | all (implicit, role-based bypass) | yes | |
+| `adminUae` | admin | UAE only | role-default admin set **+ explicit `quotation_sheets`** | yes | The explicit extra grant is the P0-004 reproduction fixture — see case 24 below |
+| `adminIndia` | admin | India only | role-default admin set | yes | |
+| `salesUae` | sales | UAE only | role-default sales set (`dashboard`, `leads`, `reminders`, `quotations` — no `reports`) | yes | |
+| `salesIndia` | sales | India only | role-default sales set | yes | |
+| `noAccess` | sales | none (0 grants) | role-default sales set | yes | Reproduces the original Sprint 0.1 condition deliberately |
+| `revoked` | sales | UAE (revoked and restored mid-test) | role-default sales set | yes | |
+| `inactive` | sales | UAE | role-default sales set | **no** (`active: false`) | |
+| *(unauthenticated)* | — | — | — | — | No persona row; tests send no session cookie at all |
 
-## Positive and negative test cases by module
+Planned personas **not** created in this pass: a second `admin`/`super_admin` pair for a true two-actor P0-003 reproduction (see "Outstanding — P0-003" below).
 
-| # | Module/endpoint | Persona | Expected result | Verifies |
+## Test cases, as implemented, with classification
+
+Classification: **SECURE** = enforces an expected security boundary (a passing test is good news). **DEFECT** = reproduces known-insecure behaviour (a passing test documents a live defect — do not read it as "secure"). **DOCUMENTS** = records existing, non-boundary behaviour (a capability, a default, session architecture, or a check too weak to prove the property it's named for).
+
+| # | Test (describe > it) | Classification | Expected result | Verifies / documents |
 |---|---|---|---|---|
-| 1 | `POST /api/auth/login` | T-INACTIVE | 401 Unauthorized | Inactive users cannot authenticate |
-| 2 | `POST /api/auth/login` | T-ANON (no body / wrong password) | 401, generic message | No user-existence disclosure via login error |
-| 3 | `GET /api/auth/me` | T-ANON | 401 | Baseline auth gate |
-| 4 | `PATCH /api/auth/entity` → UAE id | T-SALES-IN | 403 Forbidden | Cannot switch to an entity not granted |
-| 5 | `PATCH /api/auth/entity` → India id | T-SUPER | 200, `activeEntityId` = India | Super admin can switch between all granted entities |
-| 6 | `GET /api/dashboard` | T-NOACCESS | 403 "No entity access configured" | Reproduces/confirms the original Sprint 0.1 finding still holds for a genuinely-ungranted user (expected, correct behavior) |
-| 7 | `GET /api/leads` (active entity = UAE) | T-SALES-UAE | 200, only UAE leads owned by T-SALES-UAE | Sales scoping: entity + ownership |
-| 8 | `GET /api/leads` (active entity = UAE) | T-ADMIN-UAE | 200, all UAE leads (any owner) | Admin scoping: entity-wide, not ownership-limited |
-| 9 | `GET /api/leads/:id` for a UAE lead, while active entity = India | T-ADMIN-IN | 404 (not 403) | Cross-entity existence is not disclosed |
-| 10 | `GET /api/leads/:id` for a UAE lead owned by someone else, active entity = UAE | T-SALES-UAE | 403 Forbidden | Entity matches but ownership doesn't — correct 403 vs 404 distinction |
-| 11 | `POST /api/leads` with a country routed to India, active entity = UAE | T-ADMIN-UAE | 400/422 field error (country/entity mismatch) | Country-to-entity consistency enforced |
-| 12 | `GET /api/quotations/:leadId/changes` for a lead in the other entity | T-ADMIN-UAE (lead in India) | 404 | Confirms the router-exception route's own inline entity check |
-| 13 | `GET /api/quotations/:leadId/changes` as a user with no `quotations` module grant | T-SALES role with `quotations` grant removed | 403 | Confirms its internal module check (since this route skips the router-level `requireModule`) |
-| 14 | `GET /api/leads/:id/documents/:documentId/download` for a document on a lead in another entity | T-ADMIN-IN (doc on a UAE lead) | 404 | Document access inherits lead-level entity isolation |
-| 15 | `PATCH /api/auth/entity` → a just-deactivated entity the user still holds a grant to | T-ADMIN-UAE (UAE deactivated after grant) | **Currently 200 (confirms P0-002)** — expected secure result after fix: 403 | Live reproduction of P0-002 |
-| 16 | `GET /api/dashboard` while active entity is the just-deactivated one | T-ADMIN-UAE | **Currently 200 with normal data (confirms P0-002)** — expected after fix: request rejected or entity auto-switched away | Live reproduction of P0-002 |
-| 17 | Revoke T-REVOKED's only entity grant, then immediately repeat a previously-valid `GET /api/leads` with the same session cookie | T-REVOKED | 403 "No entity access configured" on the very next request | Confirms fresh-query revocation (no session-cache staleness) — see [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md) |
-| 18 | Deactivate T-ADMIN-UAE mid-session (another admin runs `PATCH /api/users/:id/active`), then repeat a request with T-ADMIN-UAE's old session cookie | T-ADMIN-UAE | 401, session destroyed | Confirms `requireAuth`'s fresh re-fetch + session destroy on deactivation |
-| 19 | Attempt to deactivate the last remaining `admin` while also, in a second request, deactivating the last remaining `super_admin` | Two admin-tier actors | **Expected to currently succeed on both — confirms P0-003** | Combined removal gap reproduction (requires careful setup; do not run against the only working admin account without a spare) |
-| 20 | `GET /api/quotation-sheets/preview?entity=india` | T-ADMIN-UAE (no India grant) | **Currently 200 with India's reference content (confirms P0-004)** — expected after fix: 403 or filtered | Live reproduction of P0-004 |
-| 21 | `GET /api/reports/edit-audit` | T-SALES-UAE | 403 (role-gated to admin/super_admin) | Role gate on audit log independent of entity/module |
-| 22 | `GET /api/reports?...` (pipeline tab) | T-SALES-UAE vs T-ADMIN-UAE | Sales sees only own-owner rows; admin sees full breakdown | Report-level role scoping, per [BUSINESS_RULES.md](../04-standards/BUSINESS_RULES.md) |
-| 23 | Two browser tabs, same session cookie: tab A switches to India, tab B (already on a UAE dashboard view) reloads | T-SUPER | Tab B now also shows India — not a bug, but confirms the cross-tab `activeEntityId` sharing behavior (REQ-ENT-06) | Documents actual UX behavior for the planning requirement |
-| 24 | CSV lead import (`POST /api/leads/import`) with a file containing rows for countries routed to the other entity | T-ADMIN-UAE | Import should route/reject per-row consistent with single-add behavior (entity derived from `activeEntityId(res)`, not file contents, per source) — confirm no row silently creates a lead in the wrong entity context | Bulk-operation entity isolation |
-| 25 | `GET /api/products` and `GET /api/products/manage` | T-SALES-UAE (should get 403 on `/manage`) vs T-ADMIN-UAE | Read-only vs manage-level module gate, entity-scoped either way | Module + entity isolation for products |
+| 1 | 1. Authentication > case 1: inactive user cannot log in | SECURE | 401 | Inactive users cannot authenticate |
+| 2 | 1. Authentication > case 2: wrong password returns generic 401 | SECURE | 401, generic message | No user-existence disclosure via login error |
+| 3 | 1. Authentication > case 3: unauthenticated `/api/auth/me` rejected | SECURE | 401 | Baseline auth gate |
+| 4 | 1. Authentication > case 3b: unauthenticated entity-gated route rejected | SECURE | 401 | Auth gate runs before any entity check |
+| 5 | 2. CSRF > rejects request with no CSRF token | SECURE | 403, "session expired" | CSRF enforcement on state-changing requests |
+| 6 | 2. CSRF > accepts request with correct CSRF token | DOCUMENTS | 200 | Confirms the CSRF mechanism itself works (positive control for case 5 — without this, case 5 could pass for the wrong reason) |
+| 7 | 3. Entity switching > case 4: cannot switch to an ungranted entity | SECURE | 403 | Entity-switch validates against the caller's own grants |
+| 8 | 3. Entity switching > case 5: super admin switches between granted entities | DOCUMENTS | 200, `activeEntityId` updates | Capability confirmation, not a boundary test |
+| 9 | 3. Entity switching > default entity on login | DOCUMENTS | `activeEntityId` = lowest granted entity id | Existing default-selection behaviour (relevant to REQ-ENT planning items) |
+| 10 | 4. Lead isolation > case 7: sales sees only own-entity, own-owner leads | SECURE | 200, filtered list | Entity + ownership scoping for `sales` |
+| 11 | 4. Lead isolation > case 8: admin sees all leads in active entity | DOCUMENTS | 200, includes fixture lead | Confirms intended admin scope (entity-wide, not ownership-limited) — a capability, not a boundary |
+| 12 | 4. Lead isolation > case 9: cross-entity lead → 404 | SECURE | 404 (not 403) | No cross-entity existence disclosure |
+| 13 | 4. Lead isolation > case 10: right entity, wrong owner → 403 | SECURE | 403 | Ownership check distinct from entity check |
+| 14 | 4. Lead isolation > direct record-ID manipulation (non-existent vs cross-entity) | SECURE | Identical status + body shape | Confirms a manipulated ID cannot be distinguished from a genuinely non-existent one |
+| 15 | 5. Quotation isolation > case 12: `/:leadId/changes` cross-entity → 404 | SECURE | 404 | The route's own inline entity check (bypasses router-level `requireModule`) |
+| 16 | 5. Quotation isolation > quotation detail reachable (own entity) | DOCUMENTS | 200 | Positive-path confirmation, not a boundary test |
+| 17 | 6. Document isolation > case 14: cross-entity document download → 404 | SECURE | 404 | Document access inherits lead-level entity isolation |
+| 18 | 6. Document isolation > right document, right entity succeeds | DOCUMENTS | 200 | Positive-path confirmation |
+| 19 | 7. Module/role enforcement > sales blocked from edit-audit export | SECURE | 403 | Role gate independent of entity/module |
+| 20 | 7. Module/role enforcement > no entity grants → 403 "No entity access configured" | SECURE | 403 | Reproduces/confirms the original Sprint 0.1 finding still holds for a genuinely-ungranted user (this is the *correct* behaviour for this persona, not the P0-001 defect — P0-001 was the local seed script bypassing this same correct check) |
+| 21 | 8. Permission revocation > revoking the only grant takes effect on the next request | SECURE | 403 on the very next request, no logout needed | Fresh-query authorization — no stale-permission caching |
+| 22 | 9. P0-002 > switching to a just-deactivated entity still succeeds | **DEFECT** | **200 (should be 403 once fixed)** | **Live reproduction of P0-002** — see "Assertion changes required on remediation" below |
+| 23 | 10. P0-003 > deactivating the only super_admin in isolation | DOCUMENTS (not a P0-003 reproduction — see below) | n/a (asserts only that the request was makeable) | Does **not** reproduce the combined-removal gap; see "Outstanding — P0-003" |
+| 24 | 11. P0-004 > UAE-only admin fetches India's preview template | **DEFECT** | **200 (should be 403/filtered once fixed)** | **Live reproduction of P0-004** — see "Assertion changes required on remediation" below |
+| 25 | 12. P0-R01 > entity switch in one request visible to a second request sharing the session cookie | DOCUMENTS (see "P0-R01 precise scope" below — not claimed as a confirmed defect) | 200, shared `activeEntityId` | Session-architecture behaviour pending a product decision (REQ-ENT-06) |
+| 26 | 13. Reports scoping > sales blocked from `/api/reports` (no module grant) | SECURE | 403 | Module-grant gate |
+| 27 | 13. Reports scoping > admin reads report summary | DOCUMENTS | 200 | Positive-path confirmation |
+| 28 | 13. Reports scoping > CSV export entity-scoped | SECURE | 200, no cross-entity company name in the CSV body | Export respects entity scoping |
+| 29 | 14. Concurrency > two concurrent requests, same session | DOCUMENTS (weak — see note) | Both 200 | **Note:** both requests target the *same* already-selected entity; this does not exercise a genuine race between two different `activeEntityId` values and should not be read as proof the application has no concurrent-request/stale-entity-context issue. No stronger concurrency test was attempted in this pass. |
 
-## Explicitly out of scope for this matrix (per instruction)
+## Assertion changes required on remediation
 
-- No test users, entities, or records are to be created until the project owner approves Sprint 0.2A.
-- No live execution of the above has occurred; "currently confirms P0-00x" entries reflect source-code analysis, not live test runs, and are marked **Confirmed (by source)** / **Not Yet Tested (live)** accordingly in [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md) — this matrix is the plan to close that live-testing gap once approved.
+These are the exact lines that must change — and only once the corresponding application fix has landed, never pre-emptively — per the standing instruction not to weaken or pre-adjust security assertions:
+
+- **P0-002** (`entityIsolation.test.ts`, describe block 9): `expect(res.status).toBe(200)` → `expect(res.status).toBe(403)`. The subsequent `expect(dashboard.status).toBe(200)` assertion will also need rethinking: if the fix blocks the *switch* itself, `activeEntityId` never changes to the deactivated entity, so there is no "now operating inside a deactivated entity" state left to probe via `/api/dashboard` in this test's current shape. A corrected version should additionally cover the complementary scenario — an entity deactivated *while already active* for a user's current session — which this test does not currently exercise.
+- **P0-004** (`entityIsolation.test.ts`, describe block 11): `expect(res.status).toBe(200)` → `expect(res.status).toBe(403)`, or an assertion on filtered/empty content if the chosen fix is to scope the response rather than reject it outright. Which of those the assertion should become depends on the remediation approach chosen — not on this test file.
+- **P0-R01**: no single assertion flip is possible here, because this is not classified as a defect pending a specific code fix — it is current session architecture, and remediation (if the project owner decides one is wanted) depends entirely on the product decision in REQ-ENT-06. If per-tab entity context is implemented via something other than a pure session value (e.g., a tab-scoped parameter), this test would need to be restructured, not just have its expected status changed.
+
+## Outstanding — P0-003 (deferred to Sprint 0.2C)
+
+The existing test (case 23 above) does **not** reproduce the P0-003 combined last-admin/last-super_admin removal gap. It only confirms that a request can be made; it makes no assertion about the combined-removal property at all. A true live reproduction requires:
+
+- **Two additional, dedicated personas** beyond the current eight: a second `admin` and a second `super_admin`, so that each role's "last remaining" count can be independently reduced to exactly one before the reproduction step, without touching the `superAdmin`/`adminUae`/`adminIndia` personas the rest of the matrix depends on.
+- **Two additional fixture steps**: (a) deactivate every `admin`-role user except one, (b) deactivate every `super_admin`-role user except one — so that going into the reproduction, there is exactly one of each.
+- **The reproduction itself**: two independent `PATCH /api/users/:id/active` requests — one deactivating the last remaining `admin`, one deactivating the last remaining `super_admin` — asserting that **both individually succeed** (confirming the gap: neither check is aware of the other role), leaving the combined admin-tier headcount at zero.
+- **A restore step** in a `finally` block reactivating both affected users, to keep the fixture set deterministic for repeated runs.
+
+This is deliberately not implemented in this pass, to avoid depleting the current fixture set's own admin-tier headcount for the other 28 test cases, several of which depend on `adminUae`/`adminIndia`/`superAdmin` remaining active throughout a single test run. **Execution is deferred to Sprint 0.2C** per instruction. P0-003 remains **Confirmed (by source)** / **Not Yet Tested (live)** in [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md).
+
+## P0-R01 — precise scope of what was and was not tested
+
+Per the instruction to document this precisely rather than claim more than was run:
+
+- **What was reproduced:** only the shared *session entity change* itself. One request ("tab A") switches `activeEntityId` via `PATCH /api/auth/entity`; a second, independent request carrying the same raw session cookie ("tab B") immediately observes the new `activeEntityId` on `GET /api/auth/me`. This is the entire scope of case 25.
+- **Stale form submission:** **not tested.** No test in this pass simulates a "tab B" that loaded a page under the old entity, then submits a form (e.g. creating a lead) after tab A has switched entities.
+- **Actual business record created/modified under the unintended entity:** **not tested.** No test in this pass creates or modifies a `Lead`, `Quotation`, `Activity`, or other business record from "tab B" after the entity switch, so there is no runtime evidence of a record actually landing in the wrong entity as a consequence of this shared state.
+- **Concurrent requests:** **not tested in this scenario.** Case 29 ("14. Concurrency") tests two simultaneous requests under a *single*, already-settled `activeEntityId` — it does not test a request racing an in-flight entity switch.
+- **Resulting database entity association:** no database row was created or inspected as part of this reproduction; the test only inspects the HTTP response body (`activeEntityId` in the `/me` payload), never a persisted record's `entityId` column.
+- **Remaining untested scenarios:** a stale-form-then-submit race; an actual record created under the "wrong" (just-switched-to) entity from a second tab's perspective; concurrent requests racing an in-flight `PATCH /api/auth/entity`; and whether the behaviour differs for two genuinely separate HTTP clients (e.g. two real browser tabs with WebSocket/SSE push, if any exists) versus this test's two sequential `supertest` requests reusing one cookie value.
+
+**Conclusion:** P0-R01 is confirmed only as "session-level `activeEntityId` is shared across requests using the same session cookie, with no per-tab isolation." It is **not** confirmed as "a wrong-entity business transaction can be produced" — that claim is not supported by any runtime evidence from this pass and is not made in [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md).
+
+## Cases from the original plan not implemented in this pass
+
+The original plan (Sprint 0.2) listed 25 candidate cases; this execution covers the core cross-cutting matrix in 29 concrete test cases but does not implement every originally-listed scenario. Explicitly deferred, not forgotten:
+
+- Country-to-entity consistency on lead creation (`POST /api/leads` with a mismatched country).
+- The `quotations`-module-removed variant of the `/:leadId/changes` inline check (only the entity-mismatch path was tested).
+- Mid-session deactivation of a user (as opposed to an entity) and the resulting session-destroy behaviour.
+- True two-actor P0-003 reproduction (see "Outstanding — P0-003" above).
+- CSV lead import entity-routing consistency.
+- `/api/products` and `/api/products/manage` module/entity gating.
+
+None of these affect the P0-002/P0-003/P0-004/P0-R01 results reported above; they are additional coverage for a future pass if the project owner wants it.

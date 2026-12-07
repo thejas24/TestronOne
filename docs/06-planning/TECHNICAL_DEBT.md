@@ -31,8 +31,12 @@
 
 ## Confirmed / observed (Sprint 0.2 — entity security investigation)
 
-- **Deactivated entities remain accessible to existing grant-holders** (P0-002, [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md)): `requireEntity` and `PATCH /api/auth/entity` never check `Entity.active`.
-- **Quotation-sheets `/preview` entity param is not grant-checked** (P0-004, same register): any user with the `quotation_sheets` module grant can preview another entity's reference template text regardless of their own entity grants. Low severity — fixture data, not customer data.
+- **Deactivated entities remain accessible to existing grant-holders** (P0-002, [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md)): `requireEntity` and `PATCH /api/auth/entity` never check `Entity.active`. **Runtime-confirmed (Sprint 0.2A, 2026-12-08)**, not just source-confirmed — see [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md).
+- **Quotation-sheets `/preview` entity param is not grant-checked** (P0-004, same register): any user with the `quotation_sheets` module grant can preview another entity's reference template text regardless of their own entity grants. Low severity — fixture data, not customer data. **Runtime-confirmed (Sprint 0.2A, 2026-12-08)** — see [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md).
+
+## Sprint 0.2A — follow-up test work (deferred to Sprint 0.2C)
+
+- **P0-003 true live reproduction not yet built**: the current test suite's P0-003 case only confirms a request can be made; it does not reproduce the combined last-admin/last-super_admin removal gap. A real reproduction needs two further dedicated personas (a second `admin`, a second `super_admin`) and two fixture steps reducing each role to exactly one active user before the reproduction — see [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md#outstanding--p0-003-deferred-to-sprint-02c) for the exact plan. Deliberately not built in Sprint 0.2A to avoid depleting the existing fixture set's admin-tier headcount for the other 28 cases.
 
 ## Open questions for the project owner
 

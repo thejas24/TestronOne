@@ -29,5 +29,9 @@ See [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md) and [DEFERRED_REQUIREME
 
 ## Sprint 0.2 follow-ups (2026-12-08)
 
-- P0-002 (deactivated entity still usable), P0-003 (combined last-admin/super_admin gap, carried over), P0-004 (quotation-sheets preview not entity-grant-checked) — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md). None corrected yet; awaiting Sprint 0.2A scope approval.
-- Live execution of [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md) — requires creating synthetic test users/records, not yet approved.
+- P0-002 (deactivated entity still usable), P0-003 (combined last-admin/super_admin gap, carried over), P0-004 (quotation-sheets preview not entity-grant-checked) — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md). None corrected yet.
+- ~~Live execution of [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md)~~ — done, Sprint 0.2A (2026-12-08): 29 test cases built and run twice (29/29 passing both runs). P0-002 and P0-004 runtime-confirmed; P0-R01 narrowly runtime-confirmed (session-level entity-change visibility only, not a confirmed wrong-entity transaction); P0-003 remains not runtime-tested.
+
+## Sprint 0.2C — P0-003 live reproduction (2026-12-08, deferred from Sprint 0.2A)
+
+- Build a true two-actor runtime reproduction of the combined last-admin/last-super_admin removal gap (P0-003), requiring two additional dedicated personas (a second `admin`, a second `super_admin`) and fixture steps to reduce each role to exactly one active user first. Not yet started. Exact plan: [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md#outstanding--p0-003-deferred-to-sprint-02c).
