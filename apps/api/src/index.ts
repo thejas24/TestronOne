@@ -62,8 +62,10 @@ if (bootMigratorsEnabled()) {
   console.log("Boot migrators skipped (RUN_BOOT_MIGRATORS=false or production default).");
 }
 
-const server = app.listen(port, () => {
-  console.log(`Testron API listening on http://localhost:${port}`);
+const host = process.env.HOST ?? "127.0.0.1";
+
+const server = app.listen(port, host, () => {
+  console.log(`Testron API listening on http://${host}:${port}`);
   startReminderCron();
 
   if (process.env.QUOTATION_PDF_WARM_ON_BOOT?.trim().toLowerCase() === "true") {

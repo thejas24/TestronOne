@@ -57,3 +57,22 @@ Prepared in response to the project owner's Phase 1B brief. Each step states wha
 - Step 11 needs an owner decision on importing the compiled frontend bundle into the approved workspace before feasibility can even be assessed.
 
 This plan is documentation only; no command in it has been run.
+
+## Phase 1B execution log (2026-12-07, owner-approved)
+
+Steps 1–3, 5–10 executed with owner approval; steps 4 and 11–13 resolved/blocked as noted below.
+
+1. Workspace baseline re-confirmed unchanged.
+2. Local git repo initialised (`git init`), no remote added; initial commit `91d94f5` made. `.env`, `*.sqlite`, `node_modules`, and the withheld `apps/api/prisma/seed.ts` / `reference/frontend/` were confirmed excluded before committing.
+3. Node.js left at 24.18.0 (satisfies `engines: >=22`); no nvm/volta found on this machine and installing one was treated as a separate system change, not bundled into this step. **Residual risk:** behaviour differences from production's 22.23.2 are untested.
+4. Non-issue in practice: root `workspaces` is the glob `"apps/*"`, not an explicit list, so `npm install` simply skipped the absent `apps/web` — no stub or edit needed.
+5. `npm install` run at the repo root (482 packages). `npm audit` reports 37 vulnerabilities (11 moderate, 22 high, 4 critical) in third-party dependencies — not reviewed further here; flag for a future dependency-audit task. Install scripts for `@prisma/client`, `prisma`, `esbuild`, `puppeteer` were skipped by the existing `allow-scripts` policy; Prisma client generation was run explicitly afterward and succeeded, so this did not block setup.
+6. `apps/api/.env` created (git-ignored) with dummy `SESSION_SECRET`/`ENQUIRY_SECRET`, `DATABASE_URL="file:./dev.local.sqlite"`, and all three outbound-email flags set to `false`.
+7. `prisma generate` then `prisma db push` run against that `.env` — created `apps/api/prisma/dev.local.sqlite` (git-ignored, new file, never touches any recovered/production database).
+8. Wrote a new local-only seed script, `apps/api/scripts/seed-local-dev.ts` (not the withheld/unreviewed `prisma/seed.ts`), creating exactly one synthetic `super_admin` user (`admin@local.test` / `LocalDev!2026`, bcrypt-hashed). Ran once successfully. `ensureEntities()` auto-seeded the two standard entities (UAE/India codes only — no real address/TRN/bank data) on first boot.
+9. Email/reminder flags confirmed `false` in `.env`; `RUN_BOOT_MIGRATORS` left at its development default (`true`) since the local database is brand new and empty, so the idempotent migrators are no-ops.
+10. `npm run build -w @testron/shared` (required once — `apps/api` imports its compiled `dist/`), then `npm run dev -w @testron/api`. Server booted clean on port 3001, health check (`GET /api/health`) returned 200, and `POST /api/auth/login` reached the route handler (CSRF cookie flow needs a browser/frontend to complete — not fully exercised via curl). Server was stopped after verification (`taskkill`).
+
+**Fixed (2026-12-07, owner-approved):** `app.listen(port, ...)` in [index.ts](../../apps/api/src/index.ts) had no host argument, so Node bound `0.0.0.0`/`::` (confirmed via `netstat`), not just `127.0.0.1`. Changed to `app.listen(port, host, ...)` with `host = process.env.HOST ?? "127.0.0.1"` — defaults to localhost-only for local dev, overridable via `HOST` env var if production needs a different bind address behind its reverse proxy. Re-verified via `netstat`: only `127.0.0.1:3001` listed, no `0.0.0.0`/`[::]` entries.
+
+11–13. **Still blocked**, unchanged from the plan above: the compiled frontend bundle is not present in this workspace, so it cannot be served, connectivity cannot be verified end-to-end, and login/functionality inspection has not been done through the actual UI. Login was only confirmed to reach the backend route, not completed through a browser session.
