@@ -84,6 +84,20 @@ STATUS OF DEFERRED/OPEN ITEMS, AS OF 2026-12-07:
 - SQL schema, tests and frontend references withheld.
 - Local Node.js version differs from production.
 
+## Sprint 0.1 — Entity architecture investigation (2026-12-08)
+
+Root cause of local "No entity access configured" found: the local seed script (`apps/api/scripts/seed-local-dev.ts`) created the synthetic `super_admin` without granting `UserEntityAccess` rows, unlike the application's own user-creation/promotion code paths which always do this for a super_admin. Not an application defect. Full findings: [ENTITY_MANAGEMENT.md](../03-modules/ENTITY_MANAGEMENT.md), [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md), [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+
+Minimum safe correction identified but **not executed** — awaiting project owner approval (see final report delivered this session).
+
+## Sprint 0.1A — correction applied, verified, awaiting commit approval (2026-12-08)
+
+Correction applied and fully verified (see [ENTITY_MANAGEMENT.md](../03-modules/ENTITY_MANAGEMENT.md#sprint-01a--correction-applied-and-verified-2026-12-08)): `seed-local-dev.ts` now grants full entity access via the app's own `grantAllEntityAccess()`. Pre-correction DB backup taken and checksummed in `backups/local-dev/` (git-excluded). Login, entity switching, and dashboard confirmed working for both UAE and India through the running local proxy; project owner manually confirmed browser login. Database diffed against the backup — only the two intended grant rows changed.
+
+Nine planning requirements (REQ-ENT-01..09) recorded in [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md) — not approved for implementation.
+
+Project owner confirmed manual browser verification successful. P0-001 marked RESOLVED LOCALLY in [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md). Sprint 0.1A changes committed locally (see commit hash below) — no remote configured. Both local services (backend on `127.0.0.1:3001`, frontend proxy on `127.0.0.1:5173`) left running per instruction. **Do not begin Sprint 0.2** until explicitly approved.
+
 ## Next session - resume here
 
 Phase 1B (Local Development Setup) — current objective:

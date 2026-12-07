@@ -105,6 +105,14 @@ Proposed not to make any Windows Firewall or system-level change, and the projec
 - Shutdown tested via `taskkill //F //PID <pid>` on both processes (found via `netstat -ano`); confirmed no listeners remain afterward (only transient `TIME_WAIT` socket entries).
 - No recovered compiled frontend file was modified. `apps/web` was not reconstructed.
 
+## Sprint 0.1A — local entity-access correction (2026-12-08)
+
+`apps/api/scripts/seed-local-dev.ts` was updated to call `grantAllEntityAccess()` after creating the synthetic super_admin, fixing the local "No entity access configured" error. See [ENTITY_MANAGEMENT.md](../03-modules/ENTITY_MANAGEMENT.md#sprint-01a--correction-applied-and-verified-2026-12-08) for the full root-cause, correction, and verification detail.
+
+A pre-correction backup of the local database lives at `backups/local-dev/` (git-excluded via `.gitignore`), taken with SQLite's native `.backup` command and verified with `PRAGMA integrity_check` and a recorded SHA256 checksum before the correction was applied. Session verification logs live at `logs/` (also git-excluded).
+
+Note: the project owner changed the synthetic local administrator's password after the original seed run described earlier in this document. The current password is known only to the project owner and is intentionally not recorded anywhere in this repository (source, docs, or seed scripts) — the seed script only sets an initial password on first creation (`update: {}` on the upsert never resets it on a later run).
+
 ### How to run it locally
 
 Start:

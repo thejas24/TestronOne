@@ -50,6 +50,7 @@ reference/frontend/
 tmp/
 tmp-preview/
 temp/
+logs/
 *.log
 
 # Operating system files

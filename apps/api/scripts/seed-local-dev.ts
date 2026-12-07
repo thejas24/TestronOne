@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { PrismaClient } from "@prisma/client";
+import { grantAllEntityAccess } from "../src/lib/userPermissions.js";
 
 const prisma = new PrismaClient();
 
@@ -9,7 +10,10 @@ const LOCAL_ADMIN_PASSWORD = "LocalDev!2026";
 async function main() {
   const passwordHash = await bcrypt.hash(LOCAL_ADMIN_PASSWORD, 12);
 
-  await prisma.user.upsert({
+  // update: {} — never resets credentials or other fields on a user that already exists,
+  // so LOCAL_ADMIN_PASSWORD only ever takes effect on first creation; it does not reflect
+  // a password changed later through the application itself.
+  const { id, email } = await prisma.user.upsert({
     where: { email: LOCAL_ADMIN_EMAIL },
     update: {},
     create: {
@@ -23,7 +27,12 @@ async function main() {
     },
   });
 
-  console.log(`Synthetic local admin ready: ${LOCAL_ADMIN_EMAIL} / ${LOCAL_ADMIN_PASSWORD}`);
+  // Mirrors what routes/users.ts and migratePromoteSuperAdmins.ts already do for a real
+  // super_admin: grant access to every currently-active entity. grantAllEntityAccess()
+  // upserts with `update: {}`, so re-running this script never duplicates grants.
+  await grantAllEntityAccess(id);
+
+  console.log(`Synthetic local admin ready: ${email} (password set on first creation only; unchanged by later runs)`);
 }
 
 main()

@@ -24,6 +24,11 @@
 - **Dual permission surfaces for users/permissions**: `/api/users` (role-gated CRUD with built-in default-grant logic) and `/api/permissions` (super_admin, direct grant editing) can both change the same `UserModuleGrant`/`UserEntityAccess` data through different code paths (`syncModuleGrantsForRole` vs. `updateUserPermissions`) — worth confirming they can't produce an inconsistent state if used interchangeably.
 - **`EditAuditLog` writers not yet located**: none of the route handlers read in this pass write to `EditAuditLog` directly, so the writes must happen inside shared lib functions (lead/quotation update paths) not yet read in full — audit coverage cannot yet be confirmed as complete.
 
+## Confirmed / observed (Sprint 0.1 — entity architecture)
+
+- **Local seed script skips `grantAllEntityAccess`**: `apps/api/scripts/seed-local-dev.ts` creates the synthetic `super_admin` directly via `prisma.user.upsert`, bypassing the entity-access grant step that `routes/users.ts` and `migratePromoteSuperAdmins.ts` both perform for a real super_admin. Root cause of the local "No entity access configured" error. Not an application defect — see [ENTITY_MANAGEMENT.md](../03-modules/ENTITY_MANAGEMENT.md) and [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md).
+- **No entity-level currency, numbering, or tax-rate fields**: `Entity` carries branding/legal/bank fields but no `currency`, no numbering-sequence linkage (`NumberSequence` exists in schema but is unused by current `leadNumber.ts`/`buildQuotationNumber` logic), and no stored default tax rate — all three are set per-quotation today, not derived from the active entity. Relevant to any future entity-specific numbering/tax requirement.
+
 ## Open questions for the project owner
 
 1. What is the intended behavior of `RUN_BOOT_MIGRATORS` in production vs. a fresh local database — should it ever run against a freshly-seeded local DB?
