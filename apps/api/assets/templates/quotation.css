@@ -1,0 +1,927 @@
+/* TE-QTN reference layout — colours #1f4e79, #1c9ad7, #404040, #595959 */
+:root {
+  --pdf-font-family: Calibri, "Segoe UI", Arial, Helvetica, sans-serif;
+  --pdf-font-display: 34pt;
+  --pdf-font-section: 17pt;
+  --pdf-font-body: 10pt;
+  /* Dense blocks — reference sizes; keeps tables/terms fitting without changing layout design */
+  --pdf-font-table: 8.5pt;
+  --pdf-font-terms: 8pt;
+  --pdf-font-icon: 16.9pt;
+}
+
+@page {
+  size: A4;
+  margin: 0;
+}
+
+@page sheet-p1 {
+  margin: 0.4in;
+}
+
+@page sheet-p2 {
+  margin: 0.4in;
+}
+
+@page sheet-p3 {
+  margin: 0.4in;
+}
+
+@page sheet-p4 {
+  margin: 0.4in;
+}
+
+@page sheet-p5 {
+  margin: 0.4in;
+}
+
+@page sheet-p6 {
+  margin: 0.4in;
+}
+
+@page sheet-p7 {
+  margin: 0.4in;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--pdf-font-family);
+  font-size: var(--pdf-font-body);
+  color: #404040;
+  line-height: 1.4;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.page {
+  width: 210mm;
+  height: 297mm;
+  position: relative;
+  overflow: hidden;
+  page-break-after: always;
+  background: #fff;
+}
+
+.page:last-child {
+  page-break-after: auto;
+}
+
+.page.sheet .sheet-body {
+  padding: 1mm 10mm 2mm;
+  height: calc(297mm - 28mm - 22mm);
+  overflow: hidden;
+}
+
+.page.sheet.sheet-p1 .sheet-body,
+.page.sheet.sheet-p2 .sheet-body,
+.page.sheet.sheet-p3 .sheet-body,
+.page.sheet.sheet-p4 .sheet-body,
+.page.sheet.sheet-p5 .sheet-body,
+.page.sheet.sheet-p6 .sheet-body,
+.page.sheet.sheet-p7 .sheet-body {
+  height: calc(297mm - 0.8in - 28mm - 22mm);
+  max-height: calc(297mm - 0.8in - 28mm - 22mm);
+}
+
+.page.page-flow .sheet-body {
+  height: auto;
+  min-height: calc(297mm - 28mm - 22mm);
+  overflow: visible;
+}
+
+.page.sheet.sheet-p1,
+.page.sheet.sheet-p2,
+.page.sheet.sheet-p3,
+.page.sheet.sheet-p4,
+.page.sheet.sheet-p5,
+.page.sheet.sheet-p6,
+.page.sheet.sheet-p7 {
+  width: calc(210mm - 0.8in);
+  height: calc(297mm - 0.8in);
+}
+
+.page.sheet.sheet-p1 {
+  page: sheet-p1;
+}
+
+.page.sheet.sheet-p2 {
+  page: sheet-p2;
+}
+
+.page.sheet.sheet-p3 {
+  page: sheet-p3;
+}
+
+.page.sheet.sheet-p4 {
+  page: sheet-p4;
+}
+
+.page.sheet.sheet-p5 {
+  page: sheet-p5;
+}
+
+.page.sheet.sheet-p6 {
+  page: sheet-p6;
+}
+
+.page.sheet.sheet-p7 {
+  page: sheet-p7;
+}
+
+.page.page-flow {
+  height: auto;
+  min-height: calc(297mm - 0.8in);
+  overflow: visible;
+}
+
+/* —— Cover (reference p0 — 794×1123px ≈ 210×297mm A4) —— */
+.cover-page {
+  width: 210mm;
+  height: 297mm;
+  padding: 0;
+  font-family: var(--pdf-font-family);
+  font-size: var(--pdf-font-body);
+}
+
+.cover-logo {
+  position: absolute;
+  left: 73.5mm;
+  top: 31.5mm;
+  width: 61.8mm;
+  height: auto;
+  display: block;
+}
+
+.cover-content-box {
+  position: absolute;
+  top: 122mm;
+  left: 42mm;
+  width: 126mm;
+  display: flex;
+  flex-direction: column;
+}
+
+.cover-rules-top {
+  flex: 0 0 auto;
+}
+
+.cover-rule-cyan {
+  width: 100%;
+  height: 0;
+  margin: 0;
+  border: none;
+  border-top: 3px solid #1c9ad7;
+}
+
+.cover-title-band {
+  flex: 1 1 auto;
+  min-height: 44mm;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 0 2mm;
+  box-sizing: border-box;
+}
+
+.cover-title {
+  margin: 0;
+  font-size: var(--pdf-font-display);
+  font-weight: 700;
+  color: #1f4e79;
+  letter-spacing: 0.14em;
+  line-height: 1.05;
+}
+
+.cover-tagline {
+  margin: 2mm 0 0;
+  font-size: var(--pdf-font-body);
+  font-style: italic;
+  color: #595959;
+  line-height: 1.35;
+}
+
+.cover-rule-gray {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 0;
+  margin: 0;
+  border: none;
+  border-top: 2px solid #d9d9d9;
+}
+
+.cover-meta {
+  flex: 0 0 auto;
+  padding-top: 11mm;
+  width: 100%;
+  font-size: var(--pdf-font-body);
+}
+
+.cover-meta-row {
+  display: grid;
+  grid-template-columns: 43mm 53mm;
+  padding: 1.1mm 0;
+  line-height: 1.3;
+  align-items: start;
+  margin-left: 15mm;
+}
+
+.cover-meta-row .label {
+  text-align: right;
+  font-weight: 700;
+  color: #1f4e79;
+  padding-right: 3mm;
+}
+
+.cover-meta-row .value {
+  color: #404040;
+}
+
+.cover-issuer {
+  position: absolute;
+  top: 242.8mm;
+  left: 12mm;
+  right: 12mm;
+  text-align: center;
+  font-size: var(--pdf-font-body);
+  color: #404040;
+  line-height: 1.35;
+}
+
+.cover-issuer .name {
+  font-weight: 700;
+  font-size: var(--pdf-font-body);
+  color: #1f4e79;
+  margin-bottom: 1.5mm;
+}
+
+.cover-issuer .address {
+  color: #404040;
+}
+
+.cover-issuer .license {
+  margin-top: 2mm;
+  font-size: var(--pdf-font-body);
+  color: #404040;
+}
+
+.cover-issuer .contacts {
+  margin-top: 2.5mm;
+  font-size: var(--pdf-font-body);
+}
+
+.cover-link {
+  color: #1c9ad7;
+  text-decoration: underline;
+}
+
+.cover-confidential {
+  position: absolute;
+  bottom: 11.5mm;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: var(--pdf-font-body);
+  font-weight: 400;
+  color: #a6a6a6;
+  letter-spacing: 0.38em;
+  text-transform: uppercase;
+}
+
+/* —— Sheet header (content pages — reference p1) —— */
+.sheet-header {
+  padding: 1.5mm 10mm 1.2mm;
+  border-bottom: 3px solid #1c9ad7;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  column-gap: 4mm;
+  box-sizing: border-box;
+}
+
+.sheet-header .header-logo {
+  grid-column: 1;
+  justify-self: start;
+  align-self: center;
+  width: 17mm;
+  height: auto;
+  display: block;
+}
+
+.sheet-header .header-issuer {
+  grid-column: 2;
+  align-self: center;
+  font-size: var(--pdf-font-body);
+  font-weight: 700;
+  color: #1f4e79;
+  text-align: center;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.sheet-header .header-meta {
+  grid-column: 3;
+  justify-self: end;
+  align-self: center;
+  text-align: right;
+}
+
+.sheet-header .header-quote {
+  font-size: var(--pdf-font-body);
+  color: #595959;
+  line-height: 1.35;
+  text-align: right;
+}
+
+.sheet-header .header-quote strong {
+  color: #595959;
+  font-weight: 400;
+}
+
+.sheet-header .header-date {
+  font-size: var(--pdf-font-body);
+  color: #595959;
+  padding-top: 1mm;
+  line-height: 1.35;
+  text-align: right;
+}
+
+.sheet-header .header-date strong {
+  color: #595959;
+  font-weight: 400;
+}
+
+/* —— Sheet footer (reference p1) —— */
+.sheet-footer-wrap {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+}
+
+.sheet-footer {
+  background: #1f4e79;
+  color: #fff;
+  padding: 2.5mm 10mm 2.5mm;
+  font-size: var(--pdf-font-body);
+  line-height: 1.45;
+}
+
+.sheet-footer .footer-line {
+  text-align: center;
+  margin-bottom: 1pt;
+}
+
+.sheet-footer-note {
+  text-align: center;
+  font-size: var(--pdf-font-body);
+  font-style: italic;
+  color: #595959;
+  padding: 1.8mm 10mm 2.5mm;
+  background: #fff;
+}
+
+/* —— Section title band (reference p1 — between header rule and lower rule) —— */
+.section-block {
+  margin-top: 0;
+  margin-bottom: 3mm;
+}
+
+.section-title-band {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 7mm;
+  padding: 1.2mm 0;
+  box-sizing: border-box;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 3mm;
+  margin: 0;
+  text-align: left;
+}
+
+.section-index {
+  font-size: var(--pdf-font-section);
+  font-weight: 700;
+  color: #1f4e79;
+  min-width: 8mm;
+  line-height: 1;
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: var(--pdf-font-section);
+  font-weight: 700;
+  color: #1f4e79;
+  line-height: 1.1;
+}
+
+.section-rule-cyan {
+  width: calc(100% + 20mm);
+  margin-left: -10mm;
+  height: 0;
+  margin-top: 0;
+  margin-bottom: 0;
+  border: none;
+  border-top: 3px solid #1c9ad7;
+}
+
+.subsection-head {
+  font-size: var(--pdf-font-body);
+  font-weight: 700;
+  color: #404040;
+  margin: 3.5mm 0 1.8mm;
+}
+
+.body-text {
+  font-size: var(--pdf-font-body);
+  color: #000;
+  line-height: 1.38;
+}
+
+.body-text p {
+  margin: 0 0 2.5pt;
+}
+
+.commercial-summary p + p {
+  margin-top: 7pt;
+}
+
+.competency-grid {
+  margin: 1.5mm 0 3mm;
+}
+
+.competency-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 5mm;
+  margin-bottom: 1.8mm;
+}
+
+.competency-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 1.5mm;
+  font-size: inherit;
+  color: #000;
+  line-height: 1.35;
+  min-height: 1.35em;
+}
+
+.bullet-mark {
+  color: #1c9ad7;
+  font-size: inherit;
+  line-height: 1.35;
+  flex-shrink: 0;
+}
+
+.industries-served {
+  font-size: inherit;
+  color: #000;
+  line-height: 1.38;
+  margin: 0;
+}
+
+.industry-sep {
+  font-weight: 700;
+  color: #404040;
+}
+
+.field-row {
+  font-size: inherit;
+  margin-bottom: 2.5pt;
+  line-height: 1.35;
+}
+
+.field-row .label {
+  font-weight: 700;
+  color: #404040;
+}
+
+.two-col-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6mm;
+  margin-bottom: 3mm;
+}
+
+/* —— Customer / quotation detail tables (reference p2) —— */
+.detail-section {
+  margin-bottom: 4mm;
+}
+
+table.detail-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--pdf-font-body);
+  line-height: 1.35;
+}
+
+table.detail-table th.detail-label,
+table.detail-table td.detail-value {
+  border: 1px solid #bfbfbf;
+  padding: 4pt 6pt;
+  vertical-align: top;
+  text-align: left;
+}
+
+table.detail-table th.detail-label {
+  width: 28%;
+  background: #f2f2f2;
+  font-weight: 700;
+  color: #1f4e79;
+}
+
+table.detail-table td.detail-value {
+  width: 72%;
+  background: #fff;
+  color: #000;
+  font-weight: 400;
+}
+
+.detail-link {
+  color: #1c9ad7;
+  text-decoration: underline;
+}
+
+.detail-placeholder {
+  font-style: italic;
+  color: #595959;
+}
+
+.detail-section-terms {
+  margin-bottom: 5mm;
+}
+
+.detail-section-bank .subsection-head {
+  margin-top: 1mm;
+}
+
+.bank-details-note {
+  font-size: var(--pdf-font-body);
+  font-style: italic;
+  color: #595959;
+  line-height: 1.35;
+  margin: 2.5mm 0 0;
+}
+
+/* —— Commercial offer table —— */
+.offer-intro {
+  font-size: var(--pdf-font-body);
+  color: #595959;
+  margin-bottom: 3mm;
+  line-height: 1.4;
+}
+
+table.offer-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: var(--pdf-font-table);
+  margin-bottom: 3mm;
+}
+
+table.offer-table thead th {
+  background: #1f4e79;
+  color: #fff;
+  font-weight: 700;
+  padding: 4pt 2pt;
+  text-align: left;
+  border: 1px solid #1f4e79;
+  font-size: var(--pdf-font-table);
+  overflow: hidden;
+}
+
+table.offer-table tbody td {
+  padding: 3pt 2pt;
+  border: 1px solid #bfbfbf;
+  vertical-align: top;
+  color: #404040;
+  font-size: var(--pdf-font-table);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  word-wrap: break-word;
+}
+
+table.offer-table tbody tr:nth-child(even) td {
+  background: #f2f2f2;
+}
+
+table.offer-table tfoot td {
+  padding: 3pt 2pt;
+  border: 1px solid #bfbfbf;
+  font-size: var(--pdf-font-table);
+  vertical-align: middle;
+}
+
+table.offer-table tfoot tr.offer-total-row td {
+  background: #fff;
+  color: #404040;
+}
+
+table.offer-table tfoot tr.offer-total-row td.offer-total-label,
+table.offer-table tfoot tr.offer-total-row .col-amount {
+  background: #f2f2f2;
+}
+
+table.offer-table tfoot td.offer-total-empty {
+  border-top: none;
+  border-bottom: none;
+  background: transparent;
+}
+
+table.offer-table tfoot tr.offer-table-rule-row td {
+  padding: 0;
+  height: 0;
+  line-height: 0;
+  border: none;
+  border-top: 1px solid #bfbfbf;
+  background: transparent;
+}
+
+table.offer-table tfoot .offer-total-label {
+  text-align: right;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+table.offer-table tfoot tr.offer-total-row .col-amount {
+  text-align: right;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+table.offer-table tfoot tr.offer-grand-total-row td {
+  background: #1f4e79;
+  color: #fff;
+  font-weight: 700;
+  border: 1px solid #1f4e79;
+  overflow: hidden;
+}
+
+table.offer-table tfoot tr.offer-grand-total-row td.offer-total-empty {
+  background: transparent;
+  border: none;
+}
+
+table.offer-table tfoot .offer-grand-label {
+  text-align: right;
+  white-space: normal;
+  padding: 4pt 6pt;
+}
+
+table.offer-table tfoot .offer-grand-value {
+  text-align: right;
+  white-space: nowrap;
+  padding: 4pt 6pt;
+}
+
+.offer-amount-note {
+  display: block;
+  text-align: center;
+  line-height: 1.25;
+  font-size: var(--pdf-font-table);
+  overflow-wrap: anywhere;
+}
+
+table.offer-table .col-no {
+  width: 4%;
+  text-align: center;
+}
+
+table.offer-table .col-desc {
+  width: 28%;
+}
+
+table.offer-table .col-material {
+  width: 10%;
+}
+
+table.offer-table .col-hsn {
+  width: 9%;
+}
+
+table.offer-table .col-qty {
+  width: 6%;
+  text-align: center;
+}
+
+table.offer-table .col-unit {
+  width: 6%;
+}
+
+table.offer-table .col-price {
+  width: 12%;
+  text-align: right;
+}
+
+table.offer-table .col-amount {
+  width: 14%;
+  text-align: right;
+}
+
+table.offer-table tfoot .col-price,
+table.offer-table tfoot .col-amount,
+table.offer-table tfoot .offer-total-label,
+table.offer-table tfoot .offer-grand-value {
+  white-space: nowrap;
+}
+
+.commercial-offer-note p + p {
+  margin-top: 7pt;
+}
+
+/* totals-block removed — totals live in offer-table tfoot */
+
+/* —— Why Testron grid (reference p5) —— */
+.why-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid #d9d9d9;
+  margin-bottom: 3mm;
+}
+
+.why-card {
+  border: 1px solid #d9d9d9;
+  background: #fff;
+  padding: 2.2mm 2.5mm 2.6mm;
+  text-align: center;
+  min-height: 26mm;
+}
+
+.why-icon {
+  color: #1c9ad7;
+  font-size: var(--pdf-font-icon);
+  line-height: 1;
+  margin-bottom: 2mm;
+}
+
+.why-card .why-title {
+  font-size: var(--pdf-font-body);
+  font-weight: 700;
+  color: #1f4e79;
+  margin-bottom: 2pt;
+  line-height: 1.25;
+}
+
+.why-card .why-body {
+  font-size: var(--pdf-font-body);
+  color: #404040;
+  line-height: 1.35;
+}
+
+.why-highlight {
+  color: #1c9ad7;
+  text-decoration: underline;
+}
+
+.sheet-p5 .section-block {
+  margin-bottom: 2mm;
+}
+
+.sheet-p5 .section-block + .section-block {
+  margin-top: 1mm;
+}
+
+.sheet-p5 .section-title-band {
+  min-height: 6mm;
+  padding: 0.8mm 0;
+}
+
+/* Terms moved to their own page, so the cards stretch to fill this sheet. */
+.sheet-p5 .sheet-body-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.sheet-p5 .why-grid {
+  flex: 1 1 auto;
+  grid-auto-rows: 1fr;
+  margin-bottom: 0;
+}
+
+.sheet-p5 .why-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.sheet-p5 .why-icon {
+  margin-bottom: 1mm;
+}
+
+.sheet-p5 .why-card .why-body {
+  line-height: 1.3;
+}
+
+.sheet-p6 .terms-clause {
+  margin-bottom: 2mm;
+}
+
+.sheet-p6 .terms-clause-body {
+  line-height: 1.34;
+}
+
+/* First terms page carries the section head; keep the band as compact as p5. */
+.sheet-p6 .section-block {
+  margin-bottom: 2mm;
+}
+
+.sheet-p6 .section-title-band {
+  min-height: 6mm;
+  padding: 0.8mm 0;
+}
+
+/* —— Standard terms columns —— */
+/* Balanced columns: Chromium splits whole clauses into two even columns. Terms
+   pagination models this height; see format.ts balancedColumnHeightMm. */
+.terms-columns {
+  column-count: 2;
+  column-fill: balance;
+  column-gap: 6mm;
+  margin-top: 1mm;
+}
+
+.terms-col {
+  min-width: 0;
+}
+
+.terms-clause {
+  margin-bottom: 2.5mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.terms-clause-title {
+  font-size: var(--pdf-font-terms);
+  font-weight: 700;
+  color: #1c9ad7;
+  margin-bottom: 1pt;
+  line-height: 1.3;
+}
+
+.terms-clause-body {
+  font-size: var(--pdf-font-terms);
+  color: #404040;
+  line-height: 1.38;
+}
+
+/* —— Terms (continued page) —— */
+.terms-text {
+  font-size: var(--pdf-font-body);
+  color: #404040;
+  line-height: 1.38;
+}
+
+.terms-text p {
+  margin: 0 0 2.5pt;
+}
+
+.acceptance-block {
+  margin-top: 0;
+  font-size: var(--pdf-font-body);
+  color: #404040;
+}
+
+.sheet-p7 .acceptance-block {
+  padding-top: 2mm;
+}
+
+.sheet-p7 .terms-columns + .acceptance-block {
+  margin-top: 4mm;
+  padding-top: 0;
+}
+
+.acceptance-block h3 {
+  font-size: var(--pdf-font-body);
+  color: #1f4e79;
+  margin: 0 0 3pt;
+  font-weight: 700;
+}
+
+.sig-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8mm;
+  margin-top: 5mm;
+}
+
+.sig-block .party {
+  font-weight: 700;
+  color: #1f4e79;
+  margin-bottom: 2pt;
+}

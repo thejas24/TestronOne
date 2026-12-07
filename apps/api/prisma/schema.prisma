@@ -1,0 +1,344 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Session {
+  sid       String   @id
+  data      String
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model Entity {
+  id                Int                @id @default(autoincrement())
+  code              String             @unique
+  name              String
+  active            Boolean            @default(true)
+  legalName         String             @default("")
+  address           String             @default("")
+  tradeLicense      String             @default("")
+  trn               String             @default("")
+  trnLabel          String             @default("TRN")
+  website           String             @default("")
+  email             String             @default("")
+  phone             String             @default("")
+  standardTermsText String             @default("")
+  bankDetailsText   String             @default("")
+  isFallback        Boolean            @default(false)
+  countries         EntityCountry[]
+  leads             Lead[]
+  userAccess           UserEntityAccess[]
+  products             Product[]
+  reminderDigestSends  ReminderDigestSend[]
+}
+
+model EntityCountry {
+  entityId Int
+  country  String
+  entity   Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@id([entityId, country])
+  @@unique([country])
+}
+
+model UserEntityAccess {
+  userId   Int
+  entityId Int
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entity   Entity @relation(fields: [entityId], references: [id], onDelete: Cascade)
+
+  @@id([userId, entityId])
+  @@index([entityId])
+}
+
+model UserModuleGrant {
+  userId Int
+  module String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, module])
+}
+
+model User {
+  id                 Int             @id @default(autoincrement())
+  name               String
+  email              String          @unique
+  password           String
+  role               String
+  jobTitle           String          @default("")
+  active             Boolean         @default(true)
+  mustChangePassword Boolean         @default(false)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  leads              Lead[]
+  leadOpens          LeadOpen[]
+  createdActivities  Activity[]      @relation("ActivityCreator")
+  editedActivities   Activity[]      @relation("ActivityEditor")
+  uploadedDocuments  LeadDocument[]
+  editAuditLogs      EditAuditLog[]
+  entityAccess         UserEntityAccess[]
+  moduleGrants         UserModuleGrant[]
+  preparedQuotations   Quotation[]          @relation("QuotationPreparer")
+  reminderDigestSends  ReminderDigestSend[]
+}
+
+model Lead {
+  id                       Int             @id @default(autoincrement())
+  entityId                 Int
+  entity                   Entity          @relation(fields: [entityId], references: [id])
+  leadNumber               String          @unique
+  customerName             String
+  companyName              String
+  companyAddress           String
+  city                     String
+  state                    String
+  country                  String
+  contactPerson            String
+  contactPersonDesignation String
+  email                    String
+  phone                    String
+  website                  String
+  industryType             String
+  reference                String
+  status                   String          @default("new")
+  ownerId                  Int
+  owner                    User            @relation(fields: [ownerId], references: [id])
+  notes                    String?
+  nextFollowUpAt           DateTime?
+  followUpTimezone         String?
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+  openedAt                 DateTime?
+  lostReason               String?
+  lostReasonNotes          String?
+  wonAt                    DateTime?
+  lostAt                   DateTime?
+  opens                    LeadOpen[]
+  activities               Activity[]
+  documents                LeadDocument[]
+  editAuditLogs            EditAuditLog[]
+  quotations               Quotation[]
+  quotationRevisionSnapshots QuotationRevisionSnapshot[]
+
+  @@index([status])
+  @@index([ownerId])
+  @@index([entityId])
+  @@index([wonAt])
+  @@index([lostAt])
+  @@index([entityId, nextFollowUpAt])
+  @@index([companyName])
+  @@index([customerName])
+}
+
+/// One row per year, e.g. key "LD-2026", holding the last lead sequence issued.
+model NumberSequence {
+  key   String @id
+  value Int    @default(0)
+}
+
+model LeadOpen {
+  leadId   Int
+  userId   Int
+  openedAt DateTime @default(now())
+  lead     Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([leadId, userId])
+  @@index([userId])
+}
+
+model Activity {
+  id           Int            @id @default(autoincrement())
+  leadId       Int
+  lead         Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  type         String
+  summary      String
+  createdBy    Int
+  creator      User           @relation("ActivityCreator", fields: [createdBy], references: [id])
+  editedAt     DateTime?
+  editedBy     Int?
+  editor       User?          @relation("ActivityEditor", fields: [editedBy], references: [id])
+  createdAt    DateTime       @default(now())
+  editAuditLogs EditAuditLog[]
+
+  @@index([leadId])
+  @@index([createdAt])
+}
+
+model LeadDocument {
+  id                Int      @id @default(autoincrement())
+  leadId            Int
+  lead              Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  uploadedBy        Int
+  uploader          User     @relation(fields: [uploadedBy], references: [id])
+  originalName      String
+  storedName        String
+  path              String
+  mimeType          String
+  size              Int
+  documentType      String   @default("quote")
+  quotationRevision Int?
+  createdAt         DateTime @default(now())
+
+  @@index([leadId])
+}
+
+model Product {
+  id          Int      @id @default(autoincrement())
+  entityId    Int
+  entity      Entity   @relation(fields: [entityId], references: [id])
+  code        String
+  description String
+  material    String   @default("")
+  hsnCode     String   @default("")
+  unit        String   @default("pcs")
+  /// Currency code → default unit price, e.g. { "AED": 1250, "USD": 340 }
+  prices      Json
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([entityId, code])
+  @@index([entityId])
+}
+
+model EditAuditLog {
+  id         Int       @id @default(autoincrement())
+  leadId     Int
+  lead       Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  activityId Int?
+  activity   Activity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+  editedBy   Int
+  editor     User      @relation(fields: [editedBy], references: [id])
+  editKind   String
+  changes    Json
+  createdAt  DateTime  @default(now())
+
+  @@index([leadId])
+}
+
+model Quotation {
+  id              Int                 @id @default(autoincrement())
+  leadId          Int                 @unique
+  quotationNumber String              @unique
+  revision        Int
+  status          String
+  currency        String
+  incoterms       String
+  validityDays    Int
+  paymentTerms    String
+  deliveryTerms   String
+  warrantyTerms   String
+  packingTerms    String
+  inspectionTerms String
+  originCountry   String
+  documentContent Json
+  commercialSummaryText      String @default("")
+  commercialOfferNote        String @default("")
+  issuerLegalName            String @default("")
+  issuerAddress              String @default("")
+  tradeLicense               String @default("")
+  trn                        String @default("")
+  trnLabel                   String @default("TRN")
+  website                    String @default("")
+  billingEmail               String @default("")
+  phone                      String @default("")
+  tagline                    String @default("")
+  manufacturingFacilityLabel String @default("")
+  subtotal        Float               @default(0)
+  taxAmount       Float?
+  taxPercent      Float?
+  grandTotal      Float               @default(0)
+  subtotalMinor   BigInt?
+  taxAmountMinor  BigInt?
+  grandTotalMinor BigInt?
+  preparedById    Int
+  preparedBy      User                @relation("QuotationPreparer", fields: [preparedById], references: [id])
+  releasedAt      DateTime?
+  sentAt          DateTime?
+  outcomeAt       DateTime?
+  outcomeReason   String?
+  wizardStep      Int                 @default(0)
+  issuingEntityCode String            @default("")
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  lead            Lead                @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lineItems       QuotationLineItem[]
+
+  @@index([status])
+}
+
+model QuotationLineItem {
+  id          Int       @id @default(autoincrement())
+  quotationId Int
+  sortOrder   Int
+  description String
+  material    String
+  hsnCode     String
+  qty         Float
+  unit        String
+  unitPrice   Float
+  lineTotal   Float
+  unitPriceMinor BigInt?
+  lineTotalMinor BigInt?
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+
+  @@index([quotationId])
+}
+
+/// Commercial freeze of a released quotation revision (Phase 43). Not full documentContent.
+model QuotationRevisionSnapshot {
+  id                Int      @id @default(autoincrement())
+  leadId            Int
+  lead              Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  revision          Int
+  quotationNumber   String
+  issuingEntityCode String
+  currency          String
+  taxPercent        Float?
+  taxAmount         Float?
+  subtotal          Float
+  grandTotal        Float
+  subtotalMinor     BigInt?
+  taxAmountMinor    BigInt?
+  grandTotalMinor   BigInt?
+  paymentTerms      String
+  deliveryTerms     String
+  warrantyTerms     String
+  validityDays      Int
+  lineItems         Json
+  releasedAt        DateTime
+  createdAt         DateTime @default(now())
+
+  @@unique([leadId, revision])
+  @@index([leadId])
+}
+
+/// Global wizard field visibility map (heading id → hidden | readonly | editable).
+model QuotationWizardLayout {
+  id              Int      @id @default(1)
+  headings        Json
+  wizardStepEpoch Int      @default(0)
+  updatedAt       DateTime @updatedAt
+}
+
+/// One row per owner/entity/day when a follow-up digest email was sent.
+model ReminderDigestSend {
+  id        Int      @id @default(autoincrement())
+  sentOn    String
+  ownerId   Int
+  entityId  Int
+  leadCount Int
+  createdAt DateTime @default(now())
+  owner     User     @relation(fields: [ownerId], references: [id])
+  entity    Entity   @relation(fields: [entityId], references: [id])
+
+  @@unique([sentOn, ownerId, entityId])
+  @@index([sentOn])
+}

@@ -1,0 +1,65 @@
+# Dependencies
+node_modules/
+
+# Generated application files
+dist/
+build/
+coverage/
+.vite/
+.cache/
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+.npmrc
+secrets/
+credentials/
+
+# Databases
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.db
+*.db-*
+*.db3
+
+# Production and customer data
+data/
+uploads/
+backups/
+Production-Backup/
+
+# Archives
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+
+# Unreviewed recovery material
+apps/api/prisma/seed.ts
+apps/api/assets/reference/
+reference/frontend/
+
+# Temporary files
+tmp/
+tmp-preview/
+temp/
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+._*
+
+# IDE and local AI configuration
+.vscode/
+.idea/
+.claude/settings.local.json
+CLAUDE.local.md

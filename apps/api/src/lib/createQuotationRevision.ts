@@ -1,0 +1,100 @@
+import type { Lead } from "@prisma/client";
+import {
+  isQuotationRevisionReason,
+  type PublicUser,
+  type QuotationRevisionReason,
+} from "@testron/shared";
+import { buildQuotationNumber } from "./leadNumber.js";
+import { transitionStatus } from "./leadStatus.js";
+import { prisma } from "./prisma.js";
+import {
+  freezeQuotationRevisionSnapshot,
+  quotationRevisionSnapshotExists,
+  QuotationSnapshotError,
+} from "./quotationRevisionSnapshot.js";
+
+export class QuotationRevisionError extends Error {
+  field?: string;
+  status: number;
+
+  constructor(message: string, options?: { field?: string; status?: number }) {
+    super(message);
+    this.name = "QuotationRevisionError";
+    this.field = options?.field;
+    this.status = options?.status ?? 400;
+  }
+}
+
+function bumpReleasedQuote(
+  existing: { id: number; revision: number },
+  leadNumber: string,
+) {
+  const revision = existing.revision + 1;
+  return prisma.quotation.update({
+    where: { id: existing.id },
+    data: {
+      status: "draft",
+      revision,
+      quotationNumber: buildQuotationNumber(leadNumber, revision),
+      releasedAt: null,
+      sentAt: null,
+      outcomeAt: null,
+      outcomeReason: null,
+      wizardStep: 0,
+    },
+  });
+}
+
+/** Move the lead back to Quotation when needed, then bump a released quote into a new draft. */
+export async function createQuotationRevision(
+  lead: Lead,
+  actor: PublicUser,
+  reason: string,
+) {
+  if (!isQuotationRevisionReason(reason)) {
+    throw new QuotationRevisionError("Select Negotiation or Re-Quote.", { field: "reason" });
+  }
+  if (!lead.leadNumber) {
+    throw new QuotationRevisionError("Lead has no lead number", { field: "lead" });
+  }
+  if (lead.status === "won" || lead.status === "lost") {
+    throw new QuotationRevisionError("This lead is closed. A revision cannot reopen it.", {
+      field: "status",
+    });
+  }
+  if (lead.status !== "quotation_released" && lead.status !== "quotation") {
+    throw new QuotationRevisionError("Only a quotation in this pipeline can be revised.", {
+      field: "status",
+    });
+  }
+
+  const existing = await prisma.quotation.findUnique({ where: { leadId: lead.id } });
+  if (!existing) {
+    throw new QuotationRevisionError("Quotation not found", { status: 404 });
+  }
+  if (
+    existing.status !== "released" &&
+    existing.status !== "accepted" &&
+    existing.status !== "rejected" &&
+    existing.status !== "expired"
+  ) {
+    throw new QuotationRevisionError("Only a released quotation can be revised", { field: "status" });
+  }
+
+  if (!(await quotationRevisionSnapshotExists(existing.leadId, existing.revision))) {
+    try {
+      await freezeQuotationRevisionSnapshot(existing.id);
+    } catch (cause) {
+      const message =
+        cause instanceof QuotationSnapshotError ? cause.message : "Could not save revision snapshot.";
+      throw new QuotationRevisionError(message, { field: "quotation", status: 500 });
+    }
+  }
+
+  const revisionReason: QuotationRevisionReason = reason;
+  if (lead.status === "quotation_released") {
+    await transitionStatus(lead, "quotation", actor, revisionReason);
+  }
+
+  return bumpReleasedQuote(existing, lead.leadNumber);
+}
