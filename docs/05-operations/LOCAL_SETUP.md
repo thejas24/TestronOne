@@ -76,3 +76,43 @@ Steps 1–3, 5–10 executed with owner approval; steps 4 and 11–13 resolved/b
 **Fixed (2026-12-07, owner-approved):** `app.listen(port, ...)` in [index.ts](../../apps/api/src/index.ts) had no host argument, so Node bound `0.0.0.0`/`::` (confirmed via `netstat`), not just `127.0.0.1`. Changed to `app.listen(port, host, ...)` with `host = process.env.HOST ?? "127.0.0.1"` — defaults to localhost-only for local dev, overridable via `HOST` env var if production needs a different bind address behind its reverse proxy. Re-verified via `netstat`: only `127.0.0.1:3001` listed, no `0.0.0.0`/`[::]` entries.
 
 11–13. **Still blocked**, unchanged from the plan above: the compiled frontend bundle is not present in this workspace, so it cannot be served, connectivity cannot be verified end-to-end, and login/functionality inspection has not been done through the actual UI. Login was only confirmed to reach the backend route, not completed through a browser session.
+
+## Phase 1B frontend integration (2026-12-07, owner-approved)
+
+The project owner verified and transferred the recovered compiled frontend into `reference/frontend/` (37 files, SHA256-verified, git-excluded at `.gitignore` line 47). Preliminary screening found only relative `/api/*` fetch paths, no baked-in base URL, no production domain references, no telemetry. This unblocked steps 11–13 above.
+
+### What was built
+
+- **[scripts/local-frontend-server.mjs](../../scripts/local-frontend-server.mjs)** — a small local-only Express script (no new dependency installed; `express` was already a backend dependency, hoisted to the root `node_modules`). It:
+  - Serves `reference/frontend/` as static files, unmodified.
+  - Proxies `/api/*` to `http://127.0.0.1:3001` using Node's built-in `http` module, piping the request and response streams directly so method, headers, cookies, query string, body and response headers (including `Set-Cookie`) all pass through unchanged.
+  - Falls back to `index.html` for any other route (SPA/React Router support).
+  - Binds to `127.0.0.1` only, port `5173` by default (`FRONTEND_PORT` env var to override).
+- **`apps/api/.env`**: `WEB_ORIGIN` changed from `http://localhost:5173` to `http://127.0.0.1:5173` to match the frontend's actual origin (the `localhost` vs `127.0.0.1` origin mismatch would otherwise affect CORS/cookie behaviour on any direct cross-origin call, even though the proxy itself makes same-origin browser traffic).
+- **`package.json`**: added a `local:recovered-frontend` script (`npm run local:recovered-frontend`) that builds the shared package then starts both the backend and the local frontend server together via the existing `concurrently` dev dependency. The original `dev`/`build` scripts (which reference the still-missing `apps/web`) were left untouched.
+
+### Outbound network restriction decision
+
+Proposed not to make any Windows Firewall or system-level change, and the project owner approved. Verified basis for that: both services bind to `127.0.0.1` only; `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS` are unset so `smtpConfigured()` in [mailer.ts](../../apps/api/src/lib/mailer.ts) returns false and no outbound SMTP connection can be opened; all three email-trigger flags are `false`; `QUOTATION_PDF_WARM_ON_BOOT=false`; and a full grep of `apps/api/src` for `fetch(`, `axios`, `http.request`, `https.request` found zero outbound call sites in the application code.
+
+### Verification performed
+
+- `netstat` confirmed both the backend (3001) and frontend (5173) listen only on `127.0.0.1`, never `0.0.0.0`/`[::]`.
+- Frontend `index.html` (200), a static asset (200), and a non-existent SPA route (200, served `index.html`) all verified via curl.
+- `/api/health` returns identical JSON through the proxy (`127.0.0.1:5173/api/health`) and directly (`127.0.0.1:3001/api/health`).
+- Full session/CSRF/login flow verified end-to-end through the proxy with a cookie jar: seeded the CSRF cookie via `GET /api/auth/me`, posted `X-CSRF-Token` + credentials to `/api/auth/login` with the existing synthetic `admin@local.test` account, received a `200` with the user object, and confirmed `GET /api/auth/me` returns the authenticated session afterward. No CSRF, authentication or production security control was weakened to make this work — the frontend bundle's own existing cookie/CSRF-header handling was used as-is.
+- Combined `npm run local:recovered-frontend` startup script tested: both services start, bind correctly, and respond.
+- Shutdown tested via `taskkill //F //PID <pid>` on both processes (found via `netstat -ano`); confirmed no listeners remain afterward (only transient `TIME_WAIT` socket entries).
+- No recovered compiled frontend file was modified. `apps/web` was not reconstructed.
+
+### How to run it locally
+
+Start:
+```
+npm run local:recovered-frontend
+```
+Then open **http://127.0.0.1:5173** in a browser and log in with the existing synthetic administrator account (credentials were set up in the step 8 log above and are not repeated here — see [SESSION_HANDOVER.md](../06-planning/SESSION_HANDOVER.md) or re-derive from `apps/api/scripts/seed-local-dev.ts`, which does not hardcode a different value than what you already have).
+
+Stop:
+- If run in an interactive terminal: `Ctrl+C` once (stops both via `concurrently`).
+- If started detached/backgrounded: find the PIDs on ports 3001 and 5173 (`netstat -ano | findstr "3001 5173"` in PowerShell, or `netstat -ano | grep -E ":5173|:3001"` in bash) and stop each with `taskkill /F /PID <pid>`.

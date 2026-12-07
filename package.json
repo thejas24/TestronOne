@@ -15,7 +15,8 @@
     "db:push": "npm run db:push -w @testron/api",
     "db:seed": "npm run db:seed -w @testron/api",
     "setup": "npm install && npm run db:generate && npm run db:push",
-    "reminders:send": "npm run reminders:send -w @testron/api --"
+    "reminders:send": "npm run reminders:send -w @testron/api --",
+    "local:recovered-frontend": "npm run build -w @testron/shared && concurrently -n api,frontend -c cyan,magenta \"npm run dev -w @testron/api\" \"node scripts/local-frontend-server.mjs\""
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
