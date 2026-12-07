@@ -26,3 +26,8 @@ See [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md) and [DEFERRED_REQUIREME
 - ~~Diagnose and correct local "No entity access configured" for the synthetic super_admin~~ — done and verified (P0-001 RESOLVED LOCALLY), see [ENTITY_MANAGEMENT.md](../03-modules/ENTITY_MANAGEMENT.md) and [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md).
 - REQ-ENT-01 through REQ-ENT-09 (entity currency, numbering, tax, timezone, financial year, tab isolation, last-admin protection, access revocation, config audit) — recorded in [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md), not scheduled.
 - P0-R02 (cross-entity scoping verified by source reading only, not live black-box testing) — a follow-up pass with two real entity-scoped non-admin users is recommended before this is closed out.
+
+## Sprint 0.2 follow-ups (2026-12-08)
+
+- P0-002 (deactivated entity still usable), P0-003 (combined last-admin/super_admin gap, carried over), P0-004 (quotation-sheets preview not entity-grant-checked) — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md). None corrected yet; awaiting Sprint 0.2A scope approval.
+- Live execution of [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md) — requires creating synthetic test users/records, not yet approved.

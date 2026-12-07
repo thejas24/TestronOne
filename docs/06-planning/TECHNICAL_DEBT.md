@@ -29,6 +29,11 @@
 - **Local seed script skips `grantAllEntityAccess`**: `apps/api/scripts/seed-local-dev.ts` creates the synthetic `super_admin` directly via `prisma.user.upsert`, bypassing the entity-access grant step that `routes/users.ts` and `migratePromoteSuperAdmins.ts` both perform for a real super_admin. Root cause of the local "No entity access configured" error. Not an application defect — see [ENTITY_MANAGEMENT.md](../03-modules/ENTITY_MANAGEMENT.md) and [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md).
 - **No entity-level currency, numbering, or tax-rate fields**: `Entity` carries branding/legal/bank fields but no `currency`, no numbering-sequence linkage (`NumberSequence` exists in schema but is unused by current `leadNumber.ts`/`buildQuotationNumber` logic), and no stored default tax rate — all three are set per-quotation today, not derived from the active entity. Relevant to any future entity-specific numbering/tax requirement.
 
+## Confirmed / observed (Sprint 0.2 — entity security investigation)
+
+- **Deactivated entities remain accessible to existing grant-holders** (P0-002, [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md)): `requireEntity` and `PATCH /api/auth/entity` never check `Entity.active`.
+- **Quotation-sheets `/preview` entity param is not grant-checked** (P0-004, same register): any user with the `quotation_sheets` module grant can preview another entity's reference template text regardless of their own entity grants. Low severity — fixture data, not customer data.
+
 ## Open questions for the project owner
 
 1. What is the intended behavior of `RUN_BOOT_MIGRATORS` in production vs. a fresh local database — should it ever run against a freshly-seeded local DB?

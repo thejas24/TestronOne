@@ -1,0 +1,65 @@
+# Entity Security Model
+
+Status: VERIFIED from source inspection, 2026-12-08 (Sprint 0.2). Read-only investigation — no application source, database, or schema was modified. No test users or records were created.
+
+## Architecture summary
+
+Authorization is layered per request, re-evaluated fresh every time (no stale session cache for permissions):
+
+1. **`requireAuth`** — re-fetches the `User` row from the DB on every request (not from session data), checks `active`; destroys the session if the user is gone or inactive. Role changes and deactivation take effect on the very next request, with no propagation delay.
+2. **`requireFreshPassword`** — blocks further access if `mustChangePassword` is set (not investigated further in this pass — out of scope of entity isolation).
+3. **`requireRole(...)`** — static role allow-list per router.
+4. **`requireEntity`** — fetches `UserEntityAccess` fresh every request; resolves/validates `req.session.activeEntityId` against the current grant list; defaults to the lowest granted entity ID if the session's value is missing or no longer granted. No `super_admin` bypass — super_admin relies on real grant rows (see [ENTITY_MANAGEMENT.md](../03-modules/ENTITY_MANAGEMENT.md)).
+5. **`requireModule(module)`** — fetches `UserModuleGrant` fresh every request; `super_admin` is bypassed explicitly in code.
+6. **Record-level checks** — `canAccessLead`/`loadAccessibleLead` ([lib/leadAccess.ts](../../apps/api/src/lib/leadAccess.ts)) and `assertQuotationLeadAccess`/`getQuotationChanges` additionally check `lead.entityId === activeEntityId` (404 if not — avoids disclosing cross-entity record existence) and, for non-admin roles, `lead.ownerId === user.id` (403 if not).
+
+Because every layer re-queries the database on every request, there is no permission-caching gap: entity/module-grant revocation, role changes, and deactivation are all effective immediately, without needing an explicit session-invalidation call (though `invalidateUserSessions()` is additionally called for deactivation/password/role changes via `/api/users`, as defense-in-depth).
+
+## Verified-safe patterns
+
+- **No cross-entity existence disclosure**: every lead/quotation-by-ID lookup inspected (`loadAccessibleLead`, `assertQuotationLeadAccess`, `getQuotationChanges`) returns `404` (not `403`) when the record belongs to a different entity than the caller's active one — a user cannot distinguish "doesn't exist" from "exists in another entity."
+- **Fresh-query authorization**: no permission layer reads from session-cached role/grants; all are re-queried per request (see Architecture summary).
+- **Document access**: download/view/delete of lead documents all re-check `loadAccessibleLead` first, then scope the document query itself by `leadId`, before touching the filesystem.
+- **Entity switch validation**: `PATCH /api/auth/entity` validates the requested entity ID against the caller's own grants before accepting it (403 otherwise) — no arbitrary entity-ID injection found.
+- **Last-admin/last-super_admin protection**: `/api/users` blocks deactivating or demoting the last active `admin` or the last active `super_admin`, checked independently per role (see gap below).
+- **Lead creation entity consistency**: `POST /api/leads` and `PATCH /api/leads/:id` both re-derive the entity from the submitted country and reject if it doesn't match the caller's active entity — a user cannot create/move a lead into an entity context inconsistent with the country routing.
+
+## Confirmed gaps
+
+### G-01: Deactivated entities are not blocked by `requireEntity` or the entity-switch endpoint
+
+`requireEntity` ([middleware/requireEntity.ts](../../apps/api/src/middleware/requireEntity.ts)) only checks `UserEntityAccess` grants, never joining or filtering on `Entity.active`. `PATCH /api/auth/entity` ([routes/auth.ts:182-218](../../apps/api/src/routes/auth.ts)) likewise only validates the requested entity ID against the user's grants, not against `Entity.active`. A user who already holds a grant to an entity that is later deactivated can continue switching into it, and continue creating/reading/updating leads, quotations, products, and reports scoped to it — "deactivate" only stops *new* grants and blocks deactivating/reassigning via the admin UI's own guardrails (which check `active` there), it does not retroactively revoke access for existing grant-holders.
+
+### G-02: Combined admin+super_admin removal (carried over, re-confirmed)
+
+Already tracked in [TECHNICAL_DEBT.md](../06-planning/TECHNICAL_DEBT.md). `wouldRemoveLastAdmin`/`wouldRemoveLastSuperAdmin` check their own role count independently — two separate requests, one against the last `admin` and one against the last `super_admin`, could each pass validation individually and together leave the org with no admin-tier user.
+
+### G-03: Entity-access revocation has no forced session/entity re-pick
+
+Revoking a user's only remaining grant to their *currently active* entity via `PUT /api/permissions/users/:id` does not force `req.session.activeEntityId` to re-resolve immediately — but because `requireEntity` re-validates `grantedIds.includes(activeEntityId)` on every subsequent request and falls back to the first remaining granted entity (or 403s if none remain), this self-corrects on the user's very next request. Not a security gap in itself, but the user's *current* request in flight at the moment of revocation (if any) was authorized under the old grant — an inherent, extremely narrow race window common to this style of fresh-check authorization, not unique to this app. Classified as a potential risk, not a confirmed defect.
+
+## Not yet tested (requires live requests against real multi-role data — see test matrix)
+
+- Actual behavior when switching to, or being routed into, a deactivated entity end-to-end (code read confirms the gap exists in the checked code paths; not exercised live in this pass, since creating test data/users was explicitly deferred to Sprint 0.2A).
+- Concurrent/race-condition behavior under simultaneous requests (code reading cannot confirm timing-dependent behavior).
+- Bulk CSV lead import's entity-scoping behavior under a crafted file (code shows entity is taken from `activeEntityId(res)`, not from file contents, which looks safe, but was not exercised).
+- Quotation-sheets `/preview` route — **now confirmed** (not merely flagged) as P0-004 in [P0_RISK_REGISTER.md](../06-planning/P0_RISK_REGISTER.md): it accepts an arbitrary `entity` query param, gated only by the `quotation_sheets` module grant, not by the caller's own `UserEntityAccess` grants. Low severity — fixture/reference content, not real customer data.
+
+## Future architecture compatibility (Sprint 0.2 assessment — no design/implementation)
+
+| Planned requirement | Compatibility with current entity model |
+|---|---|
+| Customer company master | Additive — new model, no collision with `Entity` |
+| Shared company identity with entity-specific access/commercial profiles | Needs a `CompanyEntityAccess`-style join, structurally analogous to `UserEntityAccess` — no architectural blocker |
+| Company branches across multiple countries | Additive; would reuse the existing country-matching pattern (`EntityCountry`) as a model, not the same table |
+| Multiple contacts/enquiries per company | Additive — new `Contact`/`Enquiry` models |
+| Country-specific compliance information | Already has a precedent at the `Entity` level (`trn`, `tradeLicense`); a Company-level equivalent is structurally the same shape |
+| Company duplicate detection without disclosure | The existing 404-on-cross-entity pattern is a good precedent to extend — duplicate checks should be designed to confirm "a match exists" only within the caller's authorized scope, following the same no-leak principle already used for leads |
+| Separate incoming enquiry inbox | No existing model — today's `PublicEnquiry` flow goes directly to `Lead`; new work |
+| Mandatory company assignment before lead progression | Would need a new NOT-NULL-after-a-point `companyId` on `Lead`, with migration of existing rows — compatible, needs a migration plan |
+| Entity-specific configurable Company/Lead/Quotation numbering | Current numbering is global (`buildLeadNumber`/`buildQuotationNumber`); `NumberSequence` exists but is unused by current logic — would need real design work, not just a flag flip |
+| Entity-specific currency/tax configuration | `Entity` has no `currency`/tax-rate fields today (REQ-ENT-01/03) — additive, no blocker |
+| Company-centric dashboards/reporting/exports | The existing `activeEntityId`-scoped query pattern (`visibleLeadWhere`, `dashboardStats`) generalizes reasonably to an added `companyId` filter — no redesign of the authorization layer needed, just additional `where` clauses |
+| Future orders/invoices/payments/ERP modules | No assessment possible from the current schema — out of scope for this entity-focused pass |
+
+No implementation of any of the above was performed.

@@ -96,7 +96,15 @@ Correction applied and fully verified (see [ENTITY_MANAGEMENT.md](../03-modules/
 
 Nine planning requirements (REQ-ENT-01..09) recorded in [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md) — not approved for implementation.
 
-Project owner confirmed manual browser verification successful. P0-001 marked RESOLVED LOCALLY in [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md). Sprint 0.1A changes committed locally as 58d5dce — no remote configured. Both local services (backend on `127.0.0.1:3001`, frontend proxy on `127.0.0.1:5173`) left running per instruction. **Do not begin Sprint 0.2** until explicitly approved.
+Project owner confirmed manual browser verification successful. P0-001 marked RESOLVED LOCALLY in [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md). Sprint 0.1A changes committed locally as 58d5dce — no remote configured. Both local services (backend on `127.0.0.1:3001`, frontend proxy on `127.0.0.1:5173`) left running per instruction.
+
+## Sprint 0.2 — Entity Security and Data Isolation (2026-12-08)
+
+Read-only security investigation (no source/DB changes, no test users/records created). Three new/confirmed risks: P0-002 (deactivated entity still usable), P0-003 (combined last-admin/super_admin removal gap, carried over and re-confirmed), P0-004 (quotation-sheets `/preview` not entity-grant-checked, Low severity). Several patterns verified safe: no cross-entity existence disclosure, fresh-query authorization with no permission-caching gap, document access properly scoped.
+
+Deliverables: [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md), [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md) (planned, not executed), updated [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md), [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md), [BACKLOG.md](BACKLOG.md).
+
+**Not done, awaiting approval:** no test users/records created, no live test execution, no corrections applied, nothing committed. **Do not begin Sprint 0.2A implementation or create test data** until the project owner explicitly approves scope.
 
 ## Next session - resume here
 
