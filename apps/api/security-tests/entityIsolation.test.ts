@@ -213,23 +213,141 @@ describe("8. Permission revocation during an active session (fresh-query verific
   });
 });
 
-describe("9. P0-002 — deactivated entity remains usable (live reproduction, expected to currently FAIL the secure assertion)", () => {
-  it("switching to a just-deactivated entity the user still holds a grant to currently SUCCEEDS (confirms the defect; do not weaken this assertion)", async () => {
+describe("9. P0-002 — inactive entity access protection (Sprint 0.2B)", () => {
+  it("denies switching into a just-deactivated entity the user still holds a grant to", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const grantCountBefore = await prisma.userEntityAccess.count({ where: { userId: ctx.userIds.adminUae } });
+    const leadCountBefore = await prisma.lead.count({ where: { entityId: ctx.entityIds.uae } });
+
     await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: false } });
     try {
-      const agent = await loginAs(app, emailOf("adminUae"));
       const csrf = await refreshCsrfToken(agent);
       const res = await agent.patch("/api/auth/entity").set("X-CSRF-Token", csrf).send({ entityId: ctx.entityIds.uae });
-      // EXPECTED SECURE BEHAVIOUR (post-fix) would be 403. Current behaviour is 200 — this is the
-      // documented, reproduced P0-002 defect, not a test bug. Do not change this expectation to
-      // "pass" without the application fix landing first.
-      expect(res.status).toBe(200);
-
-      const dashboard = await agent.get("/api/dashboard");
-      expect(dashboard.status).toBe(200);
+      expect(res.status).toBe(403);
     } finally {
       await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: true } });
     }
+
+    // Deactivation must not have deleted the user's grant or the entity's historical records.
+    expect(await prisma.userEntityAccess.count({ where: { userId: ctx.userIds.adminUae } })).toBe(grantCountBefore);
+    expect(await prisma.lead.count({ where: { entityId: ctx.entityIds.uae } })).toBe(leadCountBefore);
+  });
+
+  it("denies continuing an existing session's entity-scoped operations once that entity becomes inactive mid-session", async () => {
+    // superAdmin (not adminUae) deliberately: this case tests the "current entity went inactive
+    // but the user still has another active grant" path specifically, which is distinguishable
+    // from "zero eligible active entities left" (covered by its own test below) only for a user
+    // with more than one grant. Fresh login so the session activeEntityId defaults to UAE.
+    const agent = await loginAs(app, emailOf("superAdmin"));
+    const before = await agent.get("/api/dashboard");
+    expect(before.status).toBe(200);
+
+    await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: false } });
+    try {
+      const after = await agent.get("/api/dashboard");
+      expect(after.status).toBe(403);
+      expect(after.body.error).toBe("This entity is no longer active. Select another entity to continue.");
+    } finally {
+      await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: true } });
+    }
+
+    // The session recovers once the entity is reactivated — no corruption of the grant itself.
+    const afterReactivation = await agent.get("/api/dashboard");
+    expect(afterReactivation.status).toBe(200);
+  });
+
+  it("super_admin does not bypass the inactive-entity restriction: cannot switch into, or continue operating in, a deactivated entity", async () => {
+    const agent = await loginAs(app, emailOf("superAdmin"));
+    const csrfSwitch = await refreshCsrfToken(agent);
+    const toIndia = await agent.patch("/api/auth/entity").set("X-CSRF-Token", csrfSwitch).send({ entityId: ctx.entityIds.india });
+    expect(toIndia.status).toBe(200);
+
+    await prisma.entity.update({ where: { id: ctx.entityIds.india }, data: { active: false } });
+    try {
+      // Already operating in India when it goes inactive — next request must be denied.
+      const ongoing = await agent.get("/api/dashboard");
+      expect(ongoing.status).toBe(403);
+      expect(ongoing.body.error).toBe("This entity is no longer active. Select another entity to continue.");
+
+      // A fresh super_admin session must also be refused when explicitly switching into it.
+      const freshAgent = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(freshAgent);
+      const switchAttempt = await freshAgent
+        .patch("/api/auth/entity")
+        .set("X-CSRF-Token", csrf)
+        .send({ entityId: ctx.entityIds.india });
+      expect(switchAttempt.status).toBe(403);
+    } finally {
+      await prisma.entity.update({ where: { id: ctx.entityIds.india }, data: { active: true } });
+    }
+  });
+
+  it("authorized switching to an active entity still succeeds (regression: the fix does not block legitimate switches)", async () => {
+    const agent = await loginAs(app, emailOf("adminIndia"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent.patch("/api/auth/entity").set("X-CSRF-Token", csrf).send({ entityId: ctx.entityIds.india });
+    expect(res.status).toBe(200);
+    const dashboard = await agent.get("/api/dashboard");
+    expect(dashboard.status).toBe(200);
+  });
+
+  it("reactivating an entity restores operational eligibility for users with a valid grant", async () => {
+    await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: false } });
+    const deniedAgent = await loginAs(app, emailOf("adminUae"));
+    const denied = await deniedAgent.get("/api/dashboard");
+    expect(denied.status).toBe(403);
+
+    await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: true } });
+    const restoredAgent = await loginAs(app, emailOf("adminUae"));
+    const restored = await restoredAgent.get("/api/dashboard");
+    expect(restored.status).toBe(200);
+  });
+
+  it("default entity selection on login never selects an inactive entity, even when it has the lowest id", async () => {
+    // superAdmin is granted both UAE (lower id) and India. Deactivate UAE and confirm a fresh
+    // login defaults to India, not UAE, and does not silently fail either.
+    await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: false } });
+    try {
+      const agent = await loginAs(app, emailOf("superAdmin"));
+      const me = await agent.get("/api/auth/me");
+      expect(me.status).toBe(200);
+      expect(me.body.user.activeEntityId).toBe(ctx.entityIds.india);
+      expect(me.body.user.entities.map((e: { id: number }) => e.id)).not.toContain(ctx.entityIds.uae);
+    } finally {
+      await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: true } });
+    }
+  });
+
+  it("a user whose only granted entity is deactivated receives a controlled 403, not a crash or a silent fallback to another entity", async () => {
+    // salesUae holds exactly one grant (UAE). Deactivating it must leave zero eligible active
+    // entities for this user.
+    await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: false } });
+    try {
+      const agent = await loginAs(app, emailOf("salesUae"));
+      const res = await agent.get("/api/dashboard");
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe("No entity access configured");
+    } finally {
+      await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: true } });
+    }
+  });
+
+  it("a denied switch attempt into an inactive entity makes no unauthorized business-data change", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const leadCountBefore = await prisma.lead.count();
+    const quotationCountBefore = await prisma.quotation.count();
+
+    await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: false } });
+    try {
+      const csrf = await refreshCsrfToken(agent);
+      const res = await agent.patch("/api/auth/entity").set("X-CSRF-Token", csrf).send({ entityId: ctx.entityIds.uae });
+      expect(res.status).toBe(403);
+    } finally {
+      await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: true } });
+    }
+
+    expect(await prisma.lead.count()).toBe(leadCountBefore);
+    expect(await prisma.quotation.count()).toBe(quotationCountBefore);
   });
 });
 

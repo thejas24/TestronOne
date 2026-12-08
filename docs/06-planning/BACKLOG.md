@@ -29,8 +29,15 @@ See [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md) and [DEFERRED_REQUIREME
 
 ## Sprint 0.2 follow-ups (2026-12-08)
 
-- P0-002 (deactivated entity still usable), P0-003 (combined last-admin/super_admin gap, carried over), P0-004 (quotation-sheets preview not entity-grant-checked) — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md). None corrected yet.
+- ~~P0-002 (deactivated entity still usable)~~ — **resolved locally, Sprint 0.2B (2026-12-08)**: see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#p0-002--resolved-locally-sprint-02b-2026-12-08). Local environment only, not deployed/verified in production.
+- P0-003 (combined last-admin/super_admin gap, carried over) — deferred to Sprint 0.2C, see below.
+- P0-004 (quotation-sheets preview not entity-grant-checked) — remains a known, uncorrected defect-reproduction test, deliberately untouched (out of Sprint 0.2B's scope).
 - ~~Live execution of [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md)~~ — done, Sprint 0.2A (2026-12-08): 29 test cases built and run twice (29/29 passing both runs). P0-002 and P0-004 runtime-confirmed; P0-R01 narrowly runtime-confirmed (session-level entity-change visibility only, not a confirmed wrong-entity transaction); P0-003 remains not runtime-tested.
+
+## Sprint 0.2B follow-ups (2026-12-08)
+
+- Manual browser verification of the corrected entity-switcher/dropdown behavior was not performed (all verification was through the isolated automated suite). `dev.local.sqlite` currently has only one synthetic user with a single entity grant, so there is no live multi-entity scenario to click through yet — worth doing once one exists.
+- The `requireEntity` fallback behavior for a fully *revoked* grant (as opposed to a deactivated entity) was deliberately left unchanged in Sprint 0.2B. If the project owner wants that path to also never silently redirect a pending write to a different entity, that is separate, unscoped follow-up work.
 
 ## Sprint 0.2C — P0-003 live reproduction (2026-12-08, deferred from Sprint 0.2A)
 

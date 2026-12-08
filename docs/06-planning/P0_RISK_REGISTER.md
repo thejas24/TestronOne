@@ -51,6 +51,27 @@ Additional runtime-confirmed-safe findings from this pass (new, not previously i
 
 Full test file: [entityIsolation.test.ts](../../apps/api/security-tests/entityIsolation.test.ts) (not committed to git without further approval, per Sprint 0.2A instructions — see [SESSION_HANDOVER.md](SESSION_HANDOVER.md)).
 
+## P0-002 — RESOLVED LOCALLY (Sprint 0.2B, 2026-12-08)
+
+**Scope limited exclusively to P0-002**, per instruction. P0-003, P0-004, and P0-R01 were explicitly not touched this sprint; P0-004 remains a live defect-reproduction test, P0-003 and P0-R01 remain outstanding.
+
+**Root cause:** `requireEntity` ([middleware/requireEntity.ts](../../apps/api/src/middleware/requireEntity.ts)) queried only `UserEntityAccess`, never joining `Entity.active`; `PATCH /api/auth/entity` ([routes/auth.ts](../../apps/api/src/routes/auth.ts)) validated the requested entity ID only against the caller's grants, never against `Entity.active`; and `toSessionUser` ([lib/sessionUser.ts](../../apps/api/src/lib/sessionUser.ts)) built the entity-switcher list and picked the default `activeEntityId` from all granted entities regardless of whether they were active. None of the three paths distinguished "the entity itself is operationally retired" from "the user holds a grant to it."
+
+**Fix (all three files, minimal, no schema change):**
+- `requireEntity`: now computes `activeGrantedIds` (grants where `entity.active`) separately from `grantedIds` (all grants). If zero active grants remain, 403 `"No entity access configured"` (unchanged wording, now also covers "all your grants are to inactive entities"). If the session's current `activeEntityId` is still granted but the entity is now inactive, 403 `"This entity is no longer active. Select another entity to continue."` — **no silent fallback to a different entity for an in-flight session**. The pre-existing fallback-to-another-granted-entity behavior for a *fully revoked* grant (not an inactive entity) is unchanged, since that was out of this sprint's scope.
+- `PATCH /api/auth/entity`: now rejects with a field error (403, `"This entity is not currently active."`) when the requested entity's grant exists but `Entity.active` is false — applies to every role, including `super_admin`.
+- `toSessionUser`: `mapEntityAccess` now filters out inactive entities before building the switcher list; default `activeEntityId` selection is computed from that filtered list, so an inactive entity is never the default even when it has the lowest id.
+
+**Before/after:** before the fix, a grant-holder could switch into, and continue operating in, a deactivated entity indefinitely (the original P0-002 finding). After the fix: switching is denied; an already-active session is denied on its very next request once the entity goes inactive; `super_admin` is denied identically; default selection skips inactive entities; reactivation restores access; existing grants, leads, quotations, and documents are untouched by deactivation/reactivation (deletion was never part of the deactivate/reactivate flow and remains unchanged).
+
+**Test-first evidence:** the three source files were temporarily reverted (`git stash`, test file excluded) and the full suite re-run. 7 of the new/updated P0-002 regression cases failed exactly as predicted (actual `200`, expected `403`); the pre-existing 29 cases all still passed, confirming the failures were the defect itself, not a fixture or configuration error. The fix was restored and the suite re-run.
+
+**Test results:** 36 total cases (29 from Sprint 0.2A + 7 new/updated for Sprint 0.2B), **36 passed, 0 failed, 0 blocked**, run twice in direct succession — **36/36 both runs**, repeatability demonstrated. No `dev.local.sqlite`, `.env`, or other application file outside the three listed was touched. `tsc --noEmit` passes with no new errors.
+
+**Remaining risks/limitations:** this closes P0-002 only in this local, isolated development environment — it has **not** been deployed to or verified against any production system, and no such claim is made. The `requireEntity` fallback behavior for a *fully revoked* (as opposed to deactivated-entity) grant was deliberately left unchanged, matching the sprint's scope limit; if the project owner later decides that behavior should also never silently redirect a pending write, that is separate, unscoped follow-up work. P0-003, P0-004, and P0-R01 are unaffected and remain exactly as previously classified.
+
+**Manual browser verification:** not performed as part of this sprint (all verification was through the isolated automated test suite, per instruction to reuse the existing isolated infrastructure and avoid touching `dev.local.sqlite`). If the project owner wants to see the corrected entity-switcher behavior in the actual browser against `dev.local.sqlite`, that would need its own manual check — the local dev database currently has only the single synthetic super_admin and no second entity grant scenario to exercise it against.
+
 ## New planning requirements raised during this investigation
 
 REQ-ENT-01 through REQ-ENT-09, recorded in [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md#entity-level-planning-requirements-sprint-01a-2026-12-08) — not approved for implementation.

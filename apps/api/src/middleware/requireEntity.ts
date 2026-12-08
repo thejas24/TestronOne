@@ -12,7 +12,7 @@ export const requireEntity: RequestHandler = async (req, res, next) => {
   const grants = await prisma.userEntityAccess.findMany({
     where: { userId: user.id },
     orderBy: { entityId: "asc" },
-    select: { entityId: true },
+    select: { entityId: true, entity: { select: { active: true } } },
   });
 
   if (grants.length === 0) {
@@ -21,10 +21,32 @@ export const requireEntity: RequestHandler = async (req, res, next) => {
   }
 
   const grantedIds = grants.map((grant) => grant.entityId);
-  let activeEntityId = req.session.activeEntityId;
+  const activeGrantedIds = grants.filter((grant) => grant.entity.active).map((grant) => grant.entityId);
 
-  if (!activeEntityId || !grantedIds.includes(activeEntityId)) {
-    activeEntityId = grantedIds[0];
+  if (activeGrantedIds.length === 0) {
+    // Every entity this user holds a grant to is currently inactive. No role (including
+    // super_admin) bypasses this — a grant alone is not enough once the entity itself is
+    // deactivated.
+    res.status(403).json({ error: "No entity access configured" });
+    return;
+  }
+
+  const sessionActiveEntityId = req.session.activeEntityId;
+  let activeEntityId: number;
+
+  if (sessionActiveEntityId && activeGrantedIds.includes(sessionActiveEntityId)) {
+    activeEntityId = sessionActiveEntityId;
+  } else if (sessionActiveEntityId && grantedIds.includes(sessionActiveEntityId)) {
+    // The session's selected entity is still granted, but has since been deactivated. Reject
+    // outright rather than silently continuing the request under a different entity the user
+    // did not choose for this operation.
+    res.status(403).json({ error: "This entity is no longer active. Select another entity to continue." });
+    return;
+  } else {
+    // No session selection yet, or the session's selection is not granted at all (e.g. a
+    // revoked grant) — fall back to the lowest-id entity the user is actively granted,
+    // exactly as before, except inactive entities are never eligible as the fallback.
+    activeEntityId = activeGrantedIds[0];
     req.session.activeEntityId = activeEntityId;
   }
 

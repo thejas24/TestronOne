@@ -196,11 +196,17 @@ authRouter.patch("/entity", requireAuth, async (req, res) => {
 
   const grants = await prisma.userEntityAccess.findMany({
     where: { userId: user.id },
-    select: { entityId: true },
+    select: { entityId: true, entity: { select: { active: true } } },
   });
-  const grantedIds = grants.map((row) => row.entityId);
-  if (!grantedIds.includes(parsed.data.entityId)) {
+  const grant = grants.find((row) => row.entityId === parsed.data.entityId);
+  if (!grant) {
     res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+  if (!grant.entity.active) {
+    // No role bypasses this, including super_admin: a grant is not enough once the entity
+    // itself is inactive.
+    fieldError(res, "entityId", "This entity is not currently active.", 403);
     return;
   }
 

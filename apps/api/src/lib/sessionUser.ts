@@ -6,15 +6,17 @@ import { asRole, toPublicUser } from "./publicUser.js";
 function mapEntityAccess(
   entityAccess: Array<{
     entityId: number;
-    entity: { id: number; code: string; name: string };
+    entity: { id: number; code: string; name: string; active: boolean };
   }>,
 ) {
-  return entityAccess.map((row) => {
-    if (!isEntityCode(row.entity.code)) {
-      throw new Error(`Invalid entity code stored: ${row.entity.code}`);
-    }
-    return { id: row.entity.id, code: row.entity.code, name: row.entity.name };
-  });
+  return entityAccess
+    .filter((row) => row.entity.active)
+    .map((row) => {
+      if (!isEntityCode(row.entity.code)) {
+        throw new Error(`Invalid entity code stored: ${row.entity.code}`);
+      }
+      return { id: row.entity.id, code: row.entity.code, name: row.entity.name };
+    });
 }
 
 export async function toSessionUser(
@@ -27,15 +29,18 @@ export async function toSessionUser(
   const entityAccess = await prisma.userEntityAccess.findMany({
     where: { userId: user.id },
     orderBy: { entityId: "asc" },
-    include: { entity: { select: { id: true, code: true, name: true } } },
+    include: { entity: { select: { id: true, code: true, name: true, active: true } } },
   });
-  const grantedIds = entityAccess.map((row) => row.entityId);
+  // Inactive entities are excluded from the switchable list and from default selection for
+  // every role, including super_admin — a grant alone is not enough once the entity itself is
+  // deactivated.
   const entities = mapEntityAccess(entityAccess);
-  const canSwitchEntity = grantedIds.length > 1;
+  const activeGrantedIds = entities.map((entity) => entity.id);
+  const canSwitchEntity = activeGrantedIds.length > 1;
   const activeEntityId =
-    sessionActiveEntityId && grantedIds.includes(sessionActiveEntityId)
+    sessionActiveEntityId && activeGrantedIds.includes(sessionActiveEntityId)
       ? sessionActiveEntityId
-      : grantedIds[0];
+      : activeGrantedIds[0];
 
   if (role === "super_admin") {
     return {
@@ -57,6 +62,6 @@ export async function toSessionUser(
     ...base,
     modules,
     canSwitchEntity,
-    ...(grantedIds.length > 0 ? { activeEntityId, entities } : {}),
+    ...(activeGrantedIds.length > 0 ? { activeEntityId, entities } : {}),
   };
 }

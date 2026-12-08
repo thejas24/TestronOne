@@ -26,9 +26,9 @@ Because every layer re-queries the database on every request, there is no permis
 
 ## Confirmed gaps
 
-### G-01: Deactivated entities are not blocked by `requireEntity` or the entity-switch endpoint
+### G-01: Deactivated entities are not blocked by `requireEntity` or the entity-switch endpoint — **RESOLVED LOCALLY (Sprint 0.2B, 2026-12-08)**
 
-`requireEntity` ([middleware/requireEntity.ts](../../apps/api/src/middleware/requireEntity.ts)) only checks `UserEntityAccess` grants, never joining or filtering on `Entity.active`. `PATCH /api/auth/entity` ([routes/auth.ts:182-218](../../apps/api/src/routes/auth.ts)) likewise only validates the requested entity ID against the user's grants, not against `Entity.active`. A user who already holds a grant to an entity that is later deactivated can continue switching into it, and continue creating/reading/updating leads, quotations, products, and reports scoped to it — "deactivate" only stops *new* grants and blocks deactivating/reassigning via the admin UI's own guardrails (which check `active` there), it does not retroactively revoke access for existing grant-holders.
+~~`requireEntity` ([middleware/requireEntity.ts](../../apps/api/src/middleware/requireEntity.ts)) only checks `UserEntityAccess` grants, never joining or filtering on `Entity.active`. `PATCH /api/auth/entity` ([routes/auth.ts:182-218](../../apps/api/src/routes/auth.ts)) likewise only validates the requested entity ID against the user's grants, not against `Entity.active`.~~ This was P0-002, tracked in [P0_RISK_REGISTER.md](../06-planning/P0_RISK_REGISTER.md). Corrected in Sprint 0.2B: `requireEntity` now joins `UserEntityAccess` to `Entity.active`, rejects with a controlled 403 when a session's currently-selected entity has gone inactive (rather than silently falling back to a different entity mid-operation), and never defaults to an inactive entity. `PATCH /api/auth/entity` now rejects switching into an inactive entity for every role, including `super_admin`. `lib/sessionUser.ts`'s entity-switcher list and default-entity selection also exclude inactive entities for every role. Full before/after detail, regression test results, and the exact lines changed: [SESSION_HANDOVER.md](../06-planning/SESSION_HANDOVER.md#sprint-02b--inactive-entity-access-protection-2026-12-08). **This closes the gap only in this local, isolated environment — it has not been deployed to or verified against any production system.**
 
 ### G-02: Combined admin+super_admin removal (carried over, re-confirmed)
 
@@ -40,7 +40,7 @@ Revoking a user's only remaining grant to their *currently active* entity via `P
 
 ## Not yet tested (requires live requests against real multi-role data — see test matrix)
 
-- Actual behavior when switching to, or being routed into, a deactivated entity end-to-end (code read confirms the gap exists in the checked code paths; not exercised live in this pass, since creating test data/users was explicitly deferred to Sprint 0.2A).
+- ~~Actual behavior when switching to, or being routed into, a deactivated entity end-to-end~~ — **done, Sprint 0.2A/0.2B**: 36 security-test cases, including 8 regression cases specifically for this (switch-denial, mid-session denial, super_admin non-bypass, reactivation, default-selection, zero-eligible-entity controlled response, grant/record preservation, and no-unauthorized-data-change).
 - Concurrent/race-condition behavior under simultaneous requests (code reading cannot confirm timing-dependent behavior).
 - Bulk CSV lead import's entity-scoping behavior under a crafted file (code shows entity is taken from `activeEntityId(res)`, not from file contents, which looks safe, but was not exercised).
 - Quotation-sheets `/preview` route — **now confirmed** (not merely flagged) as P0-004 in [P0_RISK_REGISTER.md](../06-planning/P0_RISK_REGISTER.md): it accepts an arbitrary `entity` query param, gated only by the `quotation_sheets` module grant, not by the caller's own `UserEntityAccess` grants. Low severity — fixture/reference content, not real customer data.
