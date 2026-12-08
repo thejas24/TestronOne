@@ -77,7 +77,7 @@ A reusable **transaction integrity standard**, generalizing this fix for future 
 
 Also corrected out of the original combined Sprint 0.2C.1 draft during Sprint 0.2D's final verification (2026-12-08). **Sprint 0.2E.1 (investigation) is complete, 2026-12-08** — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02e1--entity-context-and-authorization-investigation-2026-12-08). No application source was changed in 0.2E.1; 4 new isolated regression tests were added, documenting (not yet fixing) the findings below.
 
-**Reactivated 2026-12-08:** the project owner has decided to complete Sprint 0.2E (and Sprint 0.2F — not yet defined in this backlog; its scope was named but not specified in the reactivation instruction, and is not assumed here) **before** any frontend implementation (FE-0.2+) proceeds. FE-0.2+ is on hold accordingly; FE-0.1's completed architecture documentation is retained unchanged (see the FE-0.1 section above).
+**Reactivated 2026-12-08:** the project owner has decided to complete Sprint 0.2E and Sprint 0.2F (defined below) **before** any frontend implementation (FE-0.2+) proceeds. FE-0.2+ is on hold accordingly; FE-0.1's completed architecture documentation is retained unchanged (see the FE-0.1 section above).
 
 Proposed subdivision for the rest of Sprint 0.2E, not yet approved or scheduled:
 
@@ -85,7 +85,30 @@ Proposed subdivision for the rest of Sprint 0.2E, not yet approved or scheduled:
 - **0.2E.2 — Entity context and revoked-grant protection.** Implementation brief prepared 2026-12-08 (not implemented) — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02e2-implementation-brief-prepared-2026-12-08-not-implemented). Reject explicitly on a revoked-grant fallback (matching the existing deactivated-entity behavior), instead of silently substituting another granted entity. No frontend change needed.
 - **0.2E.3 — Concurrent actor authorization.** Investigate and, if approved, implement an authorization-consistency correction for P0-R04's highest-value sensitive mutations, building on Sprint 0.2C.1's transaction-integrity standard.
 - **0.2E.4 — Integration and regression verification** of 0.2E.2 + 0.2E.3 together.
-- **Sprint 0.2F** — named in the 2026-12-08 reactivation instruction; scope not yet defined. Needs an explicit, scoped instruction before any investigation or planning begins.
+## Sprint 0.2F — Complete Foundation Regression and Application Acceptance Testing (defined 2026-12-08, not yet executed)
+
+Approved scope, per the project owner's 2026-12-08 instruction. Runs after Sprint 0.2E (0.2E.2 and, if approved, 0.2E.3/0.2E.4) is complete, as the final foundation-verification gate before FE-0.2+ frontend implementation is allowed to proceed. **Not executed yet** — defining its scope here is documentation only.
+
+- Complete existing automated regression suite (full run, not a subset).
+- Additional tests introduced during Sprint 0.2E (0.2E.1's 4 tests, plus whatever 0.2E.2/0.2E.3/0.2E.4 add).
+- Backend TypeScript compilation (`tsc --noEmit`).
+- Backend application build.
+- Shared package (`@testron/shared`) build.
+- Email and password login.
+- Entity selection and switching.
+- User management.
+- Lead management.
+- Quotation management.
+- Products and masters.
+- Dashboard and reports.
+- Reminders and document management.
+- Database integrity (isolated local SQLite, synthetic data only).
+- Recovered frontend compatibility (`reference/frontend` served via `scripts/local-frontend-server.mjs`, unchanged).
+- Manual browser acceptance testing (exercising the application through the recovered frontend, not automated).
+- Git and documentation verification (working tree clean, docs consistent with actual code state).
+- Development environment readiness (local setup still reproducible from `LOCAL_SETUP.md`).
+
+No scope beyond this list is assumed. Detailed test plans/scripts for each bullet are not written here — that is Sprint 0.2F's own execution work, once approved to begin.
 
 Findings, still unresolved:
 

@@ -952,9 +952,9 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
     await tabA.patch("/api/auth/entity").set("X-CSRF-Token", csrfRestore).send({ entityId: ctx.entityIds.uae });
   });
 
-  it("REVOKED-GRANT FALLBACK — a user whose currently-selected entity grant is revoked is silently switched to another granted entity on their next request, not denied", async () => {
+  it("SPRINT 0.2E.2: REVOKED-GRANT REJECTION — a user whose currently-selected entity grant is revoked is rejected explicitly, not silently switched to another granted entity", async () => {
     // adminUae is single-granted (UAE only) in the base fixture; temporarily grant India too so
-    // there is a second entity for the fallback to silently select after UAE is revoked.
+    // there is a second entity that must NOT be silently substituted after UAE is revoked.
     const indiaEntity = await prisma.entity.findUniqueOrThrow({ where: { id: ctx.entityIds.india } });
     await prisma.userEntityAccess.upsert({
       where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } },
@@ -972,18 +972,28 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
         where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
       });
 
-      // The next request is NOT denied — requireEntity's fallback branch silently selects the
-      // remaining granted entity (India) and overwrites the session, rather than rejecting the
-      // request or requiring an explicit re-selection.
+      // Sprint 0.2E.2: the next entity-gated request is rejected explicitly — requireEntity.ts's
+      // revoked-grant branch no longer silently substitutes another granted entity.
       const res = await agent.get("/api/leads/owners");
-      expect(res.status).toBe(200);
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/revoked/i);
 
+      // Sprint 0.2E.2A: GET /api/auth/me must not display India (or any other entity) as if it
+      // were already selected — toSessionUser() now returns activeEntityId: undefined when the
+      // session's prior explicit selection is no longer available, rather than falling back to
+      // the first remaining granted entity. The still-available entity (India) remains listed in
+      // `entities` so the user can explicitly pick it.
       const meAfter = await agent.get("/api/auth/me");
-      expect(meAfter.body.user.activeEntityId).toBe(indiaEntity.id);
-      // DOCUMENTS existing behaviour (requireEntity.ts fallback branch) — not a confirmed defect
-      // in itself (the user is never granted unauthorized data), but a silent, undisclosed
-      // context switch the frontend does not surface to the user. See report for the distinction
-      // between this and the deactivated-entity case, which rejects explicitly instead.
+      expect(meAfter.status).toBe(200);
+      expect(meAfter.body.user.activeEntityId).toBeUndefined();
+      expect(meAfter.body.user.entities.map((e: { id: number }) => e.id)).toEqual([indiaEntity.id]);
+
+      // The session cookie's own stored activeEntityId was NOT overwritten by requireEntity (the
+      // actual fix under test): the next entity-gated request below still sees the revoked UAE
+      // selection and rejects it, rather than having been silently migrated to India.
+      const again = await agent.get("/api/leads/owners");
+      expect(again.status).toBe(403);
+      expect(again.body.error).toMatch(/revoked/i);
     } finally {
       await prisma.userEntityAccess.upsert({
         where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
@@ -996,7 +1006,7 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
     }
   });
 
-  it("REVOKED-GRANT FALLBACK (write path) — the silently-selected fallback entity is used for a subsequent create, not blocked", async () => {
+  it("SPRINT 0.2E.2: REVOKED-GRANT REJECTION (write path) — a create request is rejected, not silently redirected to another entity", async () => {
     const indiaEntity = await prisma.entity.findUniqueOrThrow({ where: { id: ctx.entityIds.india } });
     await prisma.userEntityAccess.upsert({
       where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } },
@@ -1014,17 +1024,11 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
         .post("/api/leads")
         .set("X-CSRF-Token", csrf)
         .send(leadPayload("india", { companyName: "Investigation Co Fallback", ownerId: ctx.userIds.salesIndia }));
-      // Behaves exactly like an ordinary, explicit India-entity request — the create succeeds
-      // because the fallback already silently switched the session before this request's own
-      // requireEntity ran; the write-path mutation is still entity/country-consistent, confirming
-      // the fallback is "safe" in the narrow sense that it never creates a record whose entityId
-      // disagrees with the request's own country field. The risk is the undisclosed context
-      // switch itself, not a cross-entity data leak on this specific path.
-      expect(res.status).toBe(201);
-      const created = await prisma.lead.findFirstOrThrow({ where: { companyName: "Investigation Co Fallback" } });
-      expect(created.entityId).toBe(indiaEntity.id);
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/revoked/i);
 
-      await prisma.lead.deleteMany({ where: { companyName: "Investigation Co Fallback" } });
+      const created = await prisma.lead.findFirst({ where: { companyName: "Investigation Co Fallback" } });
+      expect(created).toBeNull();
     } finally {
       await prisma.userEntityAccess.upsert({
         where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
@@ -1034,6 +1038,130 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
       await prisma.userEntityAccess
         .delete({ where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } } })
         .catch(() => {});
+    }
+  });
+
+  it("SPRINT 0.2E.2 REGRESSION: an explicit entity switch to a still-granted entity still succeeds normally after a revoked grant elsewhere", async () => {
+    const indiaEntity = await prisma.entity.findUniqueOrThrow({ where: { id: ctx.entityIds.india } });
+    await prisma.userEntityAccess.upsert({
+      where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } },
+      create: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id },
+      update: {},
+    });
+    try {
+      const agent = await loginAs(app, emailOf("adminUae"));
+      await prisma.userEntityAccess.delete({
+        where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
+      });
+
+      // The explicit switch endpoint must still work normally for a still-granted entity.
+      const csrf = await refreshCsrfToken(agent);
+      const switchRes = await agent
+        .patch("/api/auth/entity")
+        .set("X-CSRF-Token", csrf)
+        .send({ entityId: indiaEntity.id });
+      expect(switchRes.status).toBe(200);
+
+      const me = await agent.get("/api/auth/me");
+      expect(me.status).toBe(200);
+      expect(me.body.user.activeEntityId).toBe(indiaEntity.id);
+    } finally {
+      await prisma.userEntityAccess.upsert({
+        where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
+        create: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae },
+        update: {},
+      });
+      await prisma.userEntityAccess
+        .delete({ where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } } })
+        .catch(() => {});
+    }
+  });
+
+  it("SPRINT 0.2E.2 REGRESSION: deactivated-entity rejection (not revoked) is unchanged", async () => {
+    // adminUae needs a second granted, active entity so deactivating UAE exercises requireEntity's
+    // "session entity still granted but deactivated" branch, not the separate "no active grants
+    // at all" branch (which returns a different message and is a different, unaffected code path).
+    const indiaEntity = await prisma.entity.findUniqueOrThrow({ where: { id: ctx.entityIds.india } });
+    await prisma.userEntityAccess.upsert({
+      where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } },
+      create: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id },
+      update: {},
+    });
+    const agent = await loginAs(app, emailOf("adminUae"));
+    await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: false } });
+    try {
+      const res = await agent.get("/api/leads/owners");
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/no longer active/i);
+    } finally {
+      await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: true } });
+      await prisma.userEntityAccess
+        .delete({ where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } } })
+        .catch(() => {});
+    }
+  });
+
+  it("SPRINT 0.2E.2 REGRESSION: normal initial entity selection after login is unchanged (silent, not an error)", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const me = await agent.get("/api/auth/me");
+    expect(me.status).toBe(200);
+    expect(me.body.user.activeEntityId).toBe(ctx.entityIds.uae);
+  });
+
+  it("SPRINT 0.2E.2A: explicit re-selection after a revoked grant clears the 'no entity selected' display and resumes normal operation", async () => {
+    const indiaEntity = await prisma.entity.findUniqueOrThrow({ where: { id: ctx.entityIds.india } });
+    await prisma.userEntityAccess.upsert({
+      where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } },
+      create: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id },
+      update: {},
+    });
+    try {
+      const agent = await loginAs(app, emailOf("adminUae"));
+      await prisma.userEntityAccess.delete({
+        where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
+      });
+
+      // Confirm the "no entity currently selected" display state first.
+      const meBefore = await agent.get("/api/auth/me");
+      expect(meBefore.body.user.activeEntityId).toBeUndefined();
+
+      // User explicitly selects the still-available entity (India) — the only normal path
+      // forward, matching the approved business requirement.
+      const csrf = await refreshCsrfToken(agent);
+      const switchRes = await agent
+        .patch("/api/auth/entity")
+        .set("X-CSRF-Token", csrf)
+        .send({ entityId: indiaEntity.id });
+      expect(switchRes.status).toBe(200);
+
+      // Display now correctly shows India as selected, and normal business operations resume.
+      const meAfter = await agent.get("/api/auth/me");
+      expect(meAfter.body.user.activeEntityId).toBe(indiaEntity.id);
+
+      const leadsRes = await agent.get("/api/leads/owners");
+      expect(leadsRes.status).toBe(200);
+    } finally {
+      await prisma.userEntityAccess.upsert({
+        where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
+        create: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae },
+        update: {},
+      });
+      await prisma.userEntityAccess
+        .delete({ where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } } })
+        .catch(() => {});
+    }
+  });
+
+  it("SPRINT 0.2E.2A REGRESSION: a user with zero active entity grants still gets no activeEntityId/entities fields (unchanged 'no entity available' behaviour)", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: false } });
+    try {
+      const me = await agent.get("/api/auth/me");
+      expect(me.status).toBe(200);
+      expect(me.body.user.activeEntityId).toBeUndefined();
+      expect(me.body.user.entities ?? []).toEqual([]);
+    } finally {
+      await prisma.entity.update({ where: { id: ctx.entityIds.uae }, data: { active: true } });
     }
   });
 });

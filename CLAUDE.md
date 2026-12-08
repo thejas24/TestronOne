@@ -21,12 +21,14 @@ environment setup and verification only, not new application
 development.
 
 REACTIVATED (2026-12-08): Sprint 0.2E (Entity Context and
-Authorization Consistency) and Sprint 0.2F are resumed. The
-project owner has decided to complete this entity-context/
-authorization foundation verification work BEFORE any frontend
-implementation (FE-0.2+) proceeds. FE-0.2+ is ON HOLD until this
-foundation verification is complete. FE-0.1's completed
-architecture documentation is retained unchanged.
+Authorization Consistency) and Sprint 0.2F (Complete Foundation
+Regression and Application Acceptance Testing — scope defined
+2026-12-08, not yet executed) are resumed. The project owner has
+decided to complete this entity-context/authorization foundation
+verification work BEFORE any frontend implementation (FE-0.2+)
+proceeds. FE-0.2+ is ON HOLD until this foundation verification is
+complete. FE-0.1's completed architecture documentation is
+retained unchanged.
 
 All existing security restrictions below remain in force
 without exception during Phase 1B.

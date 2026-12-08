@@ -83,13 +83,19 @@ function webOrigin() {
 }
 
 async function initializeSessionEntity(req: import("express").Request, userId: number) {
+  // Sprint 0.2E.2A: select the lowest-id *active* granted entity, not merely the lowest-id
+  // granted entity. toSessionUser() no longer falls back past an invalid selection on its own
+  // (that fallback is reserved for genuinely normal initial selection, which happens here, at
+  // login) — so an inactive-but-granted entity must never be the one actually stored in the
+  // session to begin with.
   const grants = await prisma.userEntityAccess.findMany({
     where: { userId },
     orderBy: { entityId: "asc" },
-    select: { entityId: true },
+    select: { entityId: true, entity: { select: { active: true } } },
   });
-  if (grants.length > 0) {
-    req.session.activeEntityId = grants[0].entityId;
+  const firstActiveGrant = grants.find((grant) => grant.entity.active);
+  if (firstActiveGrant) {
+    req.session.activeEntityId = firstActiveGrant.entityId;
   }
 }
 

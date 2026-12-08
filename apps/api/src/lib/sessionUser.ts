@@ -37,10 +37,18 @@ export async function toSessionUser(
   const entities = mapEntityAccess(entityAccess);
   const activeGrantedIds = entities.map((entity) => entity.id);
   const canSwitchEntity = activeGrantedIds.length > 1;
-  const activeEntityId =
-    sessionActiveEntityId && activeGrantedIds.includes(sessionActiveEntityId)
+  // Sprint 0.2E.2A: distinguish "no selection made yet" (sessionActiveEntityId undefined —
+  // e.g. immediately after login) from "a selection was made but is no longer available"
+  // (deactivated entity or revoked grant). Only the former falls back to the first granted
+  // entity, which is normal initial selection. The latter must NOT display a different entity
+  // as if it were already selected — matches requireEntity.ts's explicit-rejection behavior
+  // (Sprint 0.2E.2) and the recovered frontend's existing guard, which already hides the
+  // entity switcher and dashboard when activeEntityId is falsy rather than mis-displaying it.
+  const activeEntityId = !sessionActiveEntityId
+    ? activeGrantedIds[0]
+    : activeGrantedIds.includes(sessionActiveEntityId)
       ? sessionActiveEntityId
-      : activeGrantedIds[0];
+      : undefined;
 
   if (role === "super_admin") {
     return {

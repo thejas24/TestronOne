@@ -42,10 +42,16 @@ export const requireEntity: RequestHandler = async (req, res, next) => {
     // did not choose for this operation.
     res.status(403).json({ error: "This entity is no longer active. Select another entity to continue." });
     return;
+  } else if (sessionActiveEntityId) {
+    // The session had selected an entity, but that grant has since been fully revoked (not
+    // merely deactivated). Reject explicitly, the same as the deactivated-entity case above,
+    // instead of silently substituting another granted entity the user did not choose.
+    res.status(403).json({ error: "Access to the selected entity has been revoked. Select another entity to continue." });
+    return;
   } else {
-    // No session selection yet, or the session's selection is not granted at all (e.g. a
-    // revoked grant) — fall back to the lowest-id entity the user is actively granted,
-    // exactly as before, except inactive entities are never eligible as the fallback.
+    // No session selection yet (e.g. immediately after login) — fall back to the lowest-id
+    // entity the user is actively granted. This is normal initial entity selection, not a
+    // mid-session substitution, so it remains silent.
     activeEntityId = activeGrantedIds[0];
     req.session.activeEntityId = activeEntityId;
   }
