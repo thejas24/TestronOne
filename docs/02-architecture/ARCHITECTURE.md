@@ -42,6 +42,7 @@ Defined in [apps/api/src/app.ts](../../apps/api/src/app.ts):
 - `requireFreshPassword`, `requireQuotationLayoutRead` exist as additional middleware — **UNKNOWN** detail, not yet inspected.
 - Password reset (`/auth/forgot-password`) issues a temp password, invalidates existing sessions, emails it; rolls back the password change if the email send fails.
 - CSRF ([middleware/csrf.ts](../../apps/api/src/middleware/csrf.ts)): double-submit pattern — a per-session secret is mirrored into a readable `testron.csrf` cookie; non-safe methods must echo it in `X-CSRF-Token`, compared with `timingSafeEqual`.
+- **Authentication method: email and password only**, for all users/roles, current and future modules — finalized by the project owner 2026-12-08, superseding an earlier same-day proposal for optional TOTP two-factor authentication. No 2FA/MFA, hardware keys, WebAuthn/passkeys, OTP, or biometric authentication is planned or implemented. See [REQUIREMENTS_REGISTER.md](../06-planning/REQUIREMENTS_REGISTER.md#authentication-requirements--superseded-project-owner-2026-12-08--email-and-password-only).
 
 ## Multi-entity architecture
 

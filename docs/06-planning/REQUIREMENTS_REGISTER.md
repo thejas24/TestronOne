@@ -41,6 +41,39 @@ Recorded for planning only, per project owner instruction — **not approved for
 
 None of REQ-ENT-01..09 are scheduled or approved for implementation. Existing quotation numbering, tax calculation, and quotation behaviour are unchanged until separately approved.
 
+## Authentication requirements — SUPERSEDED (project owner, 2026-12-08) — email and password only
+
+**This supersedes the "Authentication requirements — FINALIZED" section below it in this document's edit history, and every authentication-method proposal that preceded it.** The project owner's final instruction: email and password shall be the **only** supported authentication method for all users and roles, for the entire application, current and future modules alike.
+
+- **REQ-AUTH-01 (current, binding): email and password only.** No other authentication method — no 2FA/MFA of any kind (TOTP, Google Authenticator, Microsoft Authenticator, or any other authenticator app), no physical security keys, no FIDO2/WebAuthn, no passkeys, no email or SMS OTP, no biometric authentication, no two-factor recovery codes, no third-party authentication service — is required, planned, or to remain in the backlog for any module, current or future.
+- **REQ-AUTH-02..05 (optional TOTP 2FA, Sprint 0.2E.1-era draft): REMOVED from active scope**, not merely deprioritized. See the superseded section immediately below for the full text of what was removed, kept for historical record only.
+- Existing email/password login, password change, password reset, user management, role-based permissions, entity-level permissions, module-level permissions, session management, password hashing, and existing validation/safeguards are all **retained unchanged** — this is an authentication-*method* simplification, not an access-control change.
+- **Verified:** no 2FA/MFA/TOTP/WebAuthn code exists anywhere in `apps/api/src`, `packages/`, or the recovered frontend bundle — there is nothing implemented to remove or roll back.
+
+<details>
+<summary>Superseded: "Authentication requirements — FINALIZED (project owner, 2026-12-08)" — optional TOTP 2FA (kept for historical record only; no longer active)</summary>
+
+Supersedes any previously proposed authentication requirement in this register or elsewhere. Documentation and requirements only — **no authentication implementation has been made**; current authentication functionality ([ARCHITECTURE.md](../02-architecture/ARCHITECTURE.md), [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md)) is unchanged.
+
+**Supported authentication modes (this draft, now superseded):**
+- REQ-AUTH-01: Retain existing email and password authentication, unchanged.
+- REQ-AUTH-02: Support Google Authenticator as optional two-factor authentication (TOTP).
+- REQ-AUTH-03: Support Microsoft Authenticator as optional two-factor authentication (TOTP).
+
+**Business rules (this draft, now superseded):**
+- REQ-AUTH-04: Two-factor authentication must be entirely optional for all users, regardless of role — **not** mandatory for administrators or any other role.
+- REQ-AUTH-05: Users must be able to enable or disable two-factor authentication through their own account settings, with appropriate identity verification before the change takes effect.
+
+**Explicit exclusions (this draft, now superseded):**
+- No mandatory two-factor authentication of any kind, for any role.
+- No physical hardware security keys (YubiKey, FIDO2, or similar) — not required, and not planned as an option either.
+- No email OTP, SMS OTP, passkeys, biometric authentication, or any authentication mode other than REQ-AUTH-01/02/03 above.
+- No paid authentication services.
+
+This draft itself replaced an earlier same-day draft that had proposed mandatory 2FA for administrators and recovery codes. Both drafts are now superseded by the email-and-password-only decision above.
+
+</details>
+
 ## Impact note
 
 The current schema's `Entity` model is Testron's own legal-entity concept (for quotation issuance/branding), not a customer company. Introducing a customer "Company" concept is additive — it does not replace `Entity`. A full change-impact assessment against `Lead`, `Quotation`, and the entity-routing logic ([entityRouting.ts](../../apps/api/src/lib/entityRouting.ts)) is needed before implementation and is out of scope for this discovery phase.
