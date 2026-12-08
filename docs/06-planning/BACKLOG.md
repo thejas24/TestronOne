@@ -45,3 +45,29 @@ See [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md) and [DEFERRED_REQUIREME
 - Manual browser verification of the P0-003 fix was not performed, for the same reason as Sprint 0.2B's: `dev.local.sqlite` has only one user, so there is no multi-admin scenario in it to exercise this against yet.
 - **New, final-verification round:** P0-R04 — an actor's own authorization can go stale mid-request if a concurrent request revokes/demotes them after their own request was already authorized (architectural, app-wide, distinct from P0-003). Not approved for implementation; needs a project-owner decision on whether re-checking authorization immediately before every write is worth the scope expansion. See [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02c-final-verification-and-closure-2026-12-08) / [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md#g-04-an-actors-own-authorization-can-go-stale-mid-request-same-pattern-as-g-03-found-during-sprint-02cs-final-verification).
 - A narrow, pre-existing inconsistency in `PATCH /:id/active`: open-lead reassignment can commit even when the subsequent admin-tier guard then rejects the deactivation (only reachable inside the exact race window the fix already closes to one-success-one-rejection). Not fixed — reordering is a larger change than this sprint's scope; flagged for a possible dedicated follow-up.
+
+## Planned — Sprint 0.2C.1: Administrative Transaction Integrity (not started)
+
+Scope corrected during Sprint 0.2D's final verification (2026-12-08) to hold only the administrative-mutation-ordering items; the authorization-timing/session items below were moved out to Sprint 0.2E. Not implemented in any sprint to date:
+
+- **Lead reassignment ordering** — in `PATCH /:id/active`, open-lead reassignment commits before the atomic admin-tier guard runs; in the exact race window the P0-003 fix already closes to one-success-one-rejection, the losing request's lead reassignment may already have committed even though its deactivation was then rejected. See [SESSION_HANDOVER.md](SESSION_HANDOVER.md#sprint-02c-final-verification-and-closure-2026-12-08).
+- **Transaction rollback and business-data consistency** around administrative mutations more generally — no broader audit of this was done beyond the one ordering issue above; flagged for investigation alongside it.
+- **Preserve atomic administrator headcount protection** — any change made here must not reopen the P0-003 TOCTOU race closed by `applyAdminTierChange`'s atomic SQL `UPDATE`.
+
+## Planned — Sprint 0.2E: Entity Context and Authorization Consistency (not started)
+
+Also corrected out of the original combined Sprint 0.2C.1 draft during Sprint 0.2D's final verification (2026-12-08):
+
+- **P0-R01** — session-based `activeEntityId` shared across all browser tabs on one session cookie. See [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md#p0-r01--precise-scope-of-what-was-and-was-not-tested).
+- **Revoked entity-grant fallback** — `requireEntity`'s fallback-to-another-granted-entity behavior for a fully *revoked* grant (as opposed to a deactivated entity), deliberately left unchanged since Sprint 0.2B. See [SESSION_HANDOVER.md](SESSION_HANDOVER.md#sprint-02b--inactive-entity-access-protection-2026-12-08).
+- **P0-R04** — concurrent actor authorization: an actor's own privileges can be revoked by a concurrent request after their own request was already authorized; architectural, app-wide, distinct from the now-closed P0-003 headcount race. See [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02c-final-verification-and-closure-2026-12-08) / [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md#g-04-an-actors-own-authorization-can-go-stale-mid-request-same-pattern-as-g-03-found-during-sprint-02cs-final-verification).
+
+## Required before production deployment (not scheduled to a sprint)
+
+- **Administrative audit-trail coverage** — there is no `EditAuditLog` (or other audit-trail) write anywhere in the `users` routes; administrative mutations (role changes, activation/deactivation) leave no audit record at all. Tracked here as a standalone pre-production requirement, separate from Sprint 0.2C.1/0.2E, per explicit instruction not to bundle it with either. Not implemented in Sprint 0.2D.
+
+## Planned — Sprint 0.3: Entity Configuration Master (not started)
+
+- **Database-driven entity resolution** — investigate and implement resolving entity codes throughout the application (quotation preview and any other call sites found during the investigation) against live database records, rather than the current hardcoded `uae`/`india` literals (`parsePreviewEntity`) and the static two-entity seed list (`ENTITY_SEED` in [lib/entity.ts](../../apps/api/src/lib/entity.ts)). Found not-yet-a-defect, but not scalable past two entities, during Sprint 0.2D's P0-004 fix (2026-12-08). See [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md#confirmed--observed-sprint-02--entity-security-investigation). Not implemented in Sprint 0.2D; no scope or approach decided yet.
+
+None of the items above are approved for implementation. No scope, approach, or priority among them has been decided.

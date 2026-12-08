@@ -1,10 +1,13 @@
 import { Router } from "express";
 import {
   QUOTATION_HEADING_MODES,
+  type PublicUser,
   type QuotationHeadingMode,
 } from "@testron/shared";
 import { z } from "zod";
 import { fieldError } from "../lib/http.js";
+import { getEntityByCode } from "../lib/entity.js";
+import { prisma } from "../lib/prisma.js";
 import { buildReferenceQuotationPreviewHtml, parsePreviewEntity } from "../lib/previewQuotationSheetHtml.js";
 import {
   buildQuotationSheetCatalogPayload,
@@ -36,11 +39,51 @@ const updateLayoutSchema = z
   .strict();
 
 quotationSheetsRouter.get("/preview", requireModule("quotation_sheets"), async (req, res) => {
+  const actor = res.locals.user as PublicUser;
   const entity = parsePreviewEntity(req.query.entity ?? "uae");
   if (!entity) {
     fieldError(res, "entity", "Invalid entity");
     return;
   }
+
+  // Resolve the requested entity code against a fresh DB row, not the boot-time in-memory
+  // entity cache (lib/entity.ts) — that cache is only refreshed at boot/migration time and would
+  // not reflect a since-made Entity.active change, which this check depends on.
+  const cachedEntity = getEntityByCode(entity);
+  if (!cachedEntity) {
+    fieldError(res, "entity", "Invalid entity");
+    return;
+  }
+  const liveEntity = await prisma.entity.findUnique({
+    where: { id: cachedEntity.id },
+    select: { active: true },
+  });
+  if (!liveEntity) {
+    fieldError(res, "entity", "Invalid entity");
+    return;
+  }
+
+  // The quotation_sheets module grant alone does not authorize previewing an arbitrary entity's
+  // branding/commercial template — the caller must also hold an entity-access grant for the
+  // specific entity requested, checked fresh against the live grant table (this route takes an
+  // explicit `entity` query param by design, independent of the caller's session activeEntityId,
+  // so it is checked here rather than via requireEntity/activeEntityId). No role, including
+  // super_admin, bypasses this: super_admin is granted every entity at creation, so the same
+  // fresh grant query authorizes it identically to any other role, with no special-case bypass.
+  const grant = await prisma.userEntityAccess.findUnique({
+    where: { userId_entityId: { userId: actor.id, entityId: cachedEntity.id } },
+  });
+  if (!grant) {
+    res.status(403).json({ error: "Forbidden" });
+    return;
+  }
+  if (!liveEntity.active) {
+    // Never silently substitute another entity or fall back — reject outright, matching the
+    // P0-002 "no silent redirect" rule for entity-scoped operations.
+    res.status(403).json({ error: "This entity is not currently active." });
+    return;
+  }
+
   const html = await buildReferenceQuotationPreviewHtml(entity);
   res.type("html").send(html);
 });

@@ -620,18 +620,131 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
   });
 });
 
-describe("11. P0-004 — quotation-sheets preview not entity-grant-checked (live reproduction)", () => {
-  it("an admin explicitly granted quotation_sheets, but entity-granted to UAE only, can fetch the India preview template (confirms the defect)", async () => {
-    // adminUae is the fixture persona for this case: role admin, UserEntityAccess = UAE only,
-    // but explicitly granted the "quotation_sheets" module (see seedSecurityTestData.ts) —
-    // the realistic shape of this risk, since quotation_sheets is otherwise super_admin-only.
+describe("11. P0-004 — quotation-sheets preview authorization (Sprint 0.2D)", () => {
+  async function grantQuotationSheets(userId: number) {
+    await prisma.userModuleGrant.upsert({
+      where: { userId_module: { userId, module: "quotation_sheets" } },
+      create: { userId, module: "quotation_sheets" },
+      update: {},
+    });
+  }
+  async function revokeQuotationSheets(userId: number) {
+    await prisma.userModuleGrant
+      .delete({ where: { userId_module: { userId, module: "quotation_sheets" } } })
+      .catch(() => {});
+  }
+
+  it("UAE-only user (with quotation_sheets) requesting UAE preview succeeds", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "uae" });
+    expect(res.status).toBe(200);
+  });
+
+  it("UAE-only user requesting India preview is denied (confirms the P0-004 fix)", async () => {
     const agent = await loginAs(app, emailOf("adminUae"));
     const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "india" });
-    // EXPECTED SECURE BEHAVIOUR (post-fix) would be 403 or a grant-filtered response, since this
-    // admin holds no UserEntityAccess row for India. Current behaviour is 200 — the route checks
-    // only the "quotation_sheets" module grant, never activeEntityId or an entity-specific grant
-    // for the requested `entity` query param — documented, reproduced P0-004 defect.
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("Forbidden");
+    // The denial response must not leak India's branding/bank-detail reference content.
+    expect(JSON.stringify(res.body)).not.toContain("Testron Engineering (India)");
+  });
+
+  it("India-only user (with quotation_sheets) requesting India preview succeeds", async () => {
+    await grantQuotationSheets(ctx.userIds.adminIndia);
+    try {
+      const agent = await loginAs(app, emailOf("adminIndia"));
+      const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "india" });
+      expect(res.status).toBe(200);
+    } finally {
+      await revokeQuotationSheets(ctx.userIds.adminIndia);
+    }
+  });
+
+  it("India-only user requesting UAE preview is denied", async () => {
+    await grantQuotationSheets(ctx.userIds.adminIndia);
+    try {
+      const agent = await loginAs(app, emailOf("adminIndia"));
+      const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "uae" });
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe("Forbidden");
+    } finally {
+      await revokeQuotationSheets(ctx.userIds.adminIndia);
+    }
+  });
+
+  it("a user with both entity grants (super_admin) can preview either entity", async () => {
+    const agent = await loginAs(app, emailOf("superAdmin"));
+    const uaeRes = await agent.get("/api/quotation-sheets/preview").query({ entity: "uae" });
+    const indiaRes = await agent.get("/api/quotation-sheets/preview").query({ entity: "india" });
+    expect(uaeRes.status).toBe(200);
+    expect(indiaRes.status).toBe(200);
+  });
+
+  it("super_admin does not bypass the entity-grant check beyond the grants it actually holds — confirmed by the same grant table, no special-case code path", async () => {
+    // super_admin is granted every entity at creation (grantAllEntityAccess), so this is a
+    // regression guard for that assumption, not a new bypass: if grantAllEntityAccess ever
+    // stopped running for a super_admin, this route would correctly deny them too.
+    const grantCount = await prisma.userEntityAccess.count({ where: { userId: ctx.userIds.superAdmin } });
+    expect(grantCount).toBe(2);
+  });
+
+  it("a user without the quotation_sheets module permission is denied regardless of entity grants", async () => {
+    const agent = await loginAs(app, emailOf("salesUae"));
+    const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "uae" });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("Forbidden");
+  });
+
+  it("a grant-holder is denied when the requested entity has been deactivated — no silent fallback", async () => {
+    await prisma.entity.update({ where: { id: ctx.entityIds.india }, data: { active: false } });
+    try {
+      const agent = await loginAs(app, emailOf("superAdmin"));
+      const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "india" });
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe("This entity is not currently active.");
+    } finally {
+      await prisma.entity.update({ where: { id: ctx.entityIds.india }, data: { active: true } });
+    }
+  });
+
+  it("a revoked entity grant is denied even though the quotation_sheets module grant remains", async () => {
+    await prisma.userEntityAccess
+      .delete({ where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } } })
+      .catch(() => {});
+    try {
+      const agent = await loginAs(app, emailOf("adminUae"));
+      const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "uae" });
+      expect(res.status).toBe(403);
+      expect(res.body.error).toBe("Forbidden");
+    } finally {
+      await prisma.userEntityAccess.upsert({
+        where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
+        create: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae },
+        update: {},
+      });
+    }
+  });
+
+  it("an invalid entity code is rejected with the existing 400 field-error format, unchanged", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "germany" });
+    expect(res.status).toBe(400);
+    expect(res.body.field).toBe("entity");
+  });
+
+  it("an unauthenticated request is rejected", async () => {
+    const res = await request(app).get("/api/quotation-sheets/preview").query({ entity: "uae" });
+    expect(res.status).toBe(401);
+  });
+
+  it("a denied preview request makes no unauthorized business-data change", async () => {
+    const leadCountBefore = await prisma.lead.count();
+    const quotationCountBefore = await prisma.quotation.count();
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "india" });
+    expect(res.status).toBe(403);
+    expect(await prisma.lead.count()).toBe(leadCountBefore);
+    expect(await prisma.quotation.count()).toBe(quotationCountBefore);
   });
 });
 

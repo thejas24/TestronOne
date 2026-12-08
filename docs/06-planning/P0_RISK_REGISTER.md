@@ -111,9 +111,31 @@ Full test file: [entityIsolation.test.ts](../../apps/api/security-tests/entityIs
 
 **6. Database and environment verification:** all state-changing tests ran only against `security.test.sqlite`. `dev.local.sqlite` re-queried: 1 user (`super_admin`, active), both entities (`uae`, `india`) active, 2 `UserEntityAccess` grants — unchanged throughout this review. Both dev services confirmed operational and localhost-bound (`127.0.0.1:3001` → 401, `127.0.0.1:5173` → 200; backend PID changed again via `tsx watch`'s normal auto-restart from this round's additional test-file edits — no manual restart). No production access at any point. `git stash list` empty both before and after this review's additional stash/pop cycle for the 2 new race variants' test-first verification.
 
+## P0-004 — RESOLVED LOCALLY (Sprint 0.2D, 2026-12-08)
+
+**Root cause:** `GET /api/quotation-sheets/preview` ([routes/quotationSheets.ts](../../apps/api/src/routes/quotationSheets.ts)) authorized the request on the `quotation_sheets` module grant alone (via `requireModule`). The route accepts an explicit `entity` query parameter independent of the caller's session `activeEntityId`, but never checked whether the caller held a per-entity access grant for the *requested* entity, nor whether that entity was active. A user with `quotation_sheets` and only a UAE entity grant could fetch the India preview (and vice versa) by passing `?entity=india`.
+
+**Fix:** added, after the existing `requireModule` check and the existing `parsePreviewEntity` validation: (1) a fresh `prisma.userEntityAccess.findUnique` grant check for the specific requested entity (not the cached entity object, not the session's active entity) — no grant → 403 `"Forbidden"`; (2) a fresh `prisma.entity.findUnique` read of the live `active` flag — inactive → 403 `"This entity is not currently active."`, no silent fallback to another entity. `super_admin` receives no bypass code path — it is authorized by the same grant query, which it satisfies because `grantAllEntityAccess` grants it every entity at creation.
+
+**Implementation note (bug caught by self-verification, not reported as a residual risk):** the first version of the active-status check used the in-memory `entitiesByCode` cache ([lib/entity.ts](../../apps/api/src/lib/entity.ts)) rather than a fresh DB read; that cache is populated once at boot/test-`beforeAll` and is never refreshed on `Entity.active` changes made afterward. The "deactivated entity" regression test (which deactivates the entity with a direct `prisma.entity.update` mid-test) caught this: the route returned 200 instead of 403. Replaced with a fresh `prisma.entity.findUnique({ select: { active: true } })` read, keeping the cache only for the static `code → id` mapping. This is the same "fresh query every request" principle already applied in `requireAuth`/`requireEntity` — recorded here as a worked example, not as an open risk.
+
+**Regression evidence:** 12 cases added/replacing the single prior P0-004 defect-reproduction case (see [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md)), covering both cross-entity directions, both-grants access, the module-grant-without-entity-grant case, deactivated-entity rejection, revoked-grant rejection, invalid entity code, unauthenticated request, and no-business-data-change-on-denial. Test-first run against the unfixed route (`git stash push -- apps/api/src/routes/quotationSheets.ts`) reproduced exactly 5 genuine failures (all `expected 403, got 200`); stash popped, fix restored, full suite run twice post-fix: **57/57 passing both runs**. `dev.local.sqlite` and both dev services confirmed unaffected (scratch `dbcheck5.cjs`, deleted after use).
+
+**Scope held:** no change to `previewQuotationSheetHtml.ts`'s template rendering, fixture data, PDF layout, numbering, or pricing — only the authorization gate in the route handler changed.
+
 ## New planning requirements raised during this investigation
 
 REQ-ENT-01 through REQ-ENT-09, recorded in [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md#entity-level-planning-requirements-sprint-01a-2026-12-08) — not approved for implementation.
+
+## Planned follow-on work — not implemented, scope corrected during Sprint 0.2D's final verification (2026-12-08)
+
+The risks below are deliberately **not** marked resolved and are split across three separate backlog entries rather than one combined "Sprint 0.2C.1", per explicit instruction:
+
+- **Sprint 0.2C.1 — Administrative Transaction Integrity**: the lead-reassignment-before-rejected-deactivation ordering (Sprint 0.2C Final Verification item 4) and related transaction-consistency review, while preserving P0-003's atomic headcount protection.
+- **Sprint 0.2E — Entity Context and Authorization Consistency**: **P0-R01** (shared `activeEntityId` across tabs, above), the revoked-entity-grant fallback behavior of `requireEntity` (unchanged since Sprint 0.2B), and **P0-R04** (concurrent actor authorization, above).
+- **Required before production deployment (unscheduled)**: the absence of any administrative audit-trail writes (Sprint 0.2C Final Verification item 4) — tracked standalone, not bundled into either sprint above.
+
+See [BACKLOG.md](BACKLOG.md#planned--sprint-02c1-administrative-transaction-integrity-not-started) for the full consolidated list, and [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) for the separately-tracked Sprint 0.3 static-entity-mapping item found during this sprint's P0-004 fix.
 
 ## Not a risk (verified safe)
 

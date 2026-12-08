@@ -242,6 +242,24 @@ All mandatory checks passed and the database discrepancy is resolved as a report
 
 All mandatory checks pass; no material new vulnerability was found (P0-R04 is a documented, pre-existing, architectural finding requiring its own future approval, not a defect introduced by this fix). **P0-003 is marked RESOLVED LOCALLY.**
 
+## Sprint 0.2D — Quotation Preview Authorization (2026-12-08, awaiting commit approval)
+
+**Baseline:** HEAD `1c1eb13`, clean tree, no remote, both dev services operational, 46/46 security tests passing, isolated test-DB guard verified.
+
+**Outstanding risks retained, not fixed this sprint:** split, during this sprint's final verification, into three separate backlog entries rather than one combined item — **Sprint 0.2C.1 — Administrative Transaction Integrity** (lead-reassignment-before-rejected-deactivation ordering, transaction consistency), **Sprint 0.2E — Entity Context and Authorization Consistency** (P0-R01 shared `activeEntityId` across tabs, revoked entity-grant fallback, P0-R04 concurrent actor authorization), and a standalone **pre-production requirement** (missing administrative audit-trail coverage). Recorded in `P0_RISK_REGISTER.md` and `BACKLOG.md`. None of these were implemented this sprint.
+
+**Root cause (P0-004):** `GET /api/quotation-sheets/preview` authorized solely on the `quotation_sheets` module grant (via `requireModule`), even though it accepts an explicit `entity` query parameter independent of the caller's `activeEntityId` — there was no per-entity grant check and no entity-active check on the *requested* entity. A user holding `quotation_sheets` and only a UAE entity grant could preview India's quotation template via `?entity=india`, and vice versa.
+
+**Fix:** added a fresh `UserEntityAccess` grant check for the specific requested entity, and a fresh (non-cached) `Entity.active` read, both independent of `activeEntityId`; denial is an explicit 403 with no silent fallback to another entity; no `super_admin` bypass code path (it is authorized by its own real grants, identically to any other user). Full code and diagnosis: [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#p0-004--resolved-locally-sprint-02d-2026-12-08).
+
+**Bug caught during self-verification (not a residual risk):** the first version of the fix checked the in-memory `entitiesByCode` cache (`lib/entity.ts`) for the entity's `active` flag rather than reading it fresh from the DB — that cache is populated once at boot/test-start and does not reflect a since-made `Entity.active` change. Caught by the "deactivated entity" regression test itself (route returned `200` instead of the expected `403`); fixed with a fresh `prisma.entity.findUnique` read, keeping the cache only for the static `code → id` lookup.
+
+**Regression tests:** `entityIsolation.test.ts` section 11 replaced (1 case → 12 cases). Test-first run against the unfixed route reproduced exactly 5 genuine failures (`200` instead of `403`); fix restored; full suite run twice: **57/57 passing both runs**. `dev.local.sqlite` and both dev services confirmed unaffected throughout (scratch `dbcheck5.cjs`, deleted after use).
+
+**Scope held:** no change to quotation templates, PDF layout, numbering, pricing, or commercial terms — only the route's authorization gate changed.
+
+**Status:** implementation and tests complete and verified; documentation updated. **Not yet committed** — per the sprint's explicit instruction, awaiting project owner review before `git commit`. Files changed: `routes/quotationSheets.ts`, `entityIsolation.test.ts`, plus `P0_RISK_REGISTER.md`, `ENTITY_SECURITY_MODEL.md`, `ENTITY_ISOLATION_TEST_MATRIX.md`, `SESSION_HANDOVER.md`, `BACKLOG.md` (DECISION_LOG.md/TECHNICAL_DEBT.md as applicable).
+
 ## Next session - resume here
 
 Phase 1B (Local Development Setup) — current objective:
