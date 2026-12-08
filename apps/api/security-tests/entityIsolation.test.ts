@@ -4,7 +4,9 @@ import { CookieAccessInfo } from "cookiejar";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/lib/prisma.js";
 import { refreshEntityCache } from "../src/lib/entity.js";
-import { syncModuleGrantsForRole, grantModules } from "../src/lib/userPermissions.js";
+import { assertActorStillAuthorized, StaleActorAuthorizationError } from "../src/lib/staleActorAuthorization.js";
+import { syncModuleGrantsForRole, grantModules, grantAllEntityAccess } from "../src/lib/userPermissions.js";
+import { applyAdminTierChange } from "../src/lib/lastAdmin.js";
 import { seedSecurityTestData, type SeededContext } from "./fixtures/seedSecurityTestData.js";
 import { PERSONAS, TEST_PASSWORD, type PersonaKey } from "./fixtures/personas.js";
 import { buildTestApp, closeTestServer, loginAs, refreshCsrfToken } from "./setup/testApp.js";
@@ -1199,4 +1201,263 @@ describe("14. Concurrent requests / stale entity context (best-effort)", () => {
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
   });
+});
+
+describe("15. Sprint 0.2E.3 — simultaneous operation consistency (deterministic, sequential reproduction only)", () => {
+  // These tests are deterministic/sequential, not a demonstration of a genuine simultaneous
+  // request race: state is changed via a direct Prisma write, then the already-separate check
+  // or request is issued. This proves the re-validation logic itself is correct. It does NOT
+  // prove what happens under real concurrent request timing within a single HTTP request's own
+  // processing window — that would require either a disallowed synthetic delay or a real
+  // multi-client load test, neither of which this suite attempts. See the Sprint 0.2E.3 report
+  // for this distinction and the resulting limitation.
+
+  it("assertActorStillAuthorized passes for an active user holding an allowed role", async () => {
+    const result = await assertActorStillAuthorized(prisma, ctx.userIds.adminUae, ["admin", "super_admin"]);
+    expect(result.id).toBe(ctx.userIds.adminUae);
+    expect(result.role).toBe("admin");
+  });
+
+  it("assertActorStillAuthorized rejects a user whose role no longer satisfies the required set", async () => {
+    await expect(
+      assertActorStillAuthorized(prisma, ctx.userIds.salesUae, ["admin", "super_admin"]),
+    ).rejects.toBeInstanceOf(StaleActorAuthorizationError);
+  });
+
+  it("assertActorStillAuthorized rejects a user who has since been deactivated", async () => {
+    await prisma.user.update({ where: { id: ctx.userIds.adminUae }, data: { active: false } });
+    try {
+      await expect(
+        assertActorStillAuthorized(prisma, ctx.userIds.adminUae, ["admin", "super_admin"]),
+      ).rejects.toBeInstanceOf(StaleActorAuthorizationError);
+    } finally {
+      await prisma.user.update({ where: { id: ctx.userIds.adminUae }, data: { active: true } });
+    }
+  });
+
+  it("assertActorStillAuthorized rejects a nonexistent user id", async () => {
+    await expect(assertActorStillAuthorized(prisma, 999999, ["admin", "super_admin"])).rejects.toBeInstanceOf(
+      StaleActorAuthorizationError,
+    );
+  });
+
+  it("USER ADMINISTRATION regression: PATCH /:id/active still succeeds normally when the actor's authorization is unchanged throughout", async () => {
+    const agent = await loginAs(app, emailOf("superAdmin"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent
+      .patch(`/api/users/${ctx.userIds.salesUae}/active`)
+      .set("X-CSRF-Token", csrf)
+      .send({});
+    expect(res.status).toBe(200);
+    // restore
+    const csrf2 = await refreshCsrfToken(agent);
+    await agent.patch(`/api/users/${ctx.userIds.salesUae}/active`).set("X-CSRF-Token", csrf2).send({});
+  });
+
+  it("SPRINT 0.2E.3A: PATCH /:id (role/tier change) rolls back the role/active change when the deactivation's required reassignment fails — no partial update", async () => {
+    // Closes the partial-update gap found in the Sprint 0.2E.3 closure review: before this fix,
+    // applyAdminTierChange committed immediately and reassignOpenLeads ran afterward,
+    // un-transacted, so a reassignment failure left the role/active change applied with the
+    // open leads un-reassigned. Mirrors the existing /:id/active rollback test above.
+    const activeAdmins = await prisma.user.count({ where: { role: "admin", active: true } });
+    expect(activeAdmins).toBeGreaterThanOrEqual(2);
+    const target = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminUae } });
+    const originalOwner = (await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } })).ownerId;
+    try {
+      const agent = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(agent);
+      const res = await agent
+        .patch(`/api/users/${ctx.userIds.adminUae}`)
+        .set("X-CSRF-Token", csrf)
+        .send({
+          name: target.name,
+          email: target.email,
+          role: target.role,
+          active: false,
+          // salesIndia has no UAE entity access, so reassigning this UAE lead to them fails
+          // findOwnerCandidate's validation inside reassignOpenLeads — a genuine mid-transaction
+          // failure, not a pre-check.
+          reassignLeadsTo: ctx.userIds.salesIndia,
+        });
+      expect(res.status).toBe(400);
+
+      const reread = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminUae } });
+      expect(reread.active).toBe(true);
+
+      const lead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+      expect(lead.ownerId).toBe(originalOwner);
+    } finally {
+      await prisma.user.update({ where: { id: ctx.userIds.adminUae }, data: { active: true } });
+      await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: originalOwner } });
+    }
+  });
+
+  it("SPRINT 0.2E.3A: PATCH /:id successful complete update changes role, module grants and profile fields together", async () => {
+    const target = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.raceAdmin } });
+    try {
+      const agent = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(agent);
+      const res = await agent
+        .patch(`/api/users/${ctx.userIds.raceAdmin}`)
+        .set("X-CSRF-Token", csrf)
+        .send({ name: "T-RACE-ADMIN (sales)", email: target.email, role: "sales", active: true });
+      expect(res.status).toBe(200);
+
+      const reread = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.raceAdmin } });
+      expect(reread.role).toBe("sales");
+      expect(reread.name).toBe("T-RACE-ADMIN (sales)");
+    } finally {
+      await prisma.user.update({
+        where: { id: ctx.userIds.raceAdmin },
+        data: { role: "admin", name: target.name },
+      });
+      await syncModuleGrantsForRole(ctx.userIds.raceAdmin, "admin");
+    }
+  });
+
+  it("SPRINT 0.2E.3A: PATCH /:id failed update (duplicate email) leaves the original user record unchanged", async () => {
+    const target = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.raceAdmin } });
+    const otherEmail = (await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminUae } })).email;
+
+    const agent = await loginAs(app, emailOf("superAdmin"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent
+      .patch(`/api/users/${ctx.userIds.raceAdmin}`)
+      .set("X-CSRF-Token", csrf)
+      .send({ name: "Should not apply", email: otherEmail, role: "sales", active: true });
+    expect(res.status).toBe(400);
+
+    const reread = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.raceAdmin } });
+    expect(reread.name).toBe(target.name);
+    expect(reread.role).toBe(target.role);
+    expect(reread.email).toBe(target.email);
+  });
+
+  it("SPRINT 0.2E.3A: PATCH /:id role change keeps module grants consistent with the new role (promotion and demotion)", async () => {
+    const target = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.raceAdmin } });
+    try {
+      const agent = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(agent);
+      const res = await agent
+        .patch(`/api/users/${ctx.userIds.raceAdmin}`)
+        .set("X-CSRF-Token", csrf)
+        .send({ name: target.name, email: target.email, role: "super_admin", active: true });
+      expect(res.status).toBe(200);
+
+      const modules = await prisma.userModuleGrant.findMany({ where: { userId: ctx.userIds.raceAdmin } });
+      expect(modules).toHaveLength(0); // super_admin implicitly has all modules, no explicit grant rows
+
+      const csrf2 = await refreshCsrfToken(agent);
+      const demote = await agent
+        .patch(`/api/users/${ctx.userIds.raceAdmin}`)
+        .set("X-CSRF-Token", csrf2)
+        .send({ name: target.name, email: target.email, role: "admin", active: true });
+      expect(demote.status).toBe(200);
+
+      const adminModules = (
+        await prisma.userModuleGrant.findMany({ where: { userId: ctx.userIds.raceAdmin }, select: { module: true } })
+      ).map((row) => row.module);
+      expect(adminModules).toEqual(expect.arrayContaining(["dashboard", "leads", "reminders"]));
+    } finally {
+      await prisma.user.update({ where: { id: ctx.userIds.raceAdmin }, data: { role: "admin" } });
+      await syncModuleGrantsForRole(ctx.userIds.raceAdmin, "admin");
+      await prisma.userEntityAccess.deleteMany({
+        where: { userId: ctx.userIds.raceAdmin, entityId: ctx.entityIds.india },
+      });
+    }
+  });
+
+  it("SPRINT 0.2E.3A: PATCH /:id promotion to super_admin keeps entity access consistent with the new role", async () => {
+    const target = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.raceAdmin } });
+    const beforeAccess = await prisma.userEntityAccess.findMany({ where: { userId: ctx.userIds.raceAdmin } });
+    expect(beforeAccess.map((row) => row.entityId)).not.toContain(ctx.entityIds.india);
+    try {
+      const agent = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(agent);
+      const res = await agent
+        .patch(`/api/users/${ctx.userIds.raceAdmin}`)
+        .set("X-CSRF-Token", csrf)
+        .send({ name: target.name, email: target.email, role: "super_admin", active: true });
+      expect(res.status).toBe(200);
+
+      const afterAccess = await prisma.userEntityAccess.findMany({ where: { userId: ctx.userIds.raceAdmin } });
+      expect(afterAccess.map((row) => row.entityId)).toEqual(
+        expect.arrayContaining([ctx.entityIds.uae, ctx.entityIds.india]),
+      );
+    } finally {
+      await prisma.user.update({ where: { id: ctx.userIds.raceAdmin }, data: { role: "admin" } });
+      await syncModuleGrantsForRole(ctx.userIds.raceAdmin, "admin");
+      await prisma.userEntityAccess.deleteMany({
+        where: { userId: ctx.userIds.raceAdmin, entityId: ctx.entityIds.india },
+      });
+    }
+  });
+
+  it("SPRINT 0.2E.3A: a failure in a later database operation rolls back the role change and module sync already performed in the same transaction (deterministic, direct transaction composition — not an HTTP route test)", async () => {
+    // Verifies the general property the route now depends on: Prisma's $transaction rolls back
+    // every write issued through its tx client, including applyAdminTierChange and
+    // syncModuleGrantsForRole, when a later statement in the same callback throws — exercised
+    // directly against the production helpers in the same order PATCH /:id composes them,
+    // with a final step (updating a nonexistent user id) forced to fail deterministically.
+    const before = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.raceAdmin } });
+    const beforeModules = (
+      await prisma.userModuleGrant.findMany({ where: { userId: ctx.userIds.raceAdmin }, select: { module: true } })
+    ).map((row) => row.module);
+
+    await expect(
+      prisma.$transaction(async (tx) => {
+        const applied = await applyAdminTierChange(ctx.userIds.raceAdmin, "sales", true, tx);
+        expect(applied).toBe(true);
+        await syncModuleGrantsForRole(ctx.userIds.raceAdmin, "sales", tx);
+        // Forced final-step failure: no user with this id exists, so Prisma throws P2025 here,
+        // after the two writes above have already been issued on this same tx client.
+        await tx.user.update({ where: { id: 999999 }, data: { name: "unreachable" } });
+      }),
+    ).rejects.toBeTruthy();
+
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.raceAdmin } });
+    expect(after.role).toBe(before.role);
+    const afterModules = (
+      await prisma.userModuleGrant.findMany({ where: { userId: ctx.userIds.raceAdmin }, select: { module: true } })
+    ).map((row) => row.module);
+    expect(afterModules.sort()).toEqual(beforeModules.sort());
+  });
+
+  it("ENTITY ADMINISTRATION regression: PATCH /api/entities/:id still succeeds normally when the actor's authorization is unchanged throughout", async () => {
+    const agent = await loginAs(app, emailOf("superAdmin"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent
+      .patch(`/api/entities/${ctx.entityIds.uae}`)
+      .set("X-CSRF-Token", csrf)
+      .send({ name: "UAE Operations" });
+    expect(res.status).toBe(200);
+  });
+
+  it("LEAD REASSIGNMENT regression: PATCH /api/leads/:id owner reassignment still succeeds normally when the actor's authorization is unchanged throughout", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(agent);
+    const lead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+    const originalOwnerId = lead.ownerId;
+    try {
+      const res = await agent
+        .patch(`/api/leads/${ctx.leadIds.uae}`)
+        .set("X-CSRF-Token", csrf)
+        .send({
+          customerName: lead.customerName,
+          companyName: lead.companyName,
+          companyAddress: lead.companyAddress,
+          city: lead.city,
+          state: lead.state,
+          country: "uae",
+          contactPerson: lead.contactPerson,
+          email: lead.email,
+          phone: lead.phone,
+          ownerId: ctx.userIds.adminUae,
+        });
+      expect(res.status).toBe(200);
+    } finally {
+      await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: originalOwnerId } });
+    }
+  });
+
 });

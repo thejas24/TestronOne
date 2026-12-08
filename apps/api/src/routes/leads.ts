@@ -39,6 +39,7 @@ import { requireModule } from "../middleware/requireModule.js";
 import { requireFreshPassword } from "../middleware/requireFreshPassword.js";
 import { requireRole } from "../middleware/requireRole.js";
 import { LIST_PAGE_SIZE, listPaginationMeta, parseListPage } from "../lib/listPagination.js";
+import { assertActorStillAuthorized, StaleActorAuthorizationError } from "../lib/staleActorAuthorization.js";
 import { registerLeadWorkspace } from "./leadWorkspace.js";
 
 export const leadsRouter = Router();
@@ -474,8 +475,9 @@ leadsRouter.patch("/:id", async (req, res) => {
 
   const user = actor(res);
   let ownerId = existing.ownerId;
-  if (isAdminRole(user.role) && parsed.data.ownerId) {
-    const owner = await findOwnerCandidate(parsed.data.ownerId, activeEntityId(res));
+  const isReassignment = isAdminRole(user.role) && !!parsed.data.ownerId;
+  if (isReassignment) {
+    const owner = await findOwnerCandidate(parsed.data.ownerId!, activeEntityId(res));
     if (!owner) {
       fieldError(res, "ownerId", "Owner must be an active Admin or Sales user");
       return;
@@ -489,26 +491,50 @@ leadsRouter.patch("/:id", async (req, res) => {
     return;
   }
 
-  const lead = await prisma.lead.update({
-    where: { id },
-    data: {
-      entityId: resolvedEntityId,
-      ...captureData(parsed.data),
-      ownerId,
-      ...followUpDataForUpdate(parsed.data),
-    },
-    include: leadListInclude(user.id),
-  });
+  let lead;
+  try {
+    lead = await prisma.$transaction(async (tx) => {
+      // Sprint 0.2E.3: owner reassignment is admin-only — re-validate the acting user is still
+      // an admin/super_admin immediately before the write, since isAdminRole(user.role) above
+      // used the single read from the start of the request. Only applies when a reassignment is
+      // actually being made; an ordinary field edit by the lead's own owner needs no such check.
+      if (isReassignment) {
+        await assertActorStillAuthorized(tx, user.id, ["admin", "super_admin"]);
+      }
 
-  if (ownerId !== existing.ownerId) {
-    const previousOwner = await prisma.user.findUnique({ where: { id: existing.ownerId }, select: { name: true } });
-    const nextOwner = await prisma.user.findUnique({ where: { id: ownerId }, select: { name: true } });
-    await recordActivity({
-      leadId: id,
-      type: "note",
-      summary: `Owner changed from ${previousOwner?.name ?? "Unknown"} to ${nextOwner?.name ?? "Unknown"}.`,
-      actorId: user.id,
+      const updated = await tx.lead.update({
+        where: { id },
+        data: {
+          entityId: resolvedEntityId,
+          ...captureData(parsed.data),
+          ownerId,
+          ...followUpDataForUpdate(parsed.data),
+        },
+        include: leadListInclude(user.id),
+      });
+
+      if (ownerId !== existing.ownerId) {
+        const previousOwner = await tx.user.findUnique({ where: { id: existing.ownerId }, select: { name: true } });
+        const nextOwner = await tx.user.findUnique({ where: { id: ownerId }, select: { name: true } });
+        await recordActivity(
+          {
+            leadId: id,
+            type: "note",
+            summary: `Owner changed from ${previousOwner?.name ?? "Unknown"} to ${nextOwner?.name ?? "Unknown"}.`,
+            actorId: user.id,
+          },
+          tx,
+        );
+      }
+
+      return updated;
     });
+  } catch (cause) {
+    if (cause instanceof StaleActorAuthorizationError) {
+      res.status(403).json({ error: "Your access changed while this action was in progress. Refresh and try again." });
+      return;
+    }
+    throw cause;
   }
 
   res.json({ lead: toLead(lead) });

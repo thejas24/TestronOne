@@ -1,4 +1,4 @@
-import type { User } from "@prisma/client";
+import type { Prisma, PrismaClient, User } from "@prisma/client";
 import {
   APP_MODULES,
   type AppModule,
@@ -46,9 +46,13 @@ export function defaultModulesForRole(role: Role): AppModule[] | null {
   }
 }
 
-export async function grantModules(userId: number, modules: AppModule[]) {
+export async function grantModules(
+  userId: number,
+  modules: AppModule[],
+  client: Pick<PrismaClient, "userModuleGrant"> | Prisma.TransactionClient = prisma,
+) {
   for (const module of modules) {
-    await prisma.userModuleGrant.upsert({
+    await client.userModuleGrant.upsert({
       where: { userId_module: { userId, module } },
       create: { userId, module },
       update: {},
@@ -56,14 +60,17 @@ export async function grantModules(userId: number, modules: AppModule[]) {
   }
 }
 
-export async function grantAllEntityAccess(userId: number) {
-  const entities = await prisma.entity.findMany({
+export async function grantAllEntityAccess(
+  userId: number,
+  client: Pick<PrismaClient, "entity" | "userEntityAccess"> | Prisma.TransactionClient = prisma,
+) {
+  const entities = await client.entity.findMany({
     where: { active: true },
     orderBy: { id: "asc" },
     select: { id: true },
   });
   for (const entity of entities) {
-    await prisma.userEntityAccess.upsert({
+    await client.userEntityAccess.upsert({
       where: { userId_entityId: { userId, entityId: entity.id } },
       create: { userId, entityId: entity.id },
       update: {},
@@ -71,14 +78,18 @@ export async function grantAllEntityAccess(userId: number) {
   }
 }
 
-export async function syncModuleGrantsForRole(userId: number, role: Role) {
-  await prisma.userModuleGrant.deleteMany({ where: { userId } });
+export async function syncModuleGrantsForRole(
+  userId: number,
+  role: Role,
+  client: Pick<PrismaClient, "userModuleGrant"> | Prisma.TransactionClient = prisma,
+) {
+  await client.userModuleGrant.deleteMany({ where: { userId } });
   if (role === "super_admin") {
     return;
   }
   const modules = defaultModulesForRole(role);
   if (modules) {
-    await grantModules(userId, modules);
+    await grantModules(userId, modules, client);
   }
 }
 

@@ -34,6 +34,19 @@ No code written; no `apps/web` created; nothing committed. Two passes:
 - **FE-0.2+ (reconstruction):** build `apps/web` per [FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md)'s module roadmap (section 13), staged shell/auth → dashboard → leads → quotations → products/entities/users/reports, each verified against the live isolated backend and against the recovered frontend (port 5173, kept unchanged) per that plan's acceptance criteria (section 14). The parallel 5173/5174 configuration in [FRONTEND_PARALLEL_DEV.md](../02-architecture/FRONTEND_PARALLEL_DEV.md) supports this once `apps/web` exists. All reconstructed frontend code must follow email-and-password-only authentication — no 2FA/MFA/OTP UI.
 - **Business development planning:** scope now documented in [FUTURE_MODULES.md](../03-modules/FUTURE_MODULES.md); no module there is approved for implementation — detailed specs remain a separate, per-module approval.
 
+### Known compatibility issue — recovered frontend's entity selector (closed into FE-0.3A, 2026-12-08)
+
+Closed out of Sprint 0.2E.2/0.2E.2A (commit `4ef7dd8`): the recovered compiled frontend's entity-switcher component hides itself whenever `activeEntityId` is falsy — including the backend's new, correct "no entity currently selected, pick one explicitly" state introduced by that fix. **Not a defect in the backend fix** — the backend now correctly reports "nothing selected" instead of wrongly reporting an unselected entity as active; the gap is that the existing, unmodified recovered frontend has no UI for that state. **Accepted for local development**: logging out and back in resolves it (login now selects the first active granted entity directly). This workaround is **accepted subject to manual browser verification during Sprint 0.2F** — not yet performed; do not treat it as confirmed working in the browser until that verification happens.
+
+**Mandatory requirement added to Sprint FE-0.3A** (new label, 2026-12-08 — no prior FE-0.3A scope existed before this): when `apps/web` is reconstructed, the entity selector must:
+- Remain accessible/visible when no entity is currently selected (not hidden, as the recovered frontend's switcher is today).
+- Display an appropriate entity-selection prompt in that state.
+- Allow explicit selection of an available entity.
+- Display an appropriate message when no entities are available at all.
+- Resume normal application operation immediately after a successful selection.
+
+This is a mandatory acceptance criterion for whichever FE-0.3+ step reconstructs the entity switcher, not a standalone sprint — recorded here for when FE-0.2+ is eventually approved to resume.
+
 ## REMOVED — optional two-factor authentication (withdrawn by project owner, 2026-12-08)
 
 An earlier same-day backlog item proposing optional TOTP two-factor authentication (Google/Microsoft Authenticator) has been **withdrawn, not merely deferred**, by the project owner's final authentication decision: email and password is the only supported authentication method for the entire application, current and future modules. This item, and any 2FA/MFA/hardware-key/WebAuthn/passkey/OTP/biometric authentication proposal, must not be reintroduced into this backlog without a new, separate project-owner decision. See [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md#authentication-requirements--superseded-project-owner-2026-12-08--email-and-password-only) for the full history.
@@ -82,9 +95,9 @@ Also corrected out of the original combined Sprint 0.2C.1 draft during Sprint 0.
 Proposed subdivision for the rest of Sprint 0.2E, not yet approved or scheduled:
 
 - **0.2E.1 — Investigation and architecture planning.** Done.
-- **0.2E.2 — Entity context and revoked-grant protection.** Implementation brief prepared 2026-12-08 (not implemented) — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02e2-implementation-brief-prepared-2026-12-08-not-implemented). Reject explicitly on a revoked-grant fallback (matching the existing deactivated-entity behavior), instead of silently substituting another granted entity. No frontend change needed.
-- **0.2E.3 — Concurrent actor authorization.** Investigate and, if approved, implement an authorization-consistency correction for P0-R04's highest-value sensitive mutations, building on Sprint 0.2C.1's transaction-integrity standard.
-- **0.2E.4 — Integration and regression verification** of 0.2E.2 + 0.2E.3 together.
+- **0.2E.2 — Entity context and revoked-grant protection. Closed, commit `4ef7dd8`.** Reject explicitly on a revoked-grant fallback instead of silently substituting another granted entity; 0.2E.2A additionally fixed the display-consistency gap this surfaced. See [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02e2a--entity-display-consistency-implemented-2026-12-08-not-committed).
+- **0.2E.3 — Concurrent actor authorization. Implemented 2026-12-08, not committed.** Re-validates the acting user's own authorization inside the same write transaction for the four prioritized sensitive mutations (user administration, entity administration, lead reassignment, quotation submission), reusing the Sprint 0.2C.1 transaction-integrity standard. Closure review found and fixed one pre-existing partial-update defect in `PATCH /api/users/:id` (0.2E.3A) — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02e3-closure-review-2026-12-08--one-confirmed-defect-found-and-fixed-as-sprint-02e3a). 77/77 regression tests passing (twice), TypeScript clean.
+- **0.2E.4 — Integration and regression verification** of 0.2E.2 + 0.2E.3 together. Not started — explicitly deferred per instruction ("Do not begin Sprint 0.2E.4").
 ## Sprint 0.2F — Complete Foundation Regression and Application Acceptance Testing (defined 2026-12-08, not yet executed)
 
 Approved scope, per the project owner's 2026-12-08 instruction. Runs after Sprint 0.2E (0.2E.2 and, if approved, 0.2E.3/0.2E.4) is complete, as the final foundation-verification gate before FE-0.2+ frontend implementation is allowed to proceed. **Not executed yet** — defining its scope here is documentation only.

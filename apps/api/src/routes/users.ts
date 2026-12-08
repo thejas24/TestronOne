@@ -9,6 +9,7 @@ import { prisma } from "../lib/prisma.js";
 import { getFallbackEntityId } from "../lib/entity.js";
 import { countOpenLeadsForOwner, reassignOpenLeads } from "../lib/leadOwnerReassign.js";
 import { invalidateUserSessions } from "../lib/invalidateUserSessions.js";
+import { assertActorStillAuthorized, StaleActorAuthorizationError } from "../lib/staleActorAuthorization.js";
 import { toManagedUser, asRole } from "../lib/publicUser.js";
 import { defaultModulesForRole, grantAllEntityAccess, grantModules, syncModuleGrantsForRole } from "../lib/userPermissions.js";
 import { requireAuth } from "../middleware/requireAuth.js";
@@ -241,6 +242,16 @@ usersRouter.patch("/:id/active", async (req, res) => {
   // error from either step rolls back both.
   try {
     await prisma.$transaction(async (tx) => {
+      // Sprint 0.2E.3: re-validate the acting user's own authorization inside the same
+      // transaction, immediately before the write — the actor's role/active status was only
+      // checked once, at the start of this request (requireAuth/requireRole), and this request
+      // may have been in flight for a while (lead-reassignment lookups, validation) before
+      // reaching this point.
+      const freshActor = await assertActorStillAuthorized(tx, actor.id, ["admin", "super_admin"]);
+      if (adminCannotManageSuperAdmin(freshActor, target.role)) {
+        throw new StaleActorAuthorizationError();
+      }
+
       const applied = await applyAdminTierChange(target.id, target.role, nextActive, tx);
       if (!applied) {
         throw new AdminTierGuardRejected();
@@ -256,6 +267,10 @@ usersRouter.patch("/:id/active", async (req, res) => {
           ? "Cannot remove the last active Super Admin."
           : "Cannot remove the last active admin.";
       fieldError(res, "active", message);
+      return;
+    }
+    if (cause instanceof StaleActorAuthorizationError) {
+      res.status(403).json({ error: "Your access changed while this action was in progress. Refresh and try again." });
       return;
     }
     fieldError(
@@ -347,48 +362,20 @@ usersRouter.patch("/:id", async (req, res) => {
     return;
   }
 
-  // Authoritative, concurrency-safe gate: the pre-checks above give a fast,
-  // friendly error in the common case, but the actual decision is this
-  // single atomic UPDATE (role+active together), which re-evaluates the
-  // invariant against the live row count as part of one SQL statement —
-  // closing the race a separate count-then-update pair would leave open.
-  const applied = await applyAdminTierChange(target.id, parsed.data.role, parsed.data.active);
-  if (!applied) {
-    const field = target.role === "super_admin" ? "role" : target.role === "admin" ? "role" : "active";
-    const message =
-      target.role === "super_admin"
-        ? "Cannot remove the last active Super Admin."
-        : "Cannot remove the last active admin.";
-    fieldError(res, parsed.data.role !== target.role ? field : "active", message);
-    return;
-  }
-
-  const password = parsed.data.password?.trim();
-  const nextRole = asRole({ ...target, role: parsed.data.role });
-  if (parsed.data.role !== target.role) {
-    await syncModuleGrantsForRole(id, nextRole);
-    if (nextRole === "super_admin") {
-      await grantAllEntityAccess(id);
-    }
-  }
-
-  const user = await prisma.user.update({
-    where: { id },
-    data: {
-      name: parsed.data.name,
-      email,
-      ...(password ? { password: await bcrypt.hash(password, 12) } : {}),
-    },
-  });
-
-  if (password) {
-    await invalidateUserSessions(id);
-  } else if (!parsed.data.active && target.active) {
-    const openCount = await countOpenLeadsForOwner(id);
+  // Sprint 0.2E.3A: resolve the deactivation-reassignment target before entering the atomic
+  // transaction below, the same way PATCH /:id/active already does — reassignOpenLeads must
+  // run inside the same transaction as applyAdminTierChange, not after it, or a reassignment
+  // failure leaves an already-committed role/active change with no record of why the open
+  // leads weren't moved (the partial-update gap identified in the Sprint 0.2E.3 closure review).
+  const isDeactivating = !parsed.data.active && target.active;
+  let reassignLeadsTo: number | undefined;
+  let openCount = 0;
+  if (isDeactivating) {
+    openCount = await countOpenLeadsForOwner(id);
     if (openCount > 0) {
       const reassignRaw = req.body?.reassignLeadsTo;
-      const reassignLeadsTo = typeof reassignRaw === "number" ? reassignRaw : Number(reassignRaw);
-      if (!Number.isInteger(reassignLeadsTo)) {
+      const parsedReassign = typeof reassignRaw === "number" ? reassignRaw : Number(reassignRaw);
+      if (!Number.isInteger(parsedReassign)) {
         fieldError(
           res,
           "reassignLeadsTo",
@@ -396,17 +383,75 @@ usersRouter.patch("/:id", async (req, res) => {
         );
         return;
       }
-      try {
-        await reassignOpenLeads(id, reassignLeadsTo, actor.id);
-      } catch (cause) {
-        fieldError(
-          res,
-          "reassignLeadsTo",
-          cause instanceof Error ? cause.message : "Could not reassign leads",
-        );
-        return;
-      }
+      reassignLeadsTo = parsedReassign;
     }
+  }
+
+  // Authoritative, concurrency-safe gate: the pre-checks above give a fast, friendly error in
+  // the common case, but the actual decision is this single atomic UPDATE (role+active
+  // together), which re-evaluates the invariant against the live row count as part of one SQL
+  // statement. Sprint 0.2E.3A: every related business-data write for this operation — the
+  // reassignment, module-grant sync, entity-access sync and profile update — now runs inside
+  // this same transaction, so a failure anywhere in it rolls back all of them together.
+  const password = parsed.data.password?.trim();
+  const nextRole = asRole({ ...target, role: parsed.data.role });
+  let user;
+  try {
+    user = await prisma.$transaction(async (tx) => {
+      const freshActor = await assertActorStillAuthorized(tx, actor.id, ["admin", "super_admin"]);
+      if (adminCannotManageSuperAdmin(freshActor, target.role) || (actorIsAdminOnly(freshActor) && parsed.data.role === "super_admin")) {
+        throw new StaleActorAuthorizationError();
+      }
+
+      const applied = await applyAdminTierChange(target.id, parsed.data.role, parsed.data.active, tx);
+      if (!applied) {
+        throw new AdminTierGuardRejected();
+      }
+      if (isDeactivating && openCount > 0 && reassignLeadsTo) {
+        await reassignOpenLeads(id, reassignLeadsTo, actor.id, tx);
+      }
+
+      if (parsed.data.role !== target.role) {
+        await syncModuleGrantsForRole(id, nextRole, tx);
+        if (nextRole === "super_admin") {
+          await grantAllEntityAccess(id, tx);
+        }
+      }
+
+      return tx.user.update({
+        where: { id },
+        data: {
+          name: parsed.data.name,
+          email,
+          ...(password ? { password: await bcrypt.hash(password, 12) } : {}),
+        },
+      });
+    });
+  } catch (cause) {
+    if (cause instanceof StaleActorAuthorizationError) {
+      res.status(403).json({ error: "Your access changed while this action was in progress. Refresh and try again." });
+      return;
+    }
+    if (cause instanceof AdminTierGuardRejected) {
+      const field = target.role === "super_admin" ? "role" : target.role === "admin" ? "role" : "active";
+      const message =
+        target.role === "super_admin"
+          ? "Cannot remove the last active Super Admin."
+          : "Cannot remove the last active admin.";
+      fieldError(res, parsed.data.role !== target.role ? field : "active", message);
+      return;
+    }
+    fieldError(
+      res,
+      "reassignLeadsTo",
+      cause instanceof Error ? cause.message : "Could not reassign leads",
+    );
+    return;
+  }
+
+  // Post-commit only: session invalidation must never run unless the transaction above
+  // actually committed.
+  if (password || isDeactivating) {
     await invalidateUserSessions(id);
   }
 

@@ -266,4 +266,106 @@ Prepared per the project owner's 2026-12-08 reactivation instruction, from the e
 
 Fixes the limitation found while implementing 0.2E.2 above: `toSessionUser()` (`apps/api/src/lib/sessionUser.ts`) now returns `activeEntityId: undefined` when the session's previously-selected entity is no longer available (deactivated or revoked), instead of silently substituting the next granted entity as if it had been chosen. The still-available entities remain listed in `entities`, so the user can explicitly select one. Genuine initial selection (no prior selection at all) is unaffected — but its source was found to be `initializeSessionEntity()` in `apps/api/src/routes/auth.ts`, which previously picked the lowest-id *granted* entity at login regardless of whether it was active, relying on `toSessionUser`'s old fallback to silently correct it. That login-time function was also corrected to pick the lowest-id *active* granted entity directly — the smallest change that preserves normal initial selection while letting `toSessionUser`'s mid-session behavior become strict.
 
-**Frontend-compatibility finding:** the recovered compiled frontend's entity-switcher component (`Dn()` in `index-COZYZv-h.js`) is itself gated on `activeEntityId` being truthy — it returns `null` (renders nothing) whenever `activeEntityId` is falsy, which is now also true in the new "no entity currently selected, please pick one" state. No other in-app UI element was found (by string search) that lets a user pick an entity without going through this gated switcher. **Practical workaround that already works today, confirmed by code review, requiring no frontend change:** logging out and back in calls `initializeSessionEntity()` fresh, which now correctly selects the lowest-id *active* granted entity, resolving the "no entity selected" state. **Not fixed in-bundle** (restricted: "Do not modify compiled frontend assets"); **proposed resolution for a future, separately-approved change:** when `apps/web` is eventually reconstructed (FE-0.2+, currently on hold), the entity-switcher's visibility condition should not require `activeEntityId` to be truthy — it should also render, with a prompt such as "select an entity to continue," when entities are available but none is currently selected.
+**Frontend-compatibility finding:** the recovered compiled frontend's entity-switcher component (`Dn()` in `index-COZYZv-h.js`) is itself gated on `activeEntityId` being truthy — it returns `null` (renders nothing) whenever `activeEntityId` is falsy, which is now also true in the new "no entity currently selected, please pick one" state. No other in-app UI element was found (by string search) that lets a user pick an entity without going through this gated switcher. **Practical workaround that already works today, confirmed by code review, requiring no frontend change:** logging out and back in calls `initializeSessionEntity()` fresh, which now correctly selects the lowest-id *active* granted entity, resolving the "no entity selected" state. **Not fixed in-bundle** (restricted: "Do not modify compiled frontend assets"); **proposed resolution for a future, separately-approved change:** when `apps/web` is eventually reconstructed (FE-0.2+, currently on hold), the entity-switcher's visibility condition should not require `activeEntityId` to be truthy — it should also render, with a prompt such as "select an entity to continue," when entities are available but none is currently selected. **Closed 2026-12-08** into a mandatory FE-0.3A acceptance criterion — see [BACKLOG.md](BACKLOG.md#known-compatibility-issue--recovered-frontends-entity-selector-closed-into-fe-03a-2026-12-08).
+
+## Sprint 0.2E.3 — Simultaneous Operation Consistency (planning and assessment only, 2026-12-08, not implemented)
+
+Approved scope: planning only, reusing existing findings (**P0-R04**, [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md#g-04-an-actors-own-authorization-can-go-stale-mid-request-same-pattern-as-g-03-found-during-sprint-02cs-final-verification) and the [transaction integrity standard](../04-standards/ENTITY_SECURITY_MODEL.md#transaction-integrity-standard-recorded-sprint-02c1-2026-12-08)) rather than a new investigation. No application-source change in this entry.
+
+**Confirmed finding vs. theoretical concern, stated plainly:** P0-R04 — every route in this codebase authorizes the acting user once, via a fresh DB read at the start of the request, never again immediately before the final write — is **source-confirmed**, not live-reproduced under real concurrency (doing so safely would require either a disallowed synthetic delay or non-deterministic `Promise.all` timing that cannot reliably force the exact interleaving). Treat the pattern itself as confirmed; treat any specific "this will definitely happen in production" claim as theoretical until a real incident or load test says otherwise.
+
+### 1. Expected behaviour for operations already in progress
+
+An operation that has already passed its authorization check should be allowed to complete under the authorization state that was valid when it was authorized, **provided** its write is wrapped in a transaction that re-validates any invariant the operation itself depends on (e.g. P0-003's atomic admin-headcount check). It should not be silently rolled back merely because a concurrent, unrelated change happened — only when it violates a business invariant the write itself is responsible for protecting.
+
+### 2. Expected behaviour for newly initiated operations
+
+A newly initiated operation must always authorize against current state — already true everywhere (the one-read-at-request-start pattern); the gap is only between that single read and the operation's own final write, not at initiation.
+
+### 3. Business operations requiring transactional consistency (prioritized per instruction)
+
+- **User administration** — admin deactivation + lead reassignment (already fixed, Sprint 0.2C.1); role/tier changes while a role-dependent action is mid-flight (not yet assessed).
+- **Entity administration** — entity deactivation while a request is mid-flight under that entity (requireEntity's single read already prevents *starting* new work under a deactivated entity; an in-flight write started just before deactivation is the open question).
+- **Lead management** — lead reassignment/ownership change concurrent with another in-flight update to the same lead.
+- **Quotation management** — quotation revision/submission concurrent with a concurrent edit to the same quotation (`quotationChanges.ts`/`quotationWizard.ts` already enforce entity/lead access per operation, but not a re-check of the *actor's own* authorization immediately before commit).
+
+### 4. Existing transaction patterns that can be reused
+
+The Sprint 0.2C.1 transaction-integrity standard directly: transaction-scoped clients (optional `client` parameter defaulting to the global `prisma`), one orchestrating `$transaction` per business operation, atomic invariant checks via a single `UPDATE ... WHERE ...` with a subquery count (as `applyAdminTierChange` already does), explicit throw-to-rollback for a guarded zero-row update, and post-commit-only side effects. No new pattern needs inventing — only applying the existing one more broadly, where justified.
+
+### 5. Expected database outcomes when an operation cannot complete
+
+No partial write: the full set of related mutations for one business operation either all commit or none do (the standard's own requirement). For a stale-authorization case specifically, the expected outcome is **zero rows changed by the rejected operation**, with any already-applied step of the *same* transaction rolled back, not left in place.
+
+### 6. Appropriate application messages
+
+For a stale authorization discovered at the write itself (not at the initial read), a `403` distinguishing "your access changed since this action was started — refresh and retry" from the existing initial-request `403`s. Reuses the plain, generic error-display pattern the recovered frontend already uses (confirmed by bundle inspection — no auto-retry, no special-casing of specific error text), so no frontend change would be required to surface a new, distinct message string.
+
+### 7. Practical automated verification methods
+
+- **Sequential, not concurrent, reproduction**: issue the authorizing request, then explicitly revoke/demote the actor via a direct DB write (not a race), then issue the actor's own already-in-flight write using a second, separately-authorized request object — deterministically reproduces "authorization went stale between read and write" without timing dependence, the same technique already used for the Sprint 0.2E.1 P0-R01/revoked-grant tests and the Sprint 0.2C.1 rollback test.
+- This is **not** a true concurrency test — it proves the specific, deterministic "write finds stale authorization" code path behaves correctly. A full concurrency/load test remains separate (if ever approved), requiring real parallel clients against a running server, not unit/integration-level Vitest.
+
+### 8. Limitations that cannot currently be verified
+
+- True simultaneous-request race timing (as opposed to the deterministic before/after reproduction above) cannot be verified without either a disallowed synthetic delay or a real multi-client load-testing setup — out of scope for this planning pass and likely for Sprint 0.2E.3's implementation too.
+- Whether any specific route's stale-authorization window is practically exploitable (vs. only theoretically possible) has not been measured and would need production-representative timing data this project does not have.
+
+### Recommended Sprint 0.2E.3 implementation scope (smallest necessary, not yet approved)
+
+Re-validate the acting user's own current role/grant **inside the same atomic write transaction**, immediately before the write, only for the highest-value sensitive mutations identified above (user administration's role/tier changes, entity deactivation's effect on in-flight entity-scoped writes, lead ownership reassignment, quotation submission) — not universally across every route. This follows the project's own "smallest necessary correction" precedent (Sprint 0.2C.1 was scoped narrowly to one ordering defect, not every route). A broader, application-wide re-check-before-every-write policy would need its own separate approval and is not recommended as a first step.
+
+## Sprint 0.2E.3 — implemented (2026-12-08, not committed)
+
+A new shared helper, `assertActorStillAuthorized(tx, actorId, allowedRoles)` (`apps/api/src/lib/staleActorAuthorization.ts`), re-reads the acting user fresh inside the same transaction as the sensitive write and throws `StaleActorAuthorizationError` if they are no longer active or no longer hold an allowed role — reusing the Sprint 0.2C.1 transaction-integrity standard rather than inventing a new pattern. Applied to the four prioritized operations:
+
+- **User administration** — `PATCH /api/users/:id/active` (already transaction-wrapped since Sprint 0.2C.1: the check was added as the transaction's first statement) and `PATCH /api/users/:id` (role/tier change — not previously wrapped in a transaction; the check was added as a direct pre-check immediately before the existing atomic `applyAdminTierChange` call, without wrapping the route's later, unrelated steps — see limitation below).
+- **Entity administration** — `PATCH /api/entities/:id` (already transaction-wrapped for its fallback/countries/update logic): the check was added as the transaction's first statement.
+- **Lead reassignment** — `PATCH /api/leads/:id`: the lead update and its owner-change activity record, previously two separate un-transacted statements, are now wrapped in one `$transaction` together, with the check applied only when an actual owner reassignment is requested (an ordinary field edit by a non-admin owner needs no re-check).
+- **Quotation submission** — `finalizeSubmitRelease` (inside `submitQuotation.ts`, already transaction-wrapped for its atomic status-transition `updateMany` invariants): the check, plus a fresh `canAccessLead` re-evaluation, was added as the transaction's first statement — the highest-value case, since a genuinely long pipeline (draft save, PDF generation, document storage) runs between the function's initial access check and this commit.
+
+**Existing implementations retained unchanged:** the atomic admin-headcount guard (`applyAdminTierChange`'s single `UPDATE ... WHERE ...` subquery), the quotation/lead status-transition `updateMany` invariants, and `recordActivity`'s existing optional-transaction-client parameter — all reused as-is, not redesigned.
+
+**Limitation, reported rather than expanded into scope:** `PATCH /api/users/:id` (role/tier change) still performs several steps *after* the atomic `applyAdminTierChange` call — `syncModuleGrantsForRole`, `grantAllEntityAccess`, and the `prisma.user.update` for name/email/password — outside any transaction, unchanged from before this sprint. The new actor re-check runs immediately before `applyAdminTierChange`, closing the gap for that specific atomic decision, but a vanishingly narrow window remains between that check and the later, separate steps. Wrapping this entire route in one transaction would be a larger change than this sprint's "smallest necessary correction" scope, and was not done.
+
+**Testing distinction (as instructed):** `assertActorStillAuthorized` is unit-tested directly and deterministically (active+allowed-role passes; deactivated, wrong-role, and nonexistent-user all correctly throw). Each of the four routes has a regression test confirming normal operation is unchanged when the actor's authorization is valid throughout. **No test in this sprint demonstrates genuine simultaneous-request behavior** — doing so would require either a disallowed synthetic delay or real concurrent request timing, neither of which this suite uses. The helper's correctness is demonstrated; its narrow mid-single-request window under true concurrency is not and is not claimed to be.
+
+## Sprint 0.2E.3 closure review (2026-12-08) — one confirmed defect found and fixed as Sprint 0.2E.3A
+
+**Confirmed defect, found during review, not introduced by Sprint 0.2E.3:** `PATCH /api/users/:id` (role/tier change) ran `applyAdminTierChange` (atomic, committed immediately) and, when deactivating a user with open leads, `reassignOpenLeads` **afterward, un-transacted** — a reassignment failure (e.g. an invalid reassignment target) left the role/active change, and the name/email/password update, already committed, with the open leads never reassigned. This is the same ordering/atomicity gap Sprint 0.2C.1 fixed in `PATCH /:id/active`; it was not previously applied to this route because only *ordering* (tier-change before reassignment attempt) had been checked, not *atomicity* (whether they share one transaction) — they did not.
+
+**Fix (Sprint 0.2E.3A, implemented 2026-12-08, not committed):** `applyAdminTierChange` and `reassignOpenLeads` now run inside one `prisma.$transaction` in this route too, mirroring `/:id/active`'s existing pattern exactly, with the Sprint 0.2E.3 actor-staleness check as the transaction's first statement (replacing the separate pre-check that previously ran outside it). The profile update (name/email/password) and module-grant sync remain outside the transaction, unchanged — per "smallest necessary correction," since no correctness invariant depends on them committing together with the role/active change.
+
+**Minor inconsistency found, not fixed (reported only):** quotation submission's existing failure-cleanup path (`deleteLeadDocument`) writes a "document deleted" activity note to the lead's history even when the submission that generated the document never succeeded — cosmetic audit-trail noise, not a data-integrity defect. No correction made; awaiting direction.
+
+**Regression coverage gap addressed:** one new deterministic test (`entityIsolation.test.ts`) proves the Sprint 0.2E.3A fix — an invalid reassignment target during a `PATCH /:id` deactivation now rolls back the role/active change, mirroring the existing `/:id/active` rollback test. **A second gap — demonstrating `StaleActorAuthorizationError` itself rolling back a route's transaction — was found to be undemonstrable by the same sequential-testing constraint that applies everywhere else in this sprint**: any actor state change applied before an HTTP request is sent is already caught by `requireAuth`/`requireRole`'s own fresh per-request read, before the request ever reaches the new in-transaction check, so no deterministic HTTP-level test can reach that specific code path. The helper itself is already unit-tested directly; this residual, undemonstrable window is identical to the general P0-R04 concurrency limitation already documented above, not a new one.
+
+77/77 regression tests passing (twice; 76 prior + 1 new), `tsc --noEmit` clean.
+
+## Sprint 0.2E.3A final scope correction (2026-12-08) — originally approved scope now fully satisfied
+
+**Gap found in the Final Scope Confirmation review:** the fix above only wrapped `applyAdminTierChange` and `reassignOpenLeads` in the transaction. The originally approved scope ("all related user administration database updates within a single transaction") also covered module-permission sync, entity-access sync, and the name/email/password update — all three were still running after the transaction committed, so a failure in any of them still left a partial update (role/active changed, but modules/entity access/profile not, or vice versa).
+
+**Fix (implemented 2026-12-08, not committed):**
+- `grantModules`, `grantAllEntityAccess`, `syncModuleGrantsForRole` (`apps/api/src/lib/userPermissions.ts`) each gained an optional transaction-client parameter, defaulting to the global `prisma` singleton — identical to the existing pattern in `applyAdminTierChange`/`reassignOpenLeads`/`recordActivity`. No other existing call site's behavior changed.
+- `PATCH /api/users/:id` (`apps/api/src/routes/users.ts`) now runs the actor re-validation, the atomic role/active update, the conditional lead reassignment, the module-grant sync, the entity-access grant (on promotion to `super_admin`), and the final `tx.user.update` (name/email/password) **all inside the same `prisma.$transaction`**, all against the same `tx` client. Session invalidation (`invalidateUserSessions`) remains the sole post-commit step, run only after the transaction above resolves successfully.
+
+**Final transaction boundary table — `PATCH /api/users/:id`:**
+
+| Operation | Inside the transaction? | Partial update possible? |
+|---|---|---|
+| Actor authorization re-validation (`assertActorStillAuthorized`) | Yes — first statement | No |
+| Role and active status update (`applyAdminTierChange`) | Yes | No |
+| Lead reassignment on deactivation (`reassignOpenLeads`) + its activity record | Yes | No |
+| Module permission synchronization (`syncModuleGrantsForRole`) | Yes | No |
+| Entity access synchronization (`grantAllEntityAccess`, on promotion to super_admin) | Yes | No |
+| Name, email, password update (`tx.user.update`) | Yes | No |
+| Session invalidation (`invalidateUserSessions`) | No — post-commit by design | N/A (not a database write; must only run after a successful commit) |
+
+All six business-data writes now share one Prisma transaction client; the database operations either all succeed together or none are committed. Session invalidation is the only step outside it, as required.
+
+**Regression coverage added:** 5 new deterministic tests in `entityIsolation.test.ts` — a successful complete update (role + modules + profile together); a failed update (duplicate email, pre-check) leaving the original record unchanged; role/module-grant consistency across a promotion and demotion; role/entity-access consistency on promotion to super_admin; and a direct transaction-composition test proving a failure in the final write step (`tx.user.update`) rolls back the role change and module sync already issued on the same `tx` client. None of these claim genuine concurrent-request coverage — all are sequential/deterministic, consistent with the limitation already documented for this sprint.
+
+82/82 regression tests passing (twice; 77 prior + 5 new), `tsc --noEmit` clean.
+
+**Combined Sprint 0.2E.3 / 0.2E.3A closure readiness:** the originally approved scope for `PATCH /api/users/:id` is now fully satisfied — all related business-data writes share one transaction, and no module-permission, entity-access, or profile update remains outside it. Not yet committed.

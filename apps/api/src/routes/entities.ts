@@ -7,6 +7,7 @@ import { prisma } from "../lib/prisma.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireFreshPassword } from "../middleware/requireFreshPassword.js";
 import { requireRole } from "../middleware/requireRole.js";
+import { assertActorStillAuthorized, StaleActorAuthorizationError } from "../lib/staleActorAuthorization.js";
 
 export const entitiesRouter = Router();
 
@@ -188,6 +189,7 @@ entitiesRouter.post("/", requireRole("super_admin"), async (req, res) => {
 });
 
 entitiesRouter.patch("/:id", requireRole("super_admin"), async (req, res) => {
+  const actor = res.locals.user as { id: number };
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
     res.status(400).json({ error: "Invalid entity id" });
@@ -235,6 +237,10 @@ entitiesRouter.patch("/:id", requireRole("super_admin"), async (req, res) => {
 
   try {
     const updated = await prisma.$transaction(async (tx) => {
+      // Sprint 0.2E.3: re-validate the acting user's own authorization inside the same
+      // transaction, immediately before the write below.
+      await assertActorStillAuthorized(tx, actor.id, ["super_admin"]);
+
       const nextFallback = parsed.data.isFallback;
       if (nextFallback === false && existing.isFallback) {
         throw Object.assign(new Error("FALLBACK"), { field: "isFallback" });
@@ -284,6 +290,10 @@ entitiesRouter.patch("/:id", requireRole("super_admin"), async (req, res) => {
     await refreshEntityCache();
     res.json({ entity: toAdminEntity(updated) });
   } catch (cause) {
+    if (cause instanceof StaleActorAuthorizationError) {
+      res.status(403).json({ error: "Your access changed while this action was in progress. Refresh and try again." });
+      return;
+    }
     if (cause && typeof cause === "object" && "field" in cause) {
       const field = String((cause as { field: string }).field);
       if (field === "isFallback") {

@@ -2,9 +2,11 @@ import {
   allowedTransitions,
   isLeadStatus,
   LEAD_STATUS_LABELS,
+  ROLES,
   type PublicUser,
   type QuotationReleaseEmailStatus,
 } from "@testron/shared";
+import { assertActorStillAuthorized, StaleActorAuthorizationError } from "./staleActorAuthorization.js";
 import { canAccessLead } from "./leadAccess.js";
 import { deleteLeadDocument, storeQuoteDocument } from "./documents.js";
 import {
@@ -47,11 +49,23 @@ async function finalizeSubmitRelease(options: {
   leadId: number;
   quotationId: number;
   actor: PublicUser;
+  activeEntityId: number;
 }) {
   const reason = "Quotation submitted from wizard";
 
   await prisma.$transaction(async (tx) => {
     const lead = await tx.lead.findUniqueOrThrow({ where: { id: options.leadId } });
+
+    // Sprint 0.2E.3: re-validate the acting user's own access to this lead, immediately before
+    // the release commits — the initial canAccessLead() check (above, in submitQuotation) ran
+    // before a genuinely long pipeline (draft save, PDF generation, document storage), so the
+    // actor's role or entity grant could have changed in the meantime. Uses a fresh read of the
+    // actor, not the PublicUser captured at the start of the request.
+    const freshActor = await assertActorStillAuthorized(tx, options.actor.id, ROLES);
+    if (!canAccessLead(freshActor, lead, options.activeEntityId)) {
+      throw new StaleActorAuthorizationError();
+    }
+
     if (!isLeadStatus(lead.status)) {
       throw new SubmitQuotationError("Invalid lead status", "status");
     }
@@ -176,6 +190,7 @@ export async function submitQuotation(options: {
       leadId: options.leadId,
       quotationId: quotation.id,
       actor: options.actor,
+      activeEntityId: options.activeEntityId,
     });
   } catch (cause) {
     await deleteQuotationRevisionSnapshot(saved.leadId, saved.revision);
@@ -186,6 +201,11 @@ export async function submitQuotation(options: {
     });
     if (cause instanceof QuotationSnapshotError) {
       throw new SubmitQuotationError(cause.message, "quotation");
+    }
+    if (cause instanceof StaleActorAuthorizationError) {
+      // Reuses the route's existing "Forbidden" → 403 mapping (see quotations.ts), consistent
+      // with the other Sprint 0.2E.3 fixes' 403 response.
+      throw new SubmitQuotationError("Forbidden");
     }
     throw cause;
   }
