@@ -4,7 +4,7 @@ import type { PublicUser } from "@testron/shared";
 import { ROLES } from "@testron/shared";
 import { z } from "zod";
 import { fieldError } from "../lib/http.js";
-import { wouldRemoveLastAdmin, wouldRemoveLastSuperAdmin } from "../lib/lastAdmin.js";
+import { applyAdminTierChange, wouldRemoveLastAdmin, wouldRemoveLastSuperAdmin } from "../lib/lastAdmin.js";
 import { prisma } from "../lib/prisma.js";
 import { getFallbackEntityId } from "../lib/entity.js";
 import { countOpenLeadsForOwner, reassignOpenLeads } from "../lib/leadOwnerReassign.js";
@@ -239,10 +239,18 @@ usersRouter.patch("/:id/active", async (req, res) => {
     }
   }
 
-  const user = await prisma.user.update({
-    where: { id },
-    data: { active: nextActive },
-  });
+  const applied = await applyAdminTierChange(target.id, target.role, nextActive);
+  if (!applied) {
+    const field = "active";
+    const message =
+      target.role === "super_admin"
+        ? "Cannot remove the last active Super Admin."
+        : "Cannot remove the last active admin.";
+    fieldError(res, field, message);
+    return;
+  }
+
+  const user = await prisma.user.findUniqueOrThrow({ where: { id } });
 
   if (!nextActive) {
     await invalidateUserSessions(id);
@@ -323,6 +331,22 @@ usersRouter.patch("/:id", async (req, res) => {
     return;
   }
 
+  // Authoritative, concurrency-safe gate: the pre-checks above give a fast,
+  // friendly error in the common case, but the actual decision is this
+  // single atomic UPDATE (role+active together), which re-evaluates the
+  // invariant against the live row count as part of one SQL statement —
+  // closing the race a separate count-then-update pair would leave open.
+  const applied = await applyAdminTierChange(target.id, parsed.data.role, parsed.data.active);
+  if (!applied) {
+    const field = target.role === "super_admin" ? "role" : target.role === "admin" ? "role" : "active";
+    const message =
+      target.role === "super_admin"
+        ? "Cannot remove the last active Super Admin."
+        : "Cannot remove the last active admin.";
+    fieldError(res, parsed.data.role !== target.role ? field : "active", message);
+    return;
+  }
+
   const password = parsed.data.password?.trim();
   const nextRole = asRole({ ...target, role: parsed.data.role });
   if (parsed.data.role !== target.role) {
@@ -337,8 +361,6 @@ usersRouter.patch("/:id", async (req, res) => {
     data: {
       name: parsed.data.name,
       email,
-      role: parsed.data.role,
-      active: parsed.data.active,
       ...(password ? { password: await bcrypt.hash(password, 12) } : {}),
     },
   });

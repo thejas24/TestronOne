@@ -10,8 +10,10 @@ export const TEST_PASSWORD = "Security-Test-Only-2026!";
 
 export type PersonaKey =
   | "superAdmin"
+  | "secondSuperAdmin"
   | "adminUae"
   | "adminIndia"
+  | "raceAdmin"
   | "salesUae"
   | "salesIndia"
   | "noAccess"
@@ -29,8 +31,10 @@ export type PersonaSpec = {
 
 export const PERSONAS: PersonaSpec[] = [
   { key: "superAdmin", email: "super-admin@security-test.invalid", name: "T-SUPER", role: "super_admin", entityCodes: ["uae", "india"], active: true },
+  { key: "secondSuperAdmin", email: "super-admin-2@security-test.invalid", name: "T-SUPER-2", role: "super_admin", entityCodes: ["uae", "india"], active: true },
   { key: "adminUae", email: "admin-uae@security-test.invalid", name: "T-ADMIN-UAE", role: "admin", entityCodes: ["uae"], active: true },
   { key: "adminIndia", email: "admin-india@security-test.invalid", name: "T-ADMIN-IN", role: "admin", entityCodes: ["india"], active: true },
+  { key: "raceAdmin", email: "race-admin@security-test.invalid", name: "T-RACE-ADMIN", role: "admin", entityCodes: ["uae"], active: true },
   { key: "salesUae", email: "sales-uae@security-test.invalid", name: "T-SALES-UAE", role: "sales", entityCodes: ["uae"], active: true },
   { key: "salesIndia", email: "sales-india@security-test.invalid", name: "T-SALES-IN", role: "sales", entityCodes: ["india"], active: true },
   { key: "noAccess", email: "no-access@security-test.invalid", name: "T-NOACCESS", role: "sales", entityCodes: [], active: true },

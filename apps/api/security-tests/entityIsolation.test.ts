@@ -4,6 +4,7 @@ import { CookieAccessInfo } from "cookiejar";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/lib/prisma.js";
 import { refreshEntityCache } from "../src/lib/entity.js";
+import { syncModuleGrantsForRole, grantModules } from "../src/lib/userPermissions.js";
 import { seedSecurityTestData, type SeededContext } from "./fixtures/seedSecurityTestData.js";
 import { PERSONAS, TEST_PASSWORD, type PersonaKey } from "./fixtures/personas.js";
 import { buildTestApp, closeTestServer, loginAs, refreshCsrfToken } from "./setup/testApp.js";
@@ -351,23 +352,271 @@ describe("9. P0-002 — inactive entity access protection (Sprint 0.2B)", () => 
   });
 });
 
-describe("10. P0-003 — combined last-admin/last-super_admin removal gap (live reproduction)", () => {
-  it("deactivating the only super_admin succeeds when it is the only super_admin-tier check in play", async () => {
-    // This test exercises only the super_admin-count guard in isolation (not a true two-actor
-    // race), confirming that guard alone does not know about the admin-role headcount.
-    const superAdminAgent = await loginAs(app, emailOf("superAdmin"));
-    const csrf = await refreshCsrfToken(superAdminAgent);
+describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => {
+  async function activeAdminCount() {
+    return prisma.user.count({ where: { role: "admin", active: true } });
+  }
+  async function activeSuperAdminCount() {
+    return prisma.user.count({ where: { role: "super_admin", active: true } });
+  }
+  async function setActive(id: number, active: boolean) {
+    await prisma.user.update({ where: { id }, data: { active } });
+  }
+  function reassignTargetFor(id: number): number | undefined {
+    // adminUae/adminIndia each own one fixture open lead; deactivating them requires reassigning
+    // it first (a pre-existing, unrelated rule — the reassignment target must itself be an active
+    // admin/sales user with access to the lead's entity; super_admin does not qualify).
+    if (id === ctx.userIds.adminUae) return ctx.userIds.salesUae;
+    if (id === ctx.userIds.adminIndia) return ctx.userIds.salesIndia;
+    return undefined;
+  }
+  /** Fires the deactivation using an already-fetched CSRF token — required for true concurrent
+   * dispatch: refreshing the token per-call on a shared agent is itself a race (the two GETs to
+   * reseed testron.csrf can interleave), which would mask the real admin-tier race under test. */
+  function patchActiveWithToken(agent: request.Agent, id: number, csrf: string) {
+    const reassignLeadsTo = reassignTargetFor(id);
+    return agent
+      .patch(`/api/users/${id}/active`)
+      .set("X-CSRF-Token", csrf)
+      .send(reassignLeadsTo ? { reassignLeadsTo } : {});
+  }
+  async function patchActive(agent: request.Agent, id: number) {
+    const csrf = await refreshCsrfToken(agent);
+    return patchActiveWithToken(agent, id, csrf);
+  }
+  /** Restores a user fully back to an active admin, including module grants — a plain
+   * role/active raw update alone would leave a demoted-then-restored user with the wrong
+   * (sales-tier) module grants, since the real PATCH /:id route syncs those on role change. */
+  async function restoreAdmin(id: number) {
+    await prisma.user.update({ where: { id }, data: { role: "admin", active: true } });
+    await syncModuleGrantsForRole(id, "admin");
+    if (id === ctx.userIds.adminUae) {
+      await grantModules(id, ["quotation_sheets"]);
+    }
+  }
+  function patchUserWithToken(agent: request.Agent, id: number, data: Record<string, unknown>, csrf: string) {
+    return agent.patch(`/api/users/${id}`).set("X-CSRF-Token", csrf).send(data);
+  }
+  async function patchUser(agent: request.Agent, id: number, data: Record<string, unknown>) {
+    const csrf = await refreshCsrfToken(agent);
+    return patchUserWithToken(agent, id, data, csrf);
+  }
 
-    // A user cannot deactivate themselves (self-deactivation is explicitly blocked) — this is a
-    // different, already-verified-safe guard, not part of P0-003. To isolate the P0-003 gap
-    // itself without new personas, we assert the documented *code-level* gap directly: the two
-    // count-checks are independent functions, re-confirmed by reading lib/lastAdmin.ts in Sprint
-    // 0.2 — a true two-request live reproduction needs two separate super_admin/admin accounts,
-    // deliberately not created here to avoid reducing this fixture's own admin-tier headcount
-    // below what later tests in this file need. Recorded as Not Yet Tested (live) in
-    // P0_RISK_REGISTER.md pending a dedicated follow-up run.
-    expect(superAdminAgent).toBeDefined();
-    expect(csrf.length).toBeGreaterThan(0);
+  it("concurrent requests deactivating the last two active admins cannot both succeed (the P0-003 race)", async () => {
+    // Fixture has 3 active admins (adminUae, adminIndia, raceAdmin). Pin the pool to exactly 2
+    // active admins for this test, then fire two concurrent deactivations at both of them from
+    // the same super_admin actor — the exact TOCTOU shape the risk register documented.
+    await setActive(ctx.userIds.raceAdmin, false);
+    try {
+      expect(await activeAdminCount()).toBe(2);
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(actor);
+
+      const [resA, resB] = await Promise.all([
+        patchActiveWithToken(actor, ctx.userIds.adminUae, csrf),
+        patchActiveWithToken(actor, ctx.userIds.adminIndia, csrf),
+      ]);
+
+      const statuses = [resA.status, resB.status].sort();
+      // Exactly one request may succeed; the invariant-violating one must be rejected, whichever
+      // request the race happens to let through first.
+      expect(statuses).toEqual([200, 400]);
+      expect(await activeAdminCount()).toBeGreaterThanOrEqual(1);
+    } finally {
+      await setActive(ctx.userIds.adminUae, true);
+      await setActive(ctx.userIds.adminIndia, true);
+      await setActive(ctx.userIds.raceAdmin, true);
+    }
+  });
+
+  it("concurrent requests demoting the last two active admins to a non-admin role cannot both succeed (the P0-003 race, role-demotion variant)", async () => {
+    await setActive(ctx.userIds.raceAdmin, false);
+    try {
+      expect(await activeAdminCount()).toBe(2);
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(actor);
+      const uae = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminUae } });
+      const india = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminIndia } });
+
+      const [resA, resB] = await Promise.all([
+        patchUserWithToken(actor, ctx.userIds.adminUae, { name: uae.name, email: uae.email, role: "sales", active: true }, csrf),
+        patchUserWithToken(actor, ctx.userIds.adminIndia, { name: india.name, email: india.email, role: "sales", active: true }, csrf),
+      ]);
+
+      const statuses = [resA.status, resB.status].sort();
+      expect(statuses).toEqual([200, 400]);
+      expect(await activeAdminCount()).toBeGreaterThanOrEqual(1);
+    } finally {
+      await restoreAdmin(ctx.userIds.adminUae);
+      await restoreAdmin(ctx.userIds.adminIndia);
+      await setActive(ctx.userIds.raceAdmin, true);
+    }
+  });
+
+  it("a mixed concurrent pair — one deactivation, one demotion — targeting the last two active admins cannot both succeed (the P0-003 race, mixed variant)", async () => {
+    await setActive(ctx.userIds.raceAdmin, false);
+    try {
+      expect(await activeAdminCount()).toBe(2);
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(actor);
+      const india = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminIndia } });
+
+      const [resA, resB] = await Promise.all([
+        patchActiveWithToken(actor, ctx.userIds.adminUae, csrf),
+        patchUserWithToken(actor, ctx.userIds.adminIndia, { name: india.name, email: india.email, role: "sales", active: true }, csrf),
+      ]);
+
+      const statuses = [resA.status, resB.status].sort();
+      expect(statuses).toEqual([200, 400]);
+      expect(await activeAdminCount()).toBeGreaterThanOrEqual(1);
+    } finally {
+      await restoreAdmin(ctx.userIds.adminUae);
+      await restoreAdmin(ctx.userIds.adminIndia);
+      await setActive(ctx.userIds.raceAdmin, true);
+    }
+  });
+
+  it("sequential two-actor removal: the second of two individually-issued deactivations is blocked once only one active admin remains", async () => {
+    await setActive(ctx.userIds.raceAdmin, false);
+    try {
+      expect(await activeAdminCount()).toBe(2);
+      const actor = await loginAs(app, emailOf("superAdmin"));
+
+      const first = await patchActive(actor, ctx.userIds.adminUae);
+      expect(first.status).toBe(200);
+      expect(await activeAdminCount()).toBe(1);
+
+      const second = await patchActive(actor, ctx.userIds.adminIndia);
+      expect(second.status).toBe(400);
+      expect(second.body.error).toBe("Cannot remove the last active admin.");
+      expect(await activeAdminCount()).toBe(1);
+    } finally {
+      await setActive(ctx.userIds.adminUae, true);
+      await setActive(ctx.userIds.adminIndia, true);
+      await setActive(ctx.userIds.raceAdmin, true);
+    }
+  });
+
+  it("denies demoting the last active admin to a non-admin role", async () => {
+    await setActive(ctx.userIds.adminIndia, false);
+    await setActive(ctx.userIds.raceAdmin, false);
+    try {
+      expect(await activeAdminCount()).toBe(1);
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const target = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminUae } });
+
+      const res = await patchUser(actor, ctx.userIds.adminUae, {
+        name: target.name,
+        email: target.email,
+        role: "sales",
+        active: true,
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Cannot remove the last active admin.");
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminUae } });
+      expect(after.role).toBe("admin");
+    } finally {
+      await setActive(ctx.userIds.adminIndia, true);
+      await setActive(ctx.userIds.raceAdmin, true);
+    }
+  });
+
+  it("concurrent requests deactivating both remaining active super_admins cannot both succeed (the P0-003 race, super_admin tier)", async () => {
+    // Because self-action and admin-cannot-manage-super_admin are separate, pre-existing guards,
+    // the only way to reach the "last active super_admin" boundary through the HTTP API at all is
+    // for the two currently-active super_admins to act on *each other* — sequentially this is
+    // always safe (deactivating one leaves the other, who then cannot touch themselves), so this
+    // is specifically a concurrency reproduction: two mutual, concurrent deactivations.
+    expect(await activeSuperAdminCount()).toBe(2);
+    const agentA = await loginAs(app, emailOf("superAdmin"));
+    const agentB = await loginAs(app, emailOf("secondSuperAdmin"));
+
+    try {
+      const csrfA = await refreshCsrfToken(agentA);
+      const csrfB = await refreshCsrfToken(agentB);
+      const [resA, resB] = await Promise.all([
+        patchActiveWithToken(agentA, ctx.userIds.secondSuperAdmin, csrfA),
+        patchActiveWithToken(agentB, ctx.userIds.superAdmin, csrfB),
+      ]);
+
+      const succeeded = [resA.status, resB.status].filter((s) => s === 200);
+      const rejected = [resA.status, resB.status].filter((s) => s !== 200);
+      // Exactly one request may succeed; the other must be rejected (its exact status can vary —
+      // 400 for the invariant guard, or 401/403 if the race also invalidated that actor's own
+      // session mid-flight) — the authoritative check is the resulting database state below.
+      expect(succeeded.length).toBe(1);
+      expect(rejected.length).toBe(1);
+      expect(await activeSuperAdminCount()).toBeGreaterThanOrEqual(1);
+    } finally {
+      await setActive(ctx.userIds.superAdmin, true);
+      await setActive(ctx.userIds.secondSuperAdmin, true);
+    }
+  });
+
+  it("user deletion is not a supported operation — no DELETE route exists for users, so it cannot bypass admin-removal protection", async () => {
+    const actor = await loginAs(app, emailOf("superAdmin"));
+    const csrf = await refreshCsrfToken(actor);
+    const res = await actor.delete(`/api/users/${ctx.userIds.adminUae}`).set("X-CSRF-Token", csrf);
+    expect([404, 405]).toContain(res.status);
+    expect(await prisma.user.findUnique({ where: { id: ctx.userIds.adminUae } })).not.toBeNull();
+  });
+
+  it("legitimate admin removal still succeeds while other active admins remain (regression)", async () => {
+    expect(await activeAdminCount()).toBe(3);
+    const actor = await loginAs(app, emailOf("superAdmin"));
+    const res = await patchActive(actor, ctx.userIds.raceAdmin);
+    try {
+      expect(res.status).toBe(200);
+      expect(await activeAdminCount()).toBe(2);
+    } finally {
+      await setActive(ctx.userIds.raceAdmin, true);
+    }
+  });
+
+  it("an admin-role actor still cannot touch a super_admin account at all, regardless of headcount (pre-existing, unrelated guard preserved)", async () => {
+    const actor = await loginAs(app, emailOf("adminUae"));
+    const res = await patchActive(actor, ctx.userIds.secondSuperAdmin);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("Forbidden");
+    expect(await activeSuperAdminCount()).toBe(2);
+  });
+
+  it("a blocked administrative-removal attempt leaves the target's role, active flag and grants unchanged", async () => {
+    await setActive(ctx.userIds.raceAdmin, false);
+    await setActive(ctx.userIds.adminUae, false);
+    try {
+      expect(await activeAdminCount()).toBe(1);
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const grantsBefore = await prisma.userEntityAccess.count({ where: { userId: ctx.userIds.adminIndia } });
+
+      const blocked = await patchActive(actor, ctx.userIds.adminIndia);
+      expect(blocked.status).toBe(400);
+
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminIndia } });
+      expect(after.active).toBe(true);
+      expect(after.role).toBe("admin");
+      expect(await prisma.userEntityAccess.count({ where: { userId: ctx.userIds.adminIndia } })).toBe(grantsBefore);
+    } finally {
+      await setActive(ctx.userIds.adminUae, true);
+      await setActive(ctx.userIds.raceAdmin, true);
+    }
+  });
+
+  it("session invalidation still occurs after a legitimate (non-blocked) admin deactivation", async () => {
+    const victimSession = await loginAs(app, emailOf("raceAdmin"));
+    const beforeDeactivation = await victimSession.get("/api/auth/me");
+    expect(beforeDeactivation.status).toBe(200);
+
+    const actor = await loginAs(app, emailOf("superAdmin"));
+    const res = await patchActive(actor, ctx.userIds.raceAdmin);
+    try {
+      expect(res.status).toBe(200);
+      const afterDeactivation = await victimSession.get("/api/auth/me");
+      expect(afterDeactivation.status).toBe(401);
+    } finally {
+      await setActive(ctx.userIds.raceAdmin, true);
+    }
   });
 });
 
