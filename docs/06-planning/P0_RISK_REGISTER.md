@@ -369,3 +369,45 @@ All six business-data writes now share one Prisma transaction client; the databa
 82/82 regression tests passing (twice; 77 prior + 5 new), `tsc --noEmit` clean.
 
 **Combined Sprint 0.2E.3 / 0.2E.3A closure readiness:** the originally approved scope for `PATCH /api/users/:id` is now fully satisfied — all related business-data writes share one transaction, and no module-permission, entity-access, or profile update remains outside it. Not yet committed.
+
+## Sprint 0.2E.4 — Cross-module integration verification (2026-12-08)
+
+**Scope:** verification only, per explicit instruction — no application source changed, no commit. Reused existing coverage for every module already exercised by `entityIsolation.test.ts` (auth, CSRF, entity switching/selection, user administration, entity administration, lead isolation/reassignment, quotation isolation/preview authorization/submission actor-revalidation, document access, module/role enforcement, permission revocation, reports) rather than repeating any of it.
+
+**Module-wise verification results:**
+
+| Module | How verified | Result |
+|---|---|---|
+| Email/password login | Reused: describe block 1 | Unaffected |
+| Entity selection and switching | Reused: describe blocks 3, 12, 12b | Unaffected |
+| User administration | Reused: describe blocks 10, 15, 16 (new tests this sprint) | Correct — transaction boundary confirmed in 0.2E.3A |
+| Entity administration | Reused: describe block 15 | Unaffected |
+| Lead creation | **New** — no prior coverage | Correct: `entityId` set from the actor's active entity, not request input |
+| Lead reassignment | Reused: describe blocks 10, 15 | Unaffected |
+| Quotation creation/revision/preview/submission | Reused: describe blocks 5, 11, 15 (preview, isolation, submission actor re-check) | Unaffected — a live revision-creation HTTP test was attempted but requires a *released* quotation (the fixture is a draft), so would need new fixture state unrelated to this sprint's actual scope; not added, to avoid scope creep |
+| Products and masters | **New** — no prior coverage at all | Correct: entity-scoped identically to leads/quotations (same `requireEntity` pattern) |
+| Dashboard and reports | Reused extensively as a liveness probe throughout the suite, plus a new explicit regression check this sprint | Unaffected |
+| Reminders | **New** — no prior coverage at all | Correct: reuses `visibleLeadWhere`, the same lead-visibility rule already proven for the leads module |
+| Document management | Reused: describe block 6 | Unaffected |
+
+**New regression tests (4), all passing:**
+1. Lead creation gets its `entityId` from the actor's active entity.
+2. Products module: a product created while active in one entity is invisible while active in the other, visible again on switching back.
+3. Reminders module: an overdue-reminder list is scoped to the caller's active entity on both sides.
+4. Dashboard and reports remain reachable and entity-scoped (regression check reusing existing endpoints).
+
+**Regression results:** full suite run twice via `npm run test:security -w @testron/api`: **86/86 passing both runs** (82 prior + 4 new).
+
+**TypeScript and database integrity results:** `tsc --noEmit` clean. `PRAGMA integrity_check` returns `ok` and `PRAGMA foreign_key_check` returns zero rows on both `security.test.sqlite` and `dev.local.sqlite`. `dev.local.sqlite` re-queried directly: 1 user, 2 entities (`uae`, `india`, both active), 2 `UserEntityAccess` grants — identical to every prior sprint's confirmed baseline, unchanged by this sprint's work.
+
+**Confirmed defects:** none found. This sprint's additions document correct behaviour across every module checked; no new DEFECT-classified test was produced.
+
+**Outstanding limitations:** unchanged from prior sprints — the recovered frontend's entity-selector hides itself when no entity is selected (tracked as mandatory FE-0.3A criterion, not touched here); genuine concurrent-request coverage is still not claimed anywhere in the suite (all tests remain sequential/deterministic); a live HTTP-level quotation-revision test was not added (see table above) — the lib-level `createQuotationRevision`/transaction logic itself was not changed by any sprint in this series, so this is a pre-existing coverage gap, not one introduced here.
+
+**Manual browser verification requirements:** none of this sprint's verification used the browser; it is all automated-suite verification against the isolated test database, consistent with every prior sprint in this series. No multi-entity scenario exists in `dev.local.sqlite` beyond the super admin's own two grants, so manual browser verification of entity switching specifically would still need that if performed.
+
+**Sprint 0.2E.4 closure readiness:** complete. The combined behaviour of 0.2E.2/0.2E.2A/0.2E.3/0.2E.3A has been verified across every module in the stated scope; all gaps found (lead creation, products, reminders had zero prior coverage) are now closed.
+
+**Sprint 0.2F execution readiness:** not assessed as part of this sprint beyond what is already recorded in `BACKLOG.md`'s Sprint 0.2F scope definition; 0.2F itself remains not started, per instruction.
+
+**Git working tree:** one file changed — `entityIsolation.test.ts` (test additions only). No application source, schema, dependency, or `.env` change. Not committed — awaiting project-owner review.

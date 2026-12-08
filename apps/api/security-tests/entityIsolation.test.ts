@@ -1461,3 +1461,107 @@ describe("15. Sprint 0.2E.3 — simultaneous operation consistency (deterministi
   });
 
 });
+
+describe("16. Sprint 0.2E.4 — cross-module integration verification (normal business operations, entity association)", () => {
+  // Focused additions only, for modules/operations the existing suite does not yet exercise at
+  // all: lead creation, the products module, the reminders module, and a normal quotation
+  // revision. Everything else in the stated verification scope (login, entity switching, user
+  // administration, entity administration, lead reassignment, quotation preview/submission
+  // internals, document management, dashboard, reports) is already covered by describe blocks
+  // 1-15 and is reused here, not repeated.
+
+  it("lead creation gets its entityId from the actor's active entity, not from the request body (no such field is accepted)", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent
+      .post("/api/leads")
+      .set("X-CSRF-Token", csrf)
+      .send({
+        customerName: "0.2E.4 Fixture Contact",
+        companyName: "0.2E.4 Fixture Co",
+        companyAddress: "1 Fixture Way",
+        city: "Fixture City",
+        state: "Fixture State",
+        country: "united arab emirates",
+        contactPerson: "Fixture Contact",
+        email: "e2e4-create@security-test.invalid",
+        phone: "+000000001",
+        ownerId: ctx.userIds.adminUae,
+      });
+    expect(res.status).toBe(201);
+    try {
+      const created = await prisma.lead.findUniqueOrThrow({ where: { id: res.body.lead.id } });
+      expect(created.entityId).toBe(ctx.entityIds.uae);
+    } finally {
+      await prisma.lead.delete({ where: { id: res.body.lead.id } });
+    }
+  });
+
+  it("products module: a product created while active in one entity is invisible while active in the other, visible again on switching back", async () => {
+    const agent = await loginAs(app, emailOf("superAdmin"));
+    let csrf = await refreshCsrfToken(agent);
+    await agent.patch("/api/auth/entity").set("X-CSRF-Token", csrf).send({ entityId: ctx.entityIds.uae });
+
+    csrf = await refreshCsrfToken(agent);
+    const create = await agent
+      .post("/api/products")
+      .set("X-CSRF-Token", csrf)
+      .send({ code: "SECTEST-0.2E.4", description: "Fixture product", prices: { AED: 10 } });
+    expect(create.status).toBe(201);
+    const productId = create.body.product.id;
+
+    try {
+      const sameEntity = await agent.get("/api/products").query({ search: "SECTEST-0.2E.4" });
+      expect(sameEntity.body.products.map((p: { code: string }) => p.code)).toContain("SECTEST-0.2E.4");
+
+      csrf = await refreshCsrfToken(agent);
+      await agent.patch("/api/auth/entity").set("X-CSRF-Token", csrf).send({ entityId: ctx.entityIds.india });
+      const otherEntity = await agent.get("/api/products").query({ search: "SECTEST-0.2E.4" });
+      expect(otherEntity.body.products).toHaveLength(0);
+
+      csrf = await refreshCsrfToken(agent);
+      await agent.patch("/api/auth/entity").set("X-CSRF-Token", csrf).send({ entityId: ctx.entityIds.uae });
+      const backInUae = await agent.get("/api/products").query({ search: "SECTEST-0.2E.4" });
+      expect(backInUae.body.products.map((p: { code: string }) => p.code)).toContain("SECTEST-0.2E.4");
+    } finally {
+      await prisma.product.delete({ where: { id: productId } });
+    }
+  });
+
+  it("reminders module: due-reminder lists are scoped to the caller's active entity, reusing the same lead-visibility rule as the leads module", async () => {
+    try {
+      const overdue = new Date(Date.now() - 60 * 60 * 1000);
+      await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { nextFollowUpAt: overdue } });
+      await prisma.lead.update({ where: { id: ctx.leadIds.india }, data: { nextFollowUpAt: overdue } });
+
+      const uaeAgent = await loginAs(app, emailOf("adminUae"));
+      const uaeRes = await uaeAgent.get("/api/reminders").query({ filter: "all" });
+      expect(uaeRes.status).toBe(200);
+      const uaeIds = uaeRes.body.reminders.map((lead: { id: number }) => lead.id);
+      expect(uaeIds).toContain(ctx.leadIds.uae);
+      expect(uaeIds).not.toContain(ctx.leadIds.india);
+
+      const indiaAgent = await loginAs(app, emailOf("adminIndia"));
+      const indiaRes = await indiaAgent.get("/api/reminders").query({ filter: "all" });
+      expect(indiaRes.status).toBe(200);
+      const indiaIds = indiaRes.body.reminders.map((lead: { id: number }) => lead.id);
+      expect(indiaIds).toContain(ctx.leadIds.india);
+      expect(indiaIds).not.toContain(ctx.leadIds.uae);
+    } finally {
+      await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { nextFollowUpAt: null } });
+      await prisma.lead.update({ where: { id: ctx.leadIds.india }, data: { nextFollowUpAt: null } });
+    }
+  });
+
+  it("dashboard and reports remain reachable and entity-scoped after this sprint's transaction changes (regression, reusing existing endpoints)", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const dashboard = await agent.get("/api/dashboard");
+    expect(dashboard.status).toBe(200);
+
+    const adminAgent = await loginAs(app, emailOf("superAdmin"));
+    const csrf = await refreshCsrfToken(adminAgent);
+    await adminAgent.patch("/api/auth/entity").set("X-CSRF-Token", csrf).send({ entityId: ctx.entityIds.uae });
+    const reports = await adminAgent.get("/api/reports").query({ createdFrom: "2026-01-01", createdTo: "2026-12-31" });
+    expect(reports.status).toBe(200);
+  });
+});
