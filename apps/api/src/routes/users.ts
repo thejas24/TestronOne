@@ -18,6 +18,8 @@ import { requireRole } from "../middleware/requireRole.js";
 
 export const usersRouter = Router();
 
+class AdminTierGuardRejected extends Error {}
+
 usersRouter.use(
   requireAuth,
   requireFreshPassword,
@@ -209,6 +211,8 @@ usersRouter.patch("/:id/active", async (req, res) => {
     return;
   }
 
+  let reassignLeadsTo: number | undefined;
+  let openCount = 0;
   if (!nextActive) {
     const parsed = deactivateSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -216,37 +220,49 @@ usersRouter.patch("/:id/active", async (req, res) => {
       fieldError(res, String(issue?.path[0] ?? "reassignLeadsTo"), issue?.message ?? "Invalid input");
       return;
     }
-    const openCount = await countOpenLeadsForOwner(id);
-    if (openCount > 0) {
-      if (!parsed.data.reassignLeadsTo) {
-        fieldError(
-          res,
-          "reassignLeadsTo",
-          `This user owns ${openCount} open lead(s). Select someone to reassign them to.`,
-        );
-        return;
-      }
-      try {
-        await reassignOpenLeads(id, parsed.data.reassignLeadsTo, actor.id);
-      } catch (cause) {
-        fieldError(
-          res,
-          "reassignLeadsTo",
-          cause instanceof Error ? cause.message : "Could not reassign leads",
-        );
-        return;
-      }
+    openCount = await countOpenLeadsForOwner(id);
+    if (openCount > 0 && !parsed.data.reassignLeadsTo) {
+      fieldError(
+        res,
+        "reassignLeadsTo",
+        `This user owns ${openCount} open lead(s). Select someone to reassign them to.`,
+      );
+      return;
     }
+    reassignLeadsTo = parsed.data.reassignLeadsTo;
   }
 
-  const applied = await applyAdminTierChange(target.id, target.role, nextActive);
-  if (!applied) {
-    const field = "active";
-    const message =
-      target.role === "super_admin"
-        ? "Cannot remove the last active Super Admin."
-        : "Cannot remove the last active admin.";
-    fieldError(res, field, message);
+  // Sprint 0.2C.1 — the admin-tier atomic guard and the lead reassignment it may require
+  // must succeed or fail together: a request the guard rejects (e.g. it lost the P0-003
+  // concurrency race) must not have already reassigned the target's leads, and a reassignment
+  // failure must not leave the target deactivated with no record of why its leads weren't moved.
+  // Running both as one $transaction makes the admin-tier UPDATE's row lock the transaction's
+  // first write (same atomicity this already relied on outside a transaction), and a thrown
+  // error from either step rolls back both.
+  try {
+    await prisma.$transaction(async (tx) => {
+      const applied = await applyAdminTierChange(target.id, target.role, nextActive, tx);
+      if (!applied) {
+        throw new AdminTierGuardRejected();
+      }
+      if (!nextActive && openCount > 0 && reassignLeadsTo) {
+        await reassignOpenLeads(id, reassignLeadsTo, actor.id, tx);
+      }
+    });
+  } catch (cause) {
+    if (cause instanceof AdminTierGuardRejected) {
+      const message =
+        target.role === "super_admin"
+          ? "Cannot remove the last active Super Admin."
+          : "Cannot remove the last active admin.";
+      fieldError(res, "active", message);
+      return;
+    }
+    fieldError(
+      res,
+      "reassignLeadsTo",
+      cause instanceof Error ? cause.message : "Could not reassign leads",
+    );
     return;
   }
 

@@ -1,4 +1,7 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./prisma.js";
+
+type DbClient = typeof prisma | Prisma.TransactionClient;
 
 async function activeAdminCount() {
   return prisma.user.count({ where: { role: "admin", active: true } });
@@ -17,14 +20,20 @@ async function activeSuperAdminCount() {
  * would otherwise each read a stale pre-update count (the race that made
  * P0-003 exploitable via two concurrent or interleaved requests). Returns
  * `true` if the row was updated, `false` if the invariant blocked it.
+ *
+ * Accepts an optional transaction-scoped client (Sprint 0.2C.1) so a caller
+ * can run this same atomic UPDATE as the first write inside a `prisma.$transaction`
+ * alongside a related mutation (e.g. lead reassignment during deactivation) that
+ * must succeed or fail together with it — without weakening the invariant itself.
  */
 export async function applyAdminTierChange(
   id: number,
   nextRole: string,
   nextActive: boolean,
+  client: DbClient = prisma,
 ): Promise<boolean> {
   const nextActiveInt = nextActive ? 1 : 0;
-  const changed = await prisma.$executeRaw`
+  const changed = await client.$executeRaw`
     UPDATE "User"
     SET "role" = ${nextRole}, "active" = ${nextActiveInt}
     WHERE "id" = ${id}

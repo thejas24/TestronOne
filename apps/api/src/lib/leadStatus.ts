@@ -1,4 +1,4 @@
-import type { Lead } from "@prisma/client";
+import type { Lead, Prisma } from "@prisma/client";
 import {
   LEAD_STATUS_LABELS,
   LOST_REASON_LABELS,
@@ -15,13 +15,16 @@ export type LostReasonInput = {
   notes?: string | null;
 };
 
-export async function recordActivity(options: {
-  leadId: number;
-  type: string;
-  summary: string;
-  actorId: number;
-}) {
-  return prisma.activity.create({
+export async function recordActivity(
+  options: {
+    leadId: number;
+    type: string;
+    summary: string;
+    actorId: number;
+  },
+  client: typeof prisma | Prisma.TransactionClient = prisma,
+) {
+  return client.activity.create({
     data: {
       leadId: options.leadId,
       type: options.type,

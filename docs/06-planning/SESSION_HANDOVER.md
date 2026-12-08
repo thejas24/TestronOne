@@ -260,6 +260,24 @@ All mandatory checks pass; no material new vulnerability was found (P0-R04 is a 
 
 **Status:** implementation and tests complete and verified; documentation updated. **Not yet committed** — per the sprint's explicit instruction, awaiting project owner review before `git commit`. Files changed: `routes/quotationSheets.ts`, `entityIsolation.test.ts`, plus `P0_RISK_REGISTER.md`, `ENTITY_SECURITY_MODEL.md`, `ENTITY_ISOLATION_TEST_MATRIX.md`, `SESSION_HANDOVER.md`, `BACKLOG.md` (DECISION_LOG.md/TECHNICAL_DEBT.md as applicable).
 
+## Sprint 0.2C.1 — Administrative Transaction Integrity (2026-12-08, awaiting commit approval)
+
+**Baseline:** HEAD `20d8c9c`, clean tree, no remote, both dev services operational, 57/57 security tests passing, isolated test-DB guard verified.
+
+**Root cause:** `PATCH /api/users/:id/active` reassigned a deactivating admin's open leads *before* calling the atomic P0-003 admin-tier guard (`applyAdminTierChange`). A request the guard then rejected — reachable only inside the same concurrency race window P0-003 already closes to one-success-one-rejection — could still leave its lead reassigned, since reassignment had already committed by the time the guard rejected the deactivation. Runtime-confirmed by a new test reusing the existing P0-003 concurrent-deactivation race fixture (both targets hold an open lead): pre-fix, the rejected request's lead was reassigned anyway.
+
+**Fix:** `applyAdminTierChange`, `reassignOpenLeads`/`countOpenLeadsForOwner`, `findOwnerCandidate`, and `recordActivity` now accept an optional transaction-scoped Prisma client (default unchanged, so every other call site is unaffected). `PATCH /:id/active` wraps the atomic admin-tier `UPDATE` and the lead reassignment it may require in one `prisma.$transaction` — reassignment is attempted only after the atomic update succeeds, and either step's failure rolls back both. The invariant's SQL is unchanged, just issued via the transaction client. Full detail: [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02c1--administrative-transaction-integrity--resolved-locally-2026-12-08).
+
+**Test-hygiene gap found and fixed along the way (not an application defect):** 3 pre-existing Sprint 0.2C race tests mutated the fixture leads' ownership as a side effect of a deactivation they did not restore in their `finally` blocks — fixed with a shared `restoreFixtureLeadOwners()` helper.
+
+**Regression tests:** 3 new cases added to `entityIsolation.test.ts` section 10 (live reproduction, legitimate-deactivation regression, reassignment-failure rollback). Test-first run against the unfixed route reproduced exactly 1 genuine failure; fix restored; full suite run twice: **60/60 passing both runs**, plus 3 further standalone re-runs of the reproduction alongside the P0-003 race cases (0 failures). `dev.local.sqlite` and both dev services confirmed unaffected throughout.
+
+**Scope held:** no change to the P0-003 invariant itself, no new lead-ownership/reassignment business rule, no change to `PATCH /:id` (the role-change route), which did not share this ordering defect. Sprint 0.2E (P0-R01, revoked-grant fallback, P0-R04) and the standalone administrative audit-trail requirement remain untouched, per this sprint's explicit scope limit.
+
+**Final verification round (same day):** strengthened the rollback regression test (23n) to confirm it is a genuine mid-transaction rollback of an already-applied write (not merely a pre-check), added an `Activity`-record-count assertion, and confirmed every participating write uses the transaction-scoped client with no fallback to the global client (code review, all four modified library functions). Documented a reusable **transaction integrity standard** for future modules (Customer Master, quotation/order/inventory/finance) in [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md#transaction-integrity-standard-recorded-sprint-02c1-2026-12-08). Full suite run twice more (**60/60 passing both runs**), concurrency-relevant cases re-run 5 more times (40/40 attempts passing), typecheck clean. P0-R01, P0-R04, revoked-grant fallback, and administrative audit-trail coverage remain explicitly unresolved, deferred to Sprint 0.2E / a standalone pre-production requirement.
+
+**Status:** **RESOLVED LOCALLY.** Committed as `Sprint 0.2C.1: Enforce atomic user deactivation and lead reassignment`. Files changed: `lib/lastAdmin.ts`, `lib/leadAccess.ts`, `lib/leadOwnerReassign.ts`, `lib/leadStatus.ts`, `routes/users.ts`, `entityIsolation.test.ts`, plus `P0_RISK_REGISTER.md`, `ENTITY_SECURITY_MODEL.md`, `ENTITY_ISOLATION_TEST_MATRIX.md`, `SESSION_HANDOVER.md`, `BACKLOG.md`, `DECISION_LOG.md`.
+
 ## Next session - resume here
 
 Phase 1B (Local Development Setup) — current objective:

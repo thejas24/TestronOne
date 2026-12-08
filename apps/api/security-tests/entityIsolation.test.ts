@@ -401,6 +401,14 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
     const csrf = await refreshCsrfToken(agent);
     return patchUserWithToken(agent, id, data, csrf);
   }
+  /** A successful deactivation of adminUae/adminIndia reassigns their fixture lead as a
+   * side effect (Sprint 0.2C.1 regression: must not happen for a *rejected* deactivation, but
+   * does legitimately happen for whichever concurrent/sequential attempt succeeds) — restore
+   * both back to their original owner so later tests see the fixture's original state. */
+  async function restoreFixtureLeadOwners() {
+    await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: ctx.userIds.adminUae } });
+    await prisma.lead.update({ where: { id: ctx.leadIds.india }, data: { ownerId: ctx.userIds.adminIndia } });
+  }
 
   it("concurrent requests deactivating the last two active admins cannot both succeed (the P0-003 race)", async () => {
     // Fixture has 3 active admins (adminUae, adminIndia, raceAdmin). Pin the pool to exactly 2
@@ -426,6 +434,7 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
       await setActive(ctx.userIds.adminUae, true);
       await setActive(ctx.userIds.adminIndia, true);
       await setActive(ctx.userIds.raceAdmin, true);
+      await restoreFixtureLeadOwners();
     }
   });
 
@@ -473,6 +482,7 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
       await restoreAdmin(ctx.userIds.adminUae);
       await restoreAdmin(ctx.userIds.adminIndia);
       await setActive(ctx.userIds.raceAdmin, true);
+      await restoreFixtureLeadOwners();
     }
   });
 
@@ -494,6 +504,7 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
       await setActive(ctx.userIds.adminUae, true);
       await setActive(ctx.userIds.adminIndia, true);
       await setActive(ctx.userIds.raceAdmin, true);
+      await restoreFixtureLeadOwners();
     }
   });
 
@@ -616,6 +627,103 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
       expect(afterDeactivation.status).toBe(401);
     } finally {
       await setActive(ctx.userIds.raceAdmin, true);
+    }
+  });
+
+  // --- Sprint 0.2C.1 — Administrative Transaction Integrity ---
+  // adminUae owns ctx.leadIds.uae and adminIndia owns ctx.leadIds.india (fixture open leads), so
+  // the same concurrent-deactivation race used above to reproduce P0-003 also exercises the
+  // lead-reassignment step each deactivation performs. These cases check what happens to that
+  // lead ownership specifically for whichever request the atomic admin-tier guard *rejects*.
+
+  it("REPRODUCTION: a deactivation rejected by the atomic admin-tier guard must not leave its lead reassigned", async () => {
+    await setActive(ctx.userIds.raceAdmin, false);
+    const originalUaeOwner = (await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } })).ownerId;
+    const originalIndiaOwner = (await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.india } })).ownerId;
+    try {
+      expect(await activeAdminCount()).toBe(2);
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(actor);
+
+      const [resA, resB] = await Promise.all([
+        patchActiveWithToken(actor, ctx.userIds.adminUae, csrf),
+        patchActiveWithToken(actor, ctx.userIds.adminIndia, csrf),
+      ]);
+
+      const statuses = [resA.status, resB.status].sort();
+      expect(statuses).toEqual([200, 400]);
+
+      const rejectedIsUae = resA.status === 400;
+      const rejectedLeadId = rejectedIsUae ? ctx.leadIds.uae : ctx.leadIds.india;
+      const rejectedOriginalOwner = rejectedIsUae ? originalUaeOwner : originalIndiaOwner;
+      const acceptedLeadId = rejectedIsUae ? ctx.leadIds.india : ctx.leadIds.uae;
+
+      const rejectedLead = await prisma.lead.findUniqueOrThrow({ where: { id: rejectedLeadId } });
+      // The core assertion: the deactivation that the atomic guard rejected (400) must not have
+      // had its lead reassigned — reassignment and the admin-tier change must succeed or fail together.
+      expect(rejectedLead.ownerId).toBe(rejectedOriginalOwner);
+
+      const acceptedLead = await prisma.lead.findUniqueOrThrow({ where: { id: acceptedLeadId } });
+      // The accepted (200) deactivation's lead reassignment must still have gone through as normal.
+      expect(acceptedLead.ownerId).not.toBe(rejectedIsUae ? originalIndiaOwner : originalUaeOwner);
+    } finally {
+      // Restore lead ownership regardless of which side effects landed, then restore admin state.
+      await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: originalUaeOwner } });
+      await prisma.lead.update({ where: { id: ctx.leadIds.india }, data: { ownerId: originalIndiaOwner } });
+      await setActive(ctx.userIds.adminUae, true);
+      await setActive(ctx.userIds.adminIndia, true);
+      await setActive(ctx.userIds.raceAdmin, true);
+    }
+  });
+
+  it("a legitimate (non-raced) deactivation still reassigns its open leads to the chosen new owner", async () => {
+    const originalOwner = (await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } })).ownerId;
+    try {
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const res = await patchActive(actor, ctx.userIds.adminUae);
+      expect(res.status).toBe(200);
+      const lead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+      expect(lead.ownerId).toBe(ctx.userIds.salesUae);
+      expect(await activeAdminCount()).toBeGreaterThanOrEqual(1);
+    } finally {
+      await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: originalOwner } });
+      await setActive(ctx.userIds.adminUae, true);
+    }
+  });
+
+  it("REPRODUCTION-STYLE SAFETY CHECK: an unexpected reassignment failure (invalid new owner) rolls back the already-applied admin-tier change too — no partial write", async () => {
+    // salesIndia has no UAE entity access, so reassigning adminUae's UAE lead to them fails
+    // findOwnerCandidate's validation. This is a genuine mid-transaction failure, not a pre-check:
+    // at the point this request is issued, adminUae is not the last active admin, so the atomic
+    // applyAdminTierChange UPDATE *does* apply (and would otherwise commit) before reassignOpenLeads
+    // throws — exercising the transaction's rollback of an already-applied write, using a safe,
+    // ordinary application-level failure mode (no production-only test hook).
+    expect(await activeAdminCount()).toBeGreaterThanOrEqual(2);
+    const originalOwner = (await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } })).ownerId;
+    const activityCountBefore = await prisma.activity.count({ where: { leadId: ctx.leadIds.uae } });
+    try {
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(actor);
+      const res = await actor
+        .patch(`/api/users/${ctx.userIds.adminUae}/active`)
+        .set("X-CSRF-Token", csrf)
+        .send({ reassignLeadsTo: ctx.userIds.salesIndia });
+      expect(res.status).toBe(400);
+
+      // The admin-tier change must be rolled back, not left half-applied.
+      const target = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminUae } });
+      expect(target.active).toBe(true);
+
+      // Lead ownership must be rolled back too.
+      const lead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+      expect(lead.ownerId).toBe(originalOwner);
+
+      // No orphaned Activity record from a partially-committed reassignment.
+      const activityCountAfter = await prisma.activity.count({ where: { leadId: ctx.leadIds.uae } });
+      expect(activityCountAfter).toBe(activityCountBefore);
+    } finally {
+      await prisma.user.update({ where: { id: ctx.userIds.adminUae }, data: { active: true } });
+      await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: originalOwner } });
     }
   });
 });

@@ -76,8 +76,12 @@ export async function loadAccessibleLead(
   return lead;
 }
 
-export async function findOwnerCandidate(ownerId: number, entityId: number) {
-  return prisma.user.findFirst({
+export async function findOwnerCandidate(
+  ownerId: number,
+  entityId: number,
+  client: typeof prisma | Prisma.TransactionClient = prisma,
+) {
+  return client.user.findFirst({
     where: {
       id: ownerId,
       active: true,
