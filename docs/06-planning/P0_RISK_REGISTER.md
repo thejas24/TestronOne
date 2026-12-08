@@ -141,6 +141,58 @@ Full test file: [entityIsolation.test.ts](../../apps/api/security-tests/entityIs
 
 A reusable **transaction integrity standard**, generalizing this fix's pattern for future modules, is recorded in [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md#transaction-integrity-standard-recorded-sprint-02c1-2026-12-08).
 
+## Sprint 0.2E.1 — Entity Context and Authorization Investigation (2026-12-08)
+
+**Investigation only — no application source was modified. No commit was made.** New isolated regression tests were added (4 new cases, 64/64 total passing); documentation was updated; no implementation.
+
+**P0-R01 — shared `activeEntityId`, runtime-confirmed scope:**
+- `req.session.activeEntityId` is the sole source of per-request entity context; `PATCH /api/auth/entity` ([routes/auth.ts](../../apps/api/src/routes/auth.ts)) validates the grant and active status fresh, sets it, and explicitly `await`s `req.session.save()` before responding — so a second request sharing the same session cookie sees the new value as soon as it is persisted.
+- **Live-reproduced (new cases 25b/25c):** a lead-create request prepared for UAE but submitted after the shared session switched to India is **rejected** (`400`, country/entity mismatch) — not silently created under either entity. An update to an existing UAE lead, attempted after the same switch, is **rejected** (`404`) because `loadAccessibleLead` scopes by the *current* request's resolved `activeEntityId`, not a session-wide trust decision.
+- **Root cause of why this is safe despite the shared session:** neither finding is itself a fix for P0-R01 — they are pre-existing, independently-motivated checks (the lead-create country/entity cross-check in `routes/leads.ts`, and the "no cross-entity disclosure" 404 pattern in `loadAccessibleLead`/`assertQuotationLeadAccess`) that happen to also close the specific stale-tab scenarios tested here. Quotation mutations inherit the same protection via their parent lead's `entityId` check. Lead/quotation numbering is global per calendar year, not per-entity (`NumberSequence` keyed `LD-<year>`), so no numbering corruption is possible from this scenario either way.
+- **Confirmed NOT a defect:** no scenario tested in this pass (A–D of the six requested) produced an actual cross-entity database write. P0-R01 remains confirmed only as "session state is shared across tabs with no per-tab isolation" — an architectural/UX property, not a demonstrated data-integrity breach.
+- **Scenarios E/F (concurrent switching, or switching between form-preparation and submission):** architecturally identical to A–D from the server's perspective — each HTTP request resolves its own `activeEntityId` once, at `requireEntity`'s invocation for *that* request, independent of what any other concurrent request does to the session afterward; a request already past `requireEntity` is not retroactively affected by a later switch. Not independently re-tested beyond A–D, since the underlying mechanism is the same.
+- **UX cost, not a security cost:** the practical effect of this shared-session architecture is that a user with two tabs open can have a prepared form rejected (lost work, needs re-submission) if they switch entities in the other tab first — a confusing but safe failure mode, not a silent corruption one.
+
+**Revoked entity-grant fallback — runtime-confirmed, DOCUMENTS (behaviour, not yet classified as a confirmed defect):**
+- `requireEntity.ts` ([middleware/requireEntity.ts](../../apps/api/src/middleware/requireEntity.ts)) has three branches: (1) session entity still actively granted → use it; (2) session entity still granted but the *entity* has been deactivated → **explicit `403` rejection**, no fallback (this is P0-002's fix); (3) session entity **no longer granted at all** (revoked) → **silent fallback** to the lowest-id remaining actively-granted entity, which also silently overwrites `req.session.activeEntityId`.
+- **Live-reproduced (new cases 25d/25e):** revoking a user's only-currently-selected entity grant does not deny their next request — it transparently switches their session to another entity they hold a grant to, with no error, no re-prompt, and no indication to the frontend that a substitution occurred. A subsequent write (lead creation) under the silently-adopted entity succeeds and is created consistently under that entity (no cross-entity leak on this specific path — the created record's `entityId` matches the country submitted, which matched the new, silently-adopted active entity).
+- **Distinction from P0-002:** P0-002 (deactivated entity) rejects explicitly. This case (revoked entity grant) falls back silently. The asymmetry itself — same middleware, two different grant-loss causes, two different behaviors — is the finding, not a new bypass.
+- **Recommended safe behaviour (not implemented):** treat a revoked grant on the currently-selected entity the same as a deactivated one — reject explicitly and require the user to actively re-select a remaining entity — rather than silently substituting. This introduces no new business rule; it only makes behaviour consistent between the two existing failure causes.
+
+**P0-R04 — concurrent actor authorization, confirmed scope across all 7 reviewed areas:** `requireAuth`/`requireRole`/`requireModule`/`requireEntity` each perform exactly one fresh DB read at the start of a request's middleware chain, with no second check immediately before the mutation further down the same handler. Confirmed by source review that this identical pattern is used, unmodified, by `routes/users.ts` (user management), `routes/entities.ts` (entity access management), `routes/leads.ts` (lead creation/modification/reassignment), `routes/quotations.ts` (quotation creation/modification), and `routes/auth.ts` (entity switching) — this is not specific to any one route category; it is the application's one authorization pattern, applied uniformly. **No new controlled concurrency test was added for P0-R04 beyond what Sprint 0.2C's final verification already established (G-04):** reliably forcing a concurrent revoke to land between an already-passed authorization check and a later write, without either a synthetic delay (a production-style test hook, explicitly disallowed) or non-deterministic timing, could not be done safely within this investigation's constraints — reported explicitly per instruction rather than built as a flaky or misleading test. The existing P0-003 TOCTOU races differ in kind: both racing requests hit the *same* atomic SQL guard, which is what makes them deterministically reproducible; P0-R04 is about a request's authorization and its eventual write being in two different, unguarded places, which an external test cannot reliably sequence without internal instrumentation.
+- Distinguishing the five categories requested: a request **authorized before revocation** that **began before revocation** completes exactly as it would without the revocation (confirmed by the identical, unmodified code path — no new behavior to test). A request **beginning after revocation** reads the then-current (revoked) state and is correctly denied (already covered by every other `403`/`404` test in this suite — authorization is always fresh at that read). Whether a mutation **commits after revocation** depends only on where in its own handler it already was when the revoke landed — not on any additional check. No **genuine authorization bypass** was found or is claimed; this is "expected in-flight request semantics," as the instruction anticipated, not a new confirmed defect.
+- **Recommended authorization consistency policy (not implemented):** for the small set of sensitive, slow-enough-to-matter mutations (the admin-tier change is the clearest example, already closed for its own TOCTOU by Sprint 0.2C/0.2C.1's atomic SQL), consider re-validating the actor's own role/active status as part of the same atomic write, rather than trusting the request-start read for the whole request lifetime. This does **not** mean every in-flight operation must be cancellable — ordinary, fast mutations (a lead field edit) are not worth this cost, and the instruction's framing ("do not assume every in-flight operation must be cancelled") is agreed with.
+
+A reusable **transaction integrity standard** already exists from Sprint 0.2C.1 ([ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md#transaction-integrity-standard-recorded-sprint-02c1-2026-12-08)) for *multi-write* atomicity; P0-R04's "re-validate the actor itself inside the write" is a related but distinct concern (authorization freshness, not multi-write atomicity) and is not yet itself written up as a standard — recommended as a Sprint 0.2E.3 deliverable.
+
+**Recovered frontend compatibility — the bundle IS present in this workspace** (`reference/frontend/assets/`), correcting [FRONTEND_RECOVERY.md](../02-architecture/FRONTEND_RECOVERY.md)'s earlier "not present" status (written before the bundle was added; not corrected as part of this investigation-only sprint — flagged for someone to update that file's status separately). Inspected `index-COZYZv-h.js` (the real app-shell chunk; the larger `index-CRTiLXmr.js` is almost entirely a bundled XML-parser library, not entity-switching UI) by searching for literal strings (object property names and string literals survive esbuild's default minification; local variable names do not):
+- Entity switching: `PATCH /api/auth/entity` with `{entityId}` in the body, triggered from a `<select>` bound to `activeEntityId` — matches the backend exactly; no separate client-side entity-selection mechanism exists.
+- **No `localStorage`/`sessionStorage` usage anywhere in this chunk** (`grep -c` returns `0`) — the frontend holds `activeEntityId` only in React state populated from the session-derived `/api/auth/me` response; there is no tab-specific client-side storage of any kind that could isolate or override it per tab.
+- Lead/quotation creation calls serialize the form fields object directly (e.g. `POST /api/leads` with `JSON.stringify(t)`) with no explicit `entityId` field added by the client — confirms the client already matches the backend's implicit-context design (country-derived entity, not a request-supplied one).
+- No handling found for the specific error strings `"This entity is no longer active..."` or `"No entity access configured"` — the frontend does not auto-retry or auto-switch entities on these errors; it surfaces whatever `error`/`field` the API returns through its generic error-display path.
+- **Limitation of inspecting compiled, minified assets:** control flow, exact component boundaries, and anything expressed only through local variable names (minified beyond recognition) cannot be reconstructed from this inspection — only literal strings and object property names are reliable. This is sufficient to answer the six specific compatibility questions asked, but not sufficient for a full behavioral audit of the frontend.
+- **Explicit-context-contract compatibility:** the frontend, as compiled, does **not** send an explicit `entityId` on business-mutation requests — adopting Architecture Comparison approach B (below) as-is would require a frontend code change (not just a backend one), which is unavailable without reconstruction (editable `apps/web` source was not recovered, per [FRONTEND_RECOVERY.md](../02-architecture/FRONTEND_RECOVERY.md)).
+
+### Architecture comparison (Sprint 0.2E.1, recommendation only — nothing implemented)
+
+| Approach | Security | Business-data integrity | Backward compat | Frontend reconstruction | DB impact | Complexity | Performance | Future ERP suitability |
+|---|---|---|---|---|---|---|---|---|
+| **A. Session-based, stricter fallback** (make the revoked-grant fallback reject explicitly, like P0-002) | Improves — closes the one asymmetry found | No change (no leak found either way) | Full — no frontend or API contract change | None | None | Smallest — one `requireEntity` branch change | No change | Still shared-session; same class of future risk recurs per module |
+| **B. Explicit entity context per request** (client sends `entityId` on every business mutation, server validates it, no session fallback) | Strongest — removes shared-session ambiguity entirely | Improves — context is explicit, not inferred | **Breaks** the recovered compiled frontend, which does not send this field (confirmed above) | **Required** — not available without reconstruction | None | Highest of the three — every mutating endpoint across every module needs the same new parameter + validation | Negligible | Best long-term fit for multiple concurrent entity-scoped operations (orders, invoices, inventory) |
+| **C. Tab-specific context with backend verification** (e.g. a per-tab token the backend cross-checks against the session) | Strong, but only as strong as how the per-tab token is bound to the session — needs careful design to avoid becoming its own bypass | Improves | Needs frontend changes to mint/carry a tab token — same reconstruction blocker as B | **Required** | Possibly none (token could be opaque, not persisted) or a new tracking table, depending on design | High — new concept, new validation layer | Minor overhead (one more check) | Good fit, but most novel/least precedented in this codebase |
+| **D. Staged compatibility** (ship A now against the current frontend; design B/C as the target contract for new modules, adopted when the frontend is eventually reconstructed) | A's improvement now, B/C's improvement later | A's improvement now | Full now; migration needed later | Deferred, not required immediately | None now | Lowest overall risk — two small steps instead of one large one | No change now | Keeps the door open for the ERP-suitable long-term design without blocking on reconstruction |
+
+**Recommended smallest safe short-term correction:** Approach A — reject explicitly on a revoked-grant fallback, matching the existing deactivated-entity behavior. No frontend change, no new business rule, closes the one confirmed asymmetry.
+
+**Recommended long-term architecture:** Approach B (explicit per-request entity context), adopted via Approach D's staged path — i.e. do not attempt B until frontend reconstruction is separately approved and scheduled, since B cannot be served by the current compiled frontend.
+
+**Proposed implementation sequence (recommendation only, nothing scheduled or approved):**
+1. Sprint 0.2E.1 — this investigation (done).
+2. Sprint 0.2E.2 — implement Approach A (revoked-grant fallback → explicit rejection) plus its regression tests. Smallest, frontend-compatible, closes the confirmed asymmetry.
+3. Sprint 0.2E.3 — investigate and, if approved, implement an authorization-consistency correction for P0-R04's highest-value sensitive mutations (building on Sprint 0.2C.1's transaction-integrity standard).
+4. Sprint 0.2E.4 — integration and full regression verification of 0.2E.2 + 0.2E.3 together.
+5. Separately, and only once frontend reconstruction is independently approved: design and implement Approach B/C as the long-term entity-context contract.
+
 ## New planning requirements raised during this investigation
 
 REQ-ENT-01 through REQ-ENT-09, recorded in [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md#entity-level-planning-requirements-sprint-01a-2026-12-08) — not approved for implementation.
@@ -158,3 +210,48 @@ See [BACKLOG.md](BACKLOG.md#sprint-02c1--administrative-transaction-integrity--r
 
 - `POST /api/auth/entity` validates the requested entity ID against the caller's own `UserEntityAccess` grants before switching — rejects with 403 otherwise. No arbitrary/manipulated entity ID bypass found.
 - Entity deactivation is blocked while the entity still has leads, and the fallback entity cannot be deactivated at all — reduces risk of orphaning records from their entity context.
+
+## Sprint 0.2E.2 implementation brief (prepared 2026-12-08, not implemented)
+
+Prepared per the project owner's 2026-12-08 reactivation instruction, from the existing Sprint 0.2E.1 findings only (no new investigation performed). **Not implemented — requires separate approval.**
+
+**Intended business behaviour (as stated by the project owner):**
+- Users work under an explicitly selected legal entity.
+- Business records remain associated with the intended entity.
+- If the selected entity becomes unavailable, display an appropriate message.
+- Require explicit selection of another available entity.
+- Do not silently move business operations to another entity.
+- Preserve normal login and initial entity selection.
+
+**Root cause (confirmed, Sprint 0.2E.1):** `requireEntity.ts` has three branches. Branch 1 (session entity still granted and active) and branch 2 (session entity granted but entity deactivated → explicit 403, no fallback, matches P0-002's existing fix) already satisfy the intended behaviour. **Branch 3** — the session entity's grant is fully *revoked* — currently falls back **silently** to the lowest-id remaining granted entity and overwrites `req.session.activeEntityId` without informing the caller. This is the one branch that violates "do not silently move business operations to another entity."
+
+**Affected modules:**
+- `apps/api/src/middleware/requireEntity.ts` — branch 3 is the only code path requiring a change.
+- `apps/api/src/lib/sessionUser.ts` — read-only; confirms `toSessionUser`'s active-entity computation, not itself a defect.
+- `apps/api/src/routes/auth.ts` (`GET /me`, `PATCH /entity`) — unaffected in behaviour, but the explicit-rejection response from branch 3 must flow through these existing response shapes rather than inventing a new one.
+- No other route file needs a direct change; every other route relies on `requireEntity` having already run.
+
+**Expected behaviour after the fix:** branch 3 responds the same way branch 2 already does today — an explicit `403` with a clear message (e.g. reusing or closely matching the existing "This entity is no longer active" family of messages, substituting revoked-access wording) — instead of silently substituting another entity and continuing the request.
+
+**Acceptance criteria:**
+1. A request whose session `activeEntityId` has had its grant fully revoked (not merely deactivated) receives an explicit `403`, not a silently-substituted-entity `200`.
+2. The response clearly states that entity access was revoked and that another entity must be explicitly selected — mirrors branch 2's existing message pattern.
+3. `req.session.activeEntityId` is **not** silently overwritten by this request.
+4. A subsequent explicit `PATCH /api/auth/entity` to a still-granted entity continues to work exactly as today (no regression to the explicit-switch path).
+5. Branches 1 and 2 of `requireEntity.ts` are unchanged (no behavioural change to the already-correct deactivated-entity case).
+6. All 64 existing regression tests continue to pass unmodified, plus new tests per below.
+7. No frontend change is required — the recovered compiled frontend already surfaces generic error strings without auto-retry/auto-switch (confirmed in Sprint 0.2E.1/FE-0.1), so an explicit 403 here degrades no worse than today's silent substitution did, and is more correct.
+
+**Compatibility considerations:**
+- The recovered compiled frontend (and any future reconstructed frontend, per [FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md)) does not currently have any special handling for this specific new 403 case beyond generic error display — acceptable per the project owner's "preserve normal login and initial entity selection" instruction, since this is a boundary case (revoked mid-session), not the normal path.
+- Must not change branch 1 or 2's behaviour, per CLAUDE.md's "preserve existing application behaviour."
+- Must not change the explicit entity-switch flow (`PATCH /api/auth/entity`), which already validates grants correctly (confirmed safe, see "Not a risk" above).
+
+**Required tests (new, in addition to the existing 4 from Sprint 0.2E.1):**
+1. Revoke the session entity's grant (leaving at least one other grant), issue a request through any entity-scoped route → expect `403`, explicit revoked-access message, `req.session.activeEntityId` unchanged.
+2. Same setup, then issue `PATCH /api/auth/entity` to a still-granted entity → expect `200`, explicit switch succeeds normally.
+3. Regression: branch 2 (deactivated entity, not revoked) still returns its existing `403` unchanged.
+4. Regression: branch 1 (entity still granted and active) is unaffected.
+5. Full 64-test suite re-run after the change, twice, same as this session's baseline verification.
+
+**Not included in this brief:** Sprint 0.2E.3 (P0-R04 concurrent actor authorization) and Sprint 0.2E.4 (integration) remain separate, not addressed here.

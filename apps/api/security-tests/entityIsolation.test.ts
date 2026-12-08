@@ -878,6 +878,166 @@ describe("12. P0-R01 — shared activeEntityId across multiple browser tabs", ()
   });
 });
 
+describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no application-source change)", () => {
+  function leadPayload(country: string, overrides: Record<string, unknown> = {}) {
+    return {
+      customerName: "Investigation Contact",
+      companyName: "Investigation Co",
+      companyAddress: "1 Investigation Street",
+      city: "Investigation City",
+      state: "Investigation State",
+      country,
+      contactPerson: "Investigation Contact",
+      email: `investigation-${Date.now()}-${Math.random().toString(36).slice(2)}@security-test.invalid`,
+      phone: "+000000000",
+      ...overrides,
+    };
+  }
+
+  it("SCENARIO A/B — a lead-create request prepared for one entity, submitted after the shared session switched to the other, is rejected (country/entity mismatch) rather than silently created under either entity", async () => {
+    const tabA = await loginAs(app, emailOf("superAdmin"));
+    // Tab A starts on UAE (the default fallback), matching the lead it is about to prepare.
+    const meBefore = await tabA.get("/api/auth/me");
+    expect(meBefore.body.user.activeEntityId).toBe(ctx.entityIds.uae);
+
+    // Tab B (shared session) switches to India.
+    const csrfSwitch = await refreshCsrfToken(tabA);
+    const switchRes = await tabA.patch("/api/auth/entity").set("X-CSRF-Token", csrfSwitch).send({ entityId: ctx.entityIds.india });
+    expect(switchRes.status).toBe(200);
+
+    // Tab A now submits the UAE-country lead it had prepared before the switch. The shared
+    // session's activeEntityId is now India, so the UAE-country payload must be rejected, not
+    // silently created under India (which would corrupt country/entity association) nor under
+    // UAE (which would bypass the now-current session entity).
+    const csrfCreate = await refreshCsrfToken(tabA);
+    const createRes = await tabA
+      .post("/api/leads")
+      .set("X-CSRF-Token", csrfCreate)
+      .send(leadPayload("united arab emirates", { ownerId: ctx.userIds.salesIndia }));
+    expect(createRes.status).toBe(400);
+    expect(createRes.body.field).toBe("country");
+
+    // Confirm no lead was actually persisted from this rejected request.
+    const leadCount = await prisma.lead.count({ where: { companyName: "Investigation Co" } });
+    expect(leadCount).toBe(0);
+
+    // Switch back for subsequent tests sharing this persona's session.
+    const csrfRestore = await refreshCsrfToken(tabA);
+    await tabA.patch("/api/auth/entity").set("X-CSRF-Token", csrfRestore).send({ entityId: ctx.entityIds.uae });
+  });
+
+  it("SCENARIO C — updating an existing UAE lead after the shared session switched to India is rejected (404), not silently applied under the stale UAE context", async () => {
+    const tabA = await loginAs(app, emailOf("superAdmin"));
+    const original = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+
+    const csrfSwitch = await refreshCsrfToken(tabA);
+    const switchRes = await tabA.patch("/api/auth/entity").set("X-CSRF-Token", csrfSwitch).send({ entityId: ctx.entityIds.india });
+    expect(switchRes.status).toBe(200);
+
+    const csrfUpdate = await refreshCsrfToken(tabA);
+    const updateRes = await tabA
+      .patch(`/api/leads/${ctx.leadIds.uae}`)
+      .set("X-CSRF-Token", csrfUpdate)
+      .send(leadPayload("united arab emirates", { notes: "Attempted update after entity switch" }));
+    // loadAccessibleLead scopes by the *current* request's activeEntityId (India), so the UAE
+    // lead is not found for this request — the record-level check, not the session itself,
+    // is what prevents the stale-context update from landing.
+    expect(updateRes.status).toBe(404);
+
+    const afterAttempt = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+    expect(afterAttempt.notes).toBe(original.notes);
+    expect(afterAttempt.entityId).toBe(original.entityId);
+
+    const csrfRestore = await refreshCsrfToken(tabA);
+    await tabA.patch("/api/auth/entity").set("X-CSRF-Token", csrfRestore).send({ entityId: ctx.entityIds.uae });
+  });
+
+  it("REVOKED-GRANT FALLBACK — a user whose currently-selected entity grant is revoked is silently switched to another granted entity on their next request, not denied", async () => {
+    // adminUae is single-granted (UAE only) in the base fixture; temporarily grant India too so
+    // there is a second entity for the fallback to silently select after UAE is revoked.
+    const indiaEntity = await prisma.entity.findUniqueOrThrow({ where: { id: ctx.entityIds.india } });
+    await prisma.userEntityAccess.upsert({
+      where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } },
+      create: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id },
+      update: {},
+    });
+    try {
+      const agent = await loginAs(app, emailOf("adminUae"));
+      const meBefore = await agent.get("/api/auth/me");
+      expect(meBefore.body.user.activeEntityId).toBe(ctx.entityIds.uae);
+
+      // Revoke the UAE grant directly (simulating an admin revoking it via the Permissions
+      // screen) while the session's activeEntityId still points at UAE.
+      await prisma.userEntityAccess.delete({
+        where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
+      });
+
+      // The next request is NOT denied — requireEntity's fallback branch silently selects the
+      // remaining granted entity (India) and overwrites the session, rather than rejecting the
+      // request or requiring an explicit re-selection.
+      const res = await agent.get("/api/leads/owners");
+      expect(res.status).toBe(200);
+
+      const meAfter = await agent.get("/api/auth/me");
+      expect(meAfter.body.user.activeEntityId).toBe(indiaEntity.id);
+      // DOCUMENTS existing behaviour (requireEntity.ts fallback branch) — not a confirmed defect
+      // in itself (the user is never granted unauthorized data), but a silent, undisclosed
+      // context switch the frontend does not surface to the user. See report for the distinction
+      // between this and the deactivated-entity case, which rejects explicitly instead.
+    } finally {
+      await prisma.userEntityAccess.upsert({
+        where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
+        create: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae },
+        update: {},
+      });
+      await prisma.userEntityAccess
+        .delete({ where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } } })
+        .catch(() => {});
+    }
+  });
+
+  it("REVOKED-GRANT FALLBACK (write path) — the silently-selected fallback entity is used for a subsequent create, not blocked", async () => {
+    const indiaEntity = await prisma.entity.findUniqueOrThrow({ where: { id: ctx.entityIds.india } });
+    await prisma.userEntityAccess.upsert({
+      where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } },
+      create: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id },
+      update: {},
+    });
+    try {
+      const agent = await loginAs(app, emailOf("adminUae"));
+      await prisma.userEntityAccess.delete({
+        where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
+      });
+
+      const csrf = await refreshCsrfToken(agent);
+      const res = await agent
+        .post("/api/leads")
+        .set("X-CSRF-Token", csrf)
+        .send(leadPayload("india", { companyName: "Investigation Co Fallback", ownerId: ctx.userIds.salesIndia }));
+      // Behaves exactly like an ordinary, explicit India-entity request — the create succeeds
+      // because the fallback already silently switched the session before this request's own
+      // requireEntity ran; the write-path mutation is still entity/country-consistent, confirming
+      // the fallback is "safe" in the narrow sense that it never creates a record whose entityId
+      // disagrees with the request's own country field. The risk is the undisclosed context
+      // switch itself, not a cross-entity data leak on this specific path.
+      expect(res.status).toBe(201);
+      const created = await prisma.lead.findFirstOrThrow({ where: { companyName: "Investigation Co Fallback" } });
+      expect(created.entityId).toBe(indiaEntity.id);
+
+      await prisma.lead.deleteMany({ where: { companyName: "Investigation Co Fallback" } });
+    } finally {
+      await prisma.userEntityAccess.upsert({
+        where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
+        create: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae },
+        update: {},
+      });
+      await prisma.userEntityAccess
+        .delete({ where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: indiaEntity.id } } })
+        .catch(() => {});
+    }
+  });
+});
+
 describe("13. Reports and exports entity/role scoping", () => {
   it("sales role has no 'reports' module grant by default and is blocked from /api/reports entirely", async () => {
     const agent = await loginAs(app, emailOf("salesUae"));
