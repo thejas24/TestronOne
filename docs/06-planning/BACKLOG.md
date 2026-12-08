@@ -21,6 +21,23 @@ All items require explicit project-owner approval before any implementation. Non
 ## Future development (post-discovery, future ERP/company-centric phase)
 See [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md) and [DEFERRED_REQUIREMENTS.md](DEFERRED_REQUIREMENTS.md) — not actioned here.
 
+## Sprint FE-0.1 — Frontend Reconstruction Feasibility and Architecture Planning — DONE (2026-12-08)
+
+No code written; no `apps/web` created; nothing committed. Two passes:
+
+- **First pass (2026-12-08):** feasibility finding via bundle string inspection — the recovered compiled bundle (`reference/frontend/`) is compatible with the existing backend without rebuilding (relative API paths, cookie-based session, no explicit entity param). Initially framed serving the bundle as an unexecuted next step (a since-corrected error — see below).
+- **Second pass (2026-12-08, "Sprint FE-0.1 Completion"):** corrected that error — review of local Git history confirmed serving the recovered bundle against the isolated backend was **already completed in Phase 1B**, commit `71c6bcb` ("Phase 1B: serve recovered frontend locally against isolated backend"), via `scripts/local-frontend-server.mjs` and `npm run local:recovered-frontend` (port 5173, backend on 3001), with working login/API connectivity/entity selection already verified then. [FRONTEND_RECOVERY.md](../02-architecture/FRONTEND_RECOVERY.md) corrected to match. **No new sprint was created to repeat this.** Completed the remaining FE-0.1 deliverables that were still outstanding: [FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md) (page inventory, page-to-API mapping, tech stack, folder structure, component/API-client/state/form/routing/table/document/layout architecture, module roadmap, acceptance criteria) and [FRONTEND_PARALLEL_DEV.md](../02-architecture/FRONTEND_PARALLEL_DEV.md) (5173/5174 parallel-dev evaluation). Business-development module documentation completed separately: [FUTURE_MODULES.md](../03-modules/FUTURE_MODULES.md) (P0 CRM foundation, P1 quotation management, P2 ERP expansion — purpose/dependencies/sequence only, no implementation).
+
+**ON HOLD (2026-12-08):** FE-0.2 and all subsequent frontend implementation are on hold until Sprint 0.2E/0.2F foundation verification is complete, per the project owner's 2026-12-08 reactivation decision. This documentation is retained unchanged in the meantime.
+
+**Revised next steps, not yet approved or scheduled, and now on hold:**
+- **FE-0.2+ (reconstruction):** build `apps/web` per [FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md)'s module roadmap (section 13), staged shell/auth → dashboard → leads → quotations → products/entities/users/reports, each verified against the live isolated backend and against the recovered frontend (port 5173, kept unchanged) per that plan's acceptance criteria (section 14). The parallel 5173/5174 configuration in [FRONTEND_PARALLEL_DEV.md](../02-architecture/FRONTEND_PARALLEL_DEV.md) supports this once `apps/web` exists. All reconstructed frontend code must follow email-and-password-only authentication — no 2FA/MFA/OTP UI.
+- **Business development planning:** scope now documented in [FUTURE_MODULES.md](../03-modules/FUTURE_MODULES.md); no module there is approved for implementation — detailed specs remain a separate, per-module approval.
+
+## REMOVED — optional two-factor authentication (withdrawn by project owner, 2026-12-08)
+
+An earlier same-day backlog item proposing optional TOTP two-factor authentication (Google/Microsoft Authenticator) has been **withdrawn, not merely deferred**, by the project owner's final authentication decision: email and password is the only supported authentication method for the entire application, current and future modules. This item, and any 2FA/MFA/hardware-key/WebAuthn/passkey/OTP/biometric authentication proposal, must not be reintroduced into this backlog without a new, separate project-owner decision. See [REQUIREMENTS_REGISTER.md](REQUIREMENTS_REGISTER.md#authentication-requirements--superseded-project-owner-2026-12-08--email-and-password-only) for the full history.
+
 ## Entity architecture follow-ups (Sprint 0.1/0.1A, 2026-12-08)
 
 - ~~Diagnose and correct local "No entity access configured" for the synthetic super_admin~~ — done and verified (P0-001 RESOLVED LOCALLY), see [ENTITY_MANAGEMENT.md](../03-modules/ENTITY_MANAGEMENT.md) and [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md).
@@ -56,13 +73,27 @@ Scope corrected during Sprint 0.2D's final verification (2026-12-08) to hold onl
 
 A reusable **transaction integrity standard**, generalizing this fix for future modules (Customer Master, quotation/order/inventory/finance), is recorded in [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md#transaction-integrity-standard-recorded-sprint-02c1-2026-12-08) — not itself applied to any other existing route in this sprint.
 
-## Planned — Sprint 0.2E: Entity Context and Authorization Consistency (not started)
+## Sprint 0.2E — Entity Context and Authorization Consistency — REACTIVATED (2026-12-08)
 
-Also corrected out of the original combined Sprint 0.2C.1 draft during Sprint 0.2D's final verification (2026-12-08):
+Also corrected out of the original combined Sprint 0.2C.1 draft during Sprint 0.2D's final verification (2026-12-08). **Sprint 0.2E.1 (investigation) is complete, 2026-12-08** — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02e1--entity-context-and-authorization-investigation-2026-12-08). No application source was changed in 0.2E.1; 4 new isolated regression tests were added, documenting (not yet fixing) the findings below.
 
-- **P0-R01** — session-based `activeEntityId` shared across all browser tabs on one session cookie. See [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md#p0-r01--precise-scope-of-what-was-and-was-not-tested).
-- **Revoked entity-grant fallback** — `requireEntity`'s fallback-to-another-granted-entity behavior for a fully *revoked* grant (as opposed to a deactivated entity), deliberately left unchanged since Sprint 0.2B. See [SESSION_HANDOVER.md](SESSION_HANDOVER.md#sprint-02b--inactive-entity-access-protection-2026-12-08).
-- **P0-R04** — concurrent actor authorization: an actor's own privileges can be revoked by a concurrent request after their own request was already authorized; architectural, app-wide, distinct from the now-closed P0-003 headcount race. See [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02c-final-verification-and-closure-2026-12-08) / [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md#g-04-an-actors-own-authorization-can-go-stale-mid-request-same-pattern-as-g-03-found-during-sprint-02cs-final-verification).
+**Reactivated 2026-12-08:** the project owner has decided to complete Sprint 0.2E (and Sprint 0.2F — not yet defined in this backlog; its scope was named but not specified in the reactivation instruction, and is not assumed here) **before** any frontend implementation (FE-0.2+) proceeds. FE-0.2+ is on hold accordingly; FE-0.1's completed architecture documentation is retained unchanged (see the FE-0.1 section above).
+
+Proposed subdivision for the rest of Sprint 0.2E, not yet approved or scheduled:
+
+- **0.2E.1 — Investigation and architecture planning.** Done.
+- **0.2E.2 — Entity context and revoked-grant protection.** Implementation brief prepared 2026-12-08 (not implemented) — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02e2-implementation-brief-prepared-2026-12-08-not-implemented). Reject explicitly on a revoked-grant fallback (matching the existing deactivated-entity behavior), instead of silently substituting another granted entity. No frontend change needed.
+- **0.2E.3 — Concurrent actor authorization.** Investigate and, if approved, implement an authorization-consistency correction for P0-R04's highest-value sensitive mutations, building on Sprint 0.2C.1's transaction-integrity standard.
+- **0.2E.4 — Integration and regression verification** of 0.2E.2 + 0.2E.3 together.
+- **Sprint 0.2F** — named in the 2026-12-08 reactivation instruction; scope not yet defined. Needs an explicit, scoped instruction before any investigation or planning begins.
+
+Findings, still unresolved:
+
+- **P0-R01** — session-based `activeEntityId` shared across all browser tabs on one session cookie. Live-reproduced in 0.2E.1: a stale-tab form submission or update is **rejected**, not silently misapplied, by pre-existing record-level checks — no cross-entity write was produced. See [ENTITY_ISOLATION_TEST_MATRIX.md](ENTITY_ISOLATION_TEST_MATRIX.md#p0-r01--precise-scope-of-what-was-and-was-not-tested).
+- **Revoked entity-grant fallback** — `requireEntity`'s fallback-to-another-granted-entity behavior for a fully *revoked* grant (as opposed to a deactivated entity), deliberately left unchanged since Sprint 0.2B. Live-reproduced in 0.2E.1 as a silent context switch (not a data leak). See [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md#g-07-revoked-entity-grant-fallback-is-silent-unlike-the-deactivated-entity-case-g-01--investigated-not-yet-fixed-sprint-02e1-2026-12-08).
+- **P0-R04** — concurrent actor authorization: an actor's own privileges can be revoked by a concurrent request after their own request was already authorized; confirmed in 0.2E.1 as uniform across every route category reviewed (not specific to administrative mutations). See [ENTITY_SECURITY_MODEL.md](../04-standards/ENTITY_SECURITY_MODEL.md#g-04-an-actors-own-authorization-can-go-stale-mid-request-same-pattern-as-g-03-found-during-sprint-02cs-final-verification).
+
+Recommended long-term architecture (0.2E.1, not approved or scheduled): explicit per-request entity context, deferred until frontend reconstruction is separately approved — the recovered compiled frontend does not send an explicit entity parameter today, confirmed by inspection.
 
 ## Required before production deployment (not scheduled to a sprint)
 

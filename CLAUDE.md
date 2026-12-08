@@ -13,12 +13,20 @@ extrusion systems, spare parts and service workflows.
 PHASE 1 (APPLICATION DISCOVERY) APPROVED AS SUBSTANTIALLY
 COMPLETE ON 2026-12-07.
 
-PHASE 1B (LOCAL DEVELOPMENT SETUP) IS NOW BEING PREPARED.
+PHASE 1B (LOCAL DEVELOPMENT SETUP) IS IN PROGRESS.
 The objective of Phase 1B is to run the existing application
 locally using an isolated SQLite database with synthetic data,
 and the recovered compiled frontend if feasible. This is
 environment setup and verification only, not new application
 development.
+
+REACTIVATED (2026-12-08): Sprint 0.2E (Entity Context and
+Authorization Consistency) and Sprint 0.2F are resumed. The
+project owner has decided to complete this entity-context/
+authorization foundation verification work BEFORE any frontend
+implementation (FE-0.2+) proceeds. FE-0.2+ is ON HOLD until this
+foundation verification is complete. FE-0.1's completed
+architecture documentation is retained unchanged.
 
 All existing security restrictions below remain in force
 without exception during Phase 1B.
@@ -33,6 +41,8 @@ Still deferred or on hold:
 - Additional business requirements (still being gathered).
 - Quotation module enhancements (remain on hold).
 - GitHub and cloud development (remain deferred).
+- Frontend implementation (FE-0.2 and beyond) — on hold until
+  Sprint 0.2E/0.2F foundation verification is complete.
 
 No production changes are authorised.
 Application functionality has not yet been verified at runtime.

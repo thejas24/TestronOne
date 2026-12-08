@@ -278,6 +278,62 @@ All mandatory checks pass; no material new vulnerability was found (P0-R04 is a 
 
 **Status:** **RESOLVED LOCALLY.** Committed as `Sprint 0.2C.1: Enforce atomic user deactivation and lead reassignment`. Files changed: `lib/lastAdmin.ts`, `lib/leadAccess.ts`, `lib/leadOwnerReassign.ts`, `lib/leadStatus.ts`, `routes/users.ts`, `entityIsolation.test.ts`, plus `P0_RISK_REGISTER.md`, `ENTITY_SECURITY_MODEL.md`, `ENTITY_ISOLATION_TEST_MATRIX.md`, `SESSION_HANDOVER.md`, `BACKLOG.md`, `DECISION_LOG.md`.
 
+## Sprint 0.2E.1 — Entity Context and Authorization Investigation (2026-12-08, investigation only — no commit)
+
+**Baseline:** HEAD `9cda99e`, clean tree, no remote, both dev services operational, 60/60 security tests passing, isolated test-DB guard verified.
+
+**Scope:** investigation, isolated runtime reproduction, regression-test planning and architecture recommendations only, per explicit instruction — no application-source changes, no commit.
+
+**P0-R01:** live-reproduced the two previously-untested scenarios (stale-tab lead create, stale-tab lead update after an entity switch) — both are **rejected** by pre-existing checks (country/entity cross-check; `loadAccessibleLead`'s per-request entity scoping), not silently misapplied. No cross-entity write was produced in any scenario tested. Confirmed architecturally identical for the remaining requested scenarios (concurrent switching, switch-between-prep-and-submit).
+
+**Revoked entity-grant fallback:** confirmed, via source and live reproduction, that `requireEntity.ts` silently substitutes another granted entity (and silently rewrites the session) when the session's selected entity's grant is fully revoked — unlike the deactivated-entity case, which rejects explicitly. The substitution is internally consistent (no leak observed), but undisclosed.
+
+**P0-R04:** confirmed the same single-read-at-request-start authorization pattern is used, unmodified, across every route category reviewed (user management, entity access, module permissions, leads, quotations, entity switching) — not specific to administrative mutations. No new controlled concurrency test was added (would require an unsafe synthetic delay or non-deterministic timing to force reliably); reported explicitly instead.
+
+**Frontend compatibility:** the compiled bundle (`reference/frontend/assets/`) was inspected (string/property-name search only, no modification) — confirms entity switching via `PATCH /api/auth/entity`, no `localStorage`/`sessionStorage` tab isolation, no explicit `entityId` sent on business mutations, and no automatic entity-switching on API errors. `FRONTEND_RECOVERY.md`'s "bundle not present" status is stale (not corrected here, out of scope).
+
+**Architecture recommendation:** smallest safe short-term correction is to make the revoked-grant fallback reject explicitly (Approach A, no frontend change). Long-term, explicit per-request entity context (Approach B) is recommended, staged until frontend reconstruction is separately approved (the current frontend cannot send an explicit entity parameter without a code change).
+
+**Regression tests:** 4 new cases added to `entityIsolation.test.ts` (section 12b), all passing; full suite run twice: **64/64 passing both runs**. `dev.local.sqlite` and both dev services confirmed unaffected throughout.
+
+**Status:** investigation complete, documented. **No application source changed; no commit made**, per this sprint's explicit restriction. Stopped after presenting the investigation report, as instructed — Sprint 0.2E.2/0.2E.3 not started.
+
+## Authentication requirements — finalized as email/password only (2026-12-08, documentation only)
+
+The project owner withdrew an earlier same-day proposal for optional TOTP two-factor authentication. Final decision: email and password is the only supported authentication method for the entire application, current and future modules — no 2FA/MFA, hardware keys, WebAuthn/passkeys, OTP, biometrics, or third-party authentication service, for any role. Updated `REQUIREMENTS_REGISTER.md`, `ARCHITECTURE.md`, `ENTITY_SECURITY_MODEL.md`, `BACKLOG.md`, and this log — previous proposals kept as clearly-labeled superseded/historical text, not deleted. Confirmed via `grep` that no 2FA/MFA/TOTP/WebAuthn code exists anywhere in `apps/api/src`, `packages/`, or the recovered frontend bundle — nothing to roll back. `CLAUDE.md`, `SECURITY_BOUNDARIES.md`, `BUSINESS_RULES.md`, and `DEFERRED_REQUIREMENTS.md` contained no conflicting authentication references. **No authentication code or schema was changed.**
+
+## Sprint FE-0.1 — Frontend Reconstruction Feasibility and Architecture Planning (2026-12-08, planning only — no code written)
+
+**Scope:** planning and feasibility assessment only, per instruction. No `apps/web` source was created; nothing committed.
+
+**First pass (2026-12-08):** feasibility finding via bundle string inspection — the compiled bundle (`reference/frontend/`) can run against the local backend **without rebuilding**, served same-origin (or behind a proxy routing `/api/*`) — relative API paths, no baked-in base URL, cookie-based sessions (`credentials: "include"`), both already matching `apps/api`'s existing model. This pass incorrectly described serving the bundle as a not-yet-executed next step.
+
+**Correction (2026-12-08, "Sprint FE-0.1 Completion"):** review of local Git history, requested by the project owner, confirmed the above was stated in error. Serving the recovered frontend against the isolated backend was **already completed in Phase 1B** (commit `71c6bcb`, "Phase 1B: serve recovered frontend locally against isolated backend"): `scripts/local-frontend-server.mjs` + `npm run local:recovered-frontend` serve `reference/frontend` on port 5173 and reverse-proxy `/api/*` to the backend on port 3001, both bound to `127.0.0.1` only (see [LOCAL_SETUP.md](../05-operations/LOCAL_SETUP.md)). Working login, API connectivity, and entity selection were already verified then. [FRONTEND_RECOVERY.md](../02-architecture/FRONTEND_RECOVERY.md) corrected to state this as verified, not merely feasible. **No new sprint was created to repeat this work**, per explicit instruction.
+
+**Remaining FE-0.1 deliverables, completed in this pass:**
+- [FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md) — existing page/functionality inventory, page-to-API dependency mapping (derived from `apps/api/src/routes/*.ts`, read directly), recommended tech stack, proposed `apps/web` folder structure, reusable component architecture, API client architecture, state management, form handling/validation, routing/navigation, data tables/pagination/filters, document handling, responsive layout/design-system notes, module-by-module reconstruction roadmap, and acceptance criteria per sprint.
+- [FRONTEND_PARALLEL_DEV.md](../02-architecture/FRONTEND_PARALLEL_DEV.md) — evaluation of the proposed port 5173 (recovered, unchanged) / 5174 (new, future) parallel configuration against the same backend and database; flags the shared-session-cookie and shared-test-data risks to account for (consistent with the already-documented P0-R01/G-07/P0-R04 findings — not new risks, but more likely to surface during side-by-side manual testing).
+- [FUTURE_MODULES.md](../03-modules/FUTURE_MODULES.md) — business-development planning, scoped by the project owner explicitly as documentation of future modules' purpose/dependencies/proposed sequence, not implementation: P0 CRM foundation (Entity Configuration Master, Customer Company Master and related company/contact/compliance/duplicate-detection modules, incoming enquiry inbox and assignment, company-centric lead management, customer relationship history, dashboard/reporting restructuring), P1 quotation management (new/custom/spare-parts/service quotation types, dynamic technical specification tables, entity-specific content, commercial terms, costing/margins — explicitly preserving the existing quotation engine), P2 ERP expansion (sales orders through management reporting, dependency notes only). None of P0/P1/P2 is approved for implementation.
+
+**Revised frontend sprint sequence:** FE-0.1 is now complete (both the bundle-serving confirmation, pre-existing from Phase 1B, and the architecture-planning deliverables above). FE-0.2+ (actual `apps/web` reconstruction) remains unscheduled and unapproved — see [BACKLOG.md](BACKLOG.md#sprint-fe-01--frontend-reconstruction-feasibility-and-architecture-planning--done-2026-12-08).
+
+**Status:** FE-0.1 complete. No code written, no `apps/web` created, nothing committed.
+
+## Sprint 0.2E/0.2F reactivated; FE-0.2+ on hold (2026-12-08)
+
+The project owner decided to resume and complete Sprint 0.2E (and a newly named "Sprint 0.2F," scope not yet defined) **before** any frontend implementation proceeds. FE-0.2+ is on hold accordingly; FE-0.1's architecture documentation is retained unchanged — see the on-hold note added to [BACKLOG.md](BACKLOG.md#sprint-fe-01--frontend-reconstruction-feasibility-and-architecture-planning--done-2026-12-08).
+
+Per instruction, the completed Sprint 0.2E.1 investigation was **not repeated** — only reviewed (working tree, findings, test coverage). Baseline regression re-verified: `npm run test:security -w @testron/api` run twice, **64/64 passing both times**, isolated test database (`vitest.security.config.ts`'s own `DATABASE_URL`), no application source changed, no new dependency, no Git remote activity.
+
+A Sprint 0.2E.2 implementation brief (entity-selection consistency — reject explicitly on a revoked-grant fallback instead of the current silent substitution) was prepared from the existing findings, **not implemented** — see [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02e2-implementation-brief-prepared-2026-12-08-not-implemented).
+
+**Recommended Git checkpoints (not yet made — awaiting approval):**
+1. `Sprint 0.2E.1: Document entity-context investigation findings and add isolated regression tests` — the uncommitted `entityIsolation.test.ts` changes plus the Sprint 0.2E.1-specific doc updates (`ENTITY_SECURITY_MODEL.md`'s G-07, `ENTITY_ISOLATION_TEST_MATRIX.md` rows 25b–25e, `P0_RISK_REGISTER.md`'s 0.2E.1 section, `TECHNICAL_DEBT.md`'s 0.2E.1 bullets).
+2. `Authentication requirements: finalize email-and-password-only, supersede prior 2FA proposals` — `REQUIREMENTS_REGISTER.md`, `ARCHITECTURE.md`'s auth bullet, `ENTITY_SECURITY_MODEL.md`'s auth-standard section.
+3. `Sprint FE-0.1: Frontend reconstruction architecture plan and future-module documentation` — the three new files (`FRONTEND_ARCHITECTURE_PLAN.md`, `FRONTEND_PARALLEL_DEV.md`, `FUTURE_MODULES.md`), the `FRONTEND_RECOVERY.md` correction, and the FE-0.1-specific parts of `BACKLOG.md`/`SESSION_HANDOVER.md`/`DECISION_LOG.md`.
+
+These three checkpoints overlap in `BACKLOG.md`, `SESSION_HANDOVER.md`, and `DECISION_LOG.md` (each file accumulated edits from more than one of the above), so a clean per-topic split of those three files is not possible without hand-splitting hunks — recommend committing each of those three files whole in checkpoint 3 (the last and most inclusive), and committing `entityIsolation.test.ts` and the other topic-specific files in checkpoints 1–2 as listed. **Not committed — awaiting project-owner approval of this grouping.**
+
 ## Next session - resume here
 
 Phase 1B (Local Development Setup) — current objective:
