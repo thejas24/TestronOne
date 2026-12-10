@@ -6,32 +6,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function unauthenticatedFetch() {
+  return vi.fn().mockResolvedValue({
+    ok: false,
+    status: 401,
+    headers: new Headers({ "content-type": "application/json" }),
+    json: async () => ({ error: "Unauthorized" }),
+  } as Response);
+}
+
 describe("App", () => {
-  it("renders the foundation page and reflects an unauthenticated, healthy backend", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockImplementation(async (url: string) => {
-        if (url === "/api/health") {
-          return {
-            ok: true,
-            status: 200,
-            headers: new Headers({ "content-type": "application/json" }),
-            json: async () => ({ ok: true }),
-          } as Response;
-        }
-        return {
-          ok: false,
-          status: 401,
-          headers: new Headers({ "content-type": "application/json" }),
-          json: async () => ({ error: "Unauthorized" }),
-        } as Response;
-      }),
-    );
-
+  it("redirects an unauthenticated visitor to the login page", async () => {
+    vi.stubGlobal("fetch", unauthenticatedFetch());
     render(<App />);
-
-    expect(screen.getByText("Testron ONE — editable frontend foundation")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText("Healthy")).toBeInTheDocument());
-    await waitFor(() => expect(screen.getByText("Not signed in")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Testron ONE" })).toBeInTheDocument());
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
   });
 });

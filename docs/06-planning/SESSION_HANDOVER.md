@@ -485,30 +485,212 @@ owner review of the completion report, per explicit instruction. No backend sour
 recovered-frontend file was modified; no seed script was executed; no dependency outside the
 approved frontend stack changed.
 
+## FE-0.2 closure and FE-0.3A — Application Shell, Authentication, Dashboard (2026-12-10)
+
+**FE-0.2 closure:** dependency re-review confirmed TypeScript 5.9.3 (not the originally
+targeted 5.8.x) is compatible — `npm ls typescript --all` showed a single deduplicated
+`5.9.3` resolution across the whole monorepo (backend, shared, frontend, dev tooling), no
+UNMET peer dependency, only expected platform-specific optional-dependency gaps (other-OS
+esbuild binaries, `canvas`, `bufferutil`). Retained 5.9.3 rather than downgrading — no
+functional reason found to pin back. `lucide-react@0.545.0` confirmed installed and in use.
+Reusable shadcn-style primitives at FE-0.2 closure: Button, StatusBadge, EmptyState/
+LoadingState. `apps/api/package.json` and `packages/shared/package.json` confirmed
+byte-for-byte unchanged (`git diff` — zero lines). Foundation re-verified: 5173/5174/3001 all
+responding simultaneously and independently stoppable; `/api/health` proxied correctly;
+`npm run typecheck`, `npm run build -w @testron/web`, `npm run test -w @testron/web`
+(15/15 at that point), `npm run test:security -w @testron/api` (87/87, twice) all clean;
+`dev.local.sqlite` business records unchanged. **Committed as `b511df7`** ("FE-0.2: Establish
+editable frontend foundation") — working tree clean afterward, only the authorized frontend/
+docs/lockfile scope included.
+
+**FE-0.3A implemented, not committed.** New dependency: `@hookform/resolvers@^5.2.2` (bridges
+React Hook Form to the existing Zod schemas — needed for client-side validation, not present
+at FE-0.2). No other new dependency; Recharts/dnd-kit/ExcelJS/Framer Motion still not
+installed, per instruction (the dashboard uses plain HTML lists/tiles, no charting library
+needed for FE-0.3A's scope).
+
+**Pages/components added:** `LoginPage`, `ForgotPasswordPage`, `ChangePasswordPage` (forced
+password change, `PATCH /api/auth/profile`), `DashboardPage`, `ComingSoonPage` (placeholder
+for every not-yet-implemented module route); `Shell` (collapsible sidebar, header,
+breadcrumb, user menu, logout confirmation dialog, light/dark theme toggle), `EntitySelector`,
+`ProtectedRoute`; new UI primitives Input, Label, Card, Skeleton, PageHeading, Breadcrumb,
+Dialog (built on the native `<dialog>` element, no new dependency), DropdownMenu (hand-rolled,
+no `@radix-ui` dependency — restriction: avoid unnecessary component libraries).
+
+**Authentication:** email/password only, unchanged — existing `POST /api/auth/login`,
+`/logout`, `GET /me`, `PATCH /profile`, `POST /forgot-password` reused exactly, no new
+endpoint invented. Session restored on refresh via `GET /me`; `ProtectedRoute` redirects to
+`/login` (no session) or `/change-password` (`mustChangePassword`); CSRF cookie
+(`testron.csrf` → `X-CSRF-Token`) confirmed working against the real backend via browser
+network-request inspection (see below). No credential or session token is written to
+`localStorage`/`sessionStorage` — only a theme preference ("light"/"dark") is, which is not
+a credential.
+
+**Entity selector:** always rendered, including with zero entities, one entity (no
+interactive dropdown), multiple entities, and after a rejected switch — confirmed by test and
+by the dedicated states (`EntitySelector`'s own logic): a failed `PATCH /api/auth/entity`
+shows an inline error and leaves the prior selection displayed, never substitutes another
+entity. On a successful switch, every non-session cached query is cleared (existing FE-0.2
+mechanism, now exercised by the dashboard's entity-tagged query key) — confirmed by a
+dedicated session-context test that a stale cache entry for the previous entity is gone
+immediately after a successful switch.
+
+**Dashboard:** reconstructed against the actual `GET /api/dashboard` contract
+(`apps/api/src/lib/dashboardStats.ts`, read directly) — open-leads count, overdue/due-today
+follow-up counts, win-rate, leads-by-status, pipeline value/weighted forecast, due follow-ups,
+recent activity. No fabricated metric or hardcoded sample value: every number comes from the
+live API response; an empty/loading/permission-denied/error state is rendered instead of a
+guess whenever data isn't available. **Pipeline-value figures are shown without a currency
+symbol** — the backend does not tie a single currency to an entity or to this aggregate (each
+quotation carries its own `currency` field), so inventing a currency label here would be an
+unverified assumption; recorded as a known limitation, not fixed (no approved conversion/
+single-currency policy exists to act on).
+
+**Browser verification performed** (not just automated tests): opened `http://127.0.0.1:5174`
+in the built-in browser pane — confirmed unauthenticated visitors are redirected to `/login`;
+confirmed show/hide password toggles the field type; submitted a deliberately wrong password
+against the real backend and confirmed, via `read_network_requests`, that `POST
+/api/auth/login` reached `127.0.0.1:3001` through the proxy and returned `401`, with the
+backend's exact generic message ("Invalid email or password") rendered in the UI; confirmed
+`/forgot-password` renders correctly. **A real successful login was not demonstrated in the
+browser** — the synthetic administrator's current password was intentionally changed by the
+project owner and is not recorded anywhere in this repository (per the Sprint 0.1A note this
+document already carries), so this session has no way to complete that specific step; the
+success path is covered instead by the automated test suite (mocked API responses), and by
+the manual acceptance checklist prepared for the project owner, who does hold the password.
+
+**Validation results:** `npm run typecheck` (shared+api+web) — clean. `npm run build -w
+@testron/web` — clean. `npm run test -w @testron/web` — **37/37 passing** (10 test files:
+login validation/toggle/error/redirect, entity-selector all five states, protected-route
+all three states, shell permission-filtered nav + disabled pending items + logout flow,
+dashboard loading/empty/error/permission-denied/real-data rendering, session-context restore/
+logout-cache-clear/switch-cache-clear, plus the prior FE-0.2 API-client/component tests).
+`npm run test:security -w @testron/api` — **87/87 passing**, unchanged baseline.
+`dev.local.sqlite` business-record counts and `PRAGMA integrity_check` re-confirmed unchanged.
+
+**Status:** FE-0.3A implementation complete and verified. **Not committed** — awaiting
+project-owner manual acceptance (checklist:
+[FE_0_3A_MANUAL_ACCEPTANCE_CHECKLIST.md](FE_0_3A_MANUAL_ACCEPTANCE_CHECKLIST.md)) and
+approval. No backend source, schema, or recovered-frontend file was modified; no account was
+created; no seed script was executed; the still-missing synthetic Sales user remains
+scheduled for FE-0.3C, not created here.
+
+**Correction 03 (2026-12-10):** further logo-size reduction — expanded sidebar logo ~190px →
+~142.5px (25% reduction), auth-page logo 64px → 48px; collapsed sidebar icon size and all
+existing responsive CSS left unchanged. Detailed tablet/mobile responsive testing for the
+shell is **deferred to FE-0.4**; desktop/laptop acceptance requirements remain in force for
+FE-0.3A. 53/53 frontend tests still passing, backend regression unchanged at 87/87. Not
+committed — awaiting owner retest.
+
+**Correction 04 (2026-12-10):** logo increased again — expanded sidebar logo ~142.5px → 171px
+(20% increase), auth-page logo 48px → ~58px. Root cause of the "locked navigation" finding:
+`shell.tsx` rendered every `implemented: false` NAV_ITEMS entry as a non-navigable disabled
+`<span>` regardless of the signed-in user's module grants, conflating "not yet built" with
+"not authorized" — the route itself (`ComingSoonPage`) already existed and worked. Fixed: the
+sidebar now renders every item the user's modules grant (`visibleNav`, already permission-
+filtered) as a real link; unimplemented ones carry a "Soon" badge and route to
+`ComingSoonPage`, which now also shows the module's planned sprint
+(`NAV_ITEMS[].plannedPhase`, sourced from `FRONTEND_ARCHITECTURE_PLAN.md`'s sprint table). A
+module the user is **not** granted was already hidden from the sidebar, but had no guard
+against direct URL navigation — added `ModuleRoute` (`router.tsx`) to redirect that case to
+`/`, closing the gap, without touching any backend or database authorization check. 57/57
+frontend tests passing (4 new), typecheck/build clean, backend regression unchanged at 87/87.
+Not committed — awaiting owner retest.
+
+**Correction 05 (2026-12-10):** fixed collapsed sidebar re-expanding on page refresh. Root
+cause: `shell.tsx`'s `collapsed` was plain `useState(false)`, held only in memory, so every
+remount (a page refresh included) lost it. Fixed: persisted to `localStorage` under
+`testron-one:sidebar-collapsed` (same UI-preference-only pattern as `theme-context.tsx`'s
+`testron.theme` key, distinct key so neither collides), read synchronously via the `useState`
+initializer (no post-mount flicker), wrapped in try/catch so missing/unavailable storage or an
+invalid stored value both degrade to the documented default (expanded) rather than erroring.
+`Shell` is the layout route for every authenticated page (`Outlet`-based), so the preference
+already survives navigation, entity switches, and theme toggles without extra wiring — it is
+simply never torn down between those. No separate mobile-drawer state exists yet to keep
+apart from this. 63/63 frontend tests passing (6 new), typecheck/build clean, backend
+regression unchanged at 87/87. Not committed — awaiting owner retest.
+
+**Correction 06 (2026-12-10):** fixed the logout confirmation dialog appearing top-left instead
+of centred, the profile dropdown staying open behind it, and an overly grey dark-mode overlay.
+Root causes, all in shared components (so every reusable dialog benefits): (1) Tailwind's
+Preflight resets every element's `margin` to `0`, which breaks the browser's native
+`dialog:modal` centering (`position:fixed; inset:0; margin:auto`) — restored explicitly in
+`components/ui/dialog.tsx`'s own classes, independent of the sidebar/header since it's
+viewport-relative; (2) the backdrop used `backdrop:bg-neutral-950/40`, and `neutral-950` is one
+of this app's theme-invertible tokens (flips to near-white under `.dark`, per
+`styles/index.css`) — switched to a literal `backdrop:bg-black/50` that stays dark in both
+themes; (3) `DropdownMenuItem` only ever called its own `onSelect`, never closing the menu —
+added a close-on-select via a small internal context in `components/ui/dropdown-menu.tsx`, and
+exposed the trigger button via an optional `triggerRef` so `shell.tsx` can restore keyboard
+focus to it when the logout dialog is cancelled. Also added a background-scroll lock in
+`Dialog` while any instance is open. Verified visually in-browser (not just by unit test) in
+both light and dark mode, using a standalone probe element carrying the component's exact
+classes, since reaching the real authenticated logout dialog needs the admin password this
+session doesn't hold. 67/67 frontend tests passing (4 new), typecheck/build clean, backend
+regression unchanged at 87/87. Not committed — awaiting owner retest.
+
+## FE-0.3A closure (2026-12-10)
+
+**Status: accepted for continued local development, not production deployment readiness.**
+All 8 manual acceptance sections passed (179/179, owner-reported) and all 6 corrections
+accepted — see `FE_0_3A_MANUAL_ACCEPTANCE_CHECKLIST.md`'s "Final owner acceptance" section for
+the authoritative breakdown. Final automated regression (this session, reproducible — the
+backend security suite was run twice): frontend 67/67, backend security suite 87/87 (both
+runs), frontend/backend/shared typecheck and build clean, `npm ls` shows one deduplicated
+`react`/`typescript` resolution workspace-wide, no UNMET/invalid peer dependencies. Both the
+recovered frontend (5173) and editable frontend (5174, proxying `/api` to the backend on 3001)
+responded during verification. Database integrity verified read-only on both
+`dev.local.sqlite` and `security.test.sqlite` (`scripts/verify-db-integrity.cjs`):
+`integrity_check: ok`, no foreign-key violations, correctly separate files; business record
+counts unchanged (`User`:2, `Lead`:16, `Product`:16, `Quotation`:4,
+`QuotationRevisionSnapshot`:2, `LeadDocument`:2, `Entity`:2, `UserEntityAccess`:4). Checkpoint
+commit created on top of `b511df7` — see this file's own git-log for the hash, or the FE-0.3A
+closure completion report delivered with this update.
+
 ## Next session - resume here
 
-Phase 1B (Local Development Setup) — current objective:
+**FE-0.3B — Leads and Reminders** (per `FRONTEND_ARCHITECTURE_PLAN.md`'s sprint table):
+`LeadListView`, `LeadBoard`, lead detail/workspace (status, follow-up, activities, per-lead
+document upload/viewer), reminders screen. Do not begin without separate project-owner
+approval — this closure authorizes documentation/checkpoint work only, not new sprint start.
 
-1. Prepare an isolated local development environment with its own
-   SQLite database (not production data).
-2. Generate or load synthetic data into that isolated database.
-3. Check feasibility of running the recovered compiled frontend against
-   the isolated backend — see docs/02-architecture/FRONTEND_RECOVERY.md.
-4. Verify application functionality at runtime (not yet done).
+Still deferred / on hold (see "Outstanding risks" below for the full list):
 
-Still deferred / on hold (unchanged by Phase 1B):
+- Role-specific manual authorization testing, single/no/revoked-entity acceptance, and the
+  forced-password-change manual workflow with a dedicated synthetic user — all **FE-0.3C**.
+- Mobile/tablet responsive acceptance and dedicated mobile navigation — **FE-0.4**.
+- Company-centric CRM changes and quotation module enhancements — remain planned/on hold, not
+  approved scope.
+- GitHub/cloud development — remain deferred (no remote configured, nothing pushed).
 
-5. Detailed automated test-suite review — deferred until required.
-6. Resolve open questions in docs/06-planning/TECHNICAL_DEBT.md.
-7. Establish private GitHub repository — deferred.
-8. Configure cloud development — deferred.
-9. Company-centric CRM changes and quotation module enhancements — remain
-   planned/on hold, not approved scope.
-10. Remaining library-level follow-up is low-priority presentation detail
-    only (products.ts, leadImport.ts/leadOwnerReassign.ts, raw heading/sheet
-    catalog data, quotationDefaults.ts/wizardTemplateDefaults.ts,
-    worldCountries.ts) — see docs/06-planning/BACKLOG.md.
-11. Begin approved module development (no production changes authorised).
+## Outstanding risks and deferred verification (FE-0.3A closure, 2026-12-10)
+
+None of the following are marked passed or resolved by this closure — preserved unchanged:
+
+- Shared session-level active entity across browser tabs (P0-R01); cross-tab entity-context
+  and logout synchronization — not independently re-verified this closure.
+- Mobile/tablet responsive acceptance and dedicated mobile navigation assessment — **FE-0.4**.
+- Role-specific manual authorization testing; single-entity, no-entity and revoked-entity
+  frontend acceptance; forced-password-change manual workflow with a dedicated synthetic
+  user — all **FE-0.3C** (the synthetic Sales-role user still does not exist in
+  `dev.local.sqlite`).
+- Actual forgot-password email delivery and the complete reset workflow — not verified;
+  outbound email remains disabled locally.
+- Session expiry/invalidation acceptance; administrative audit and post-commit session
+  invalidation risks — unresolved, as previously documented in `P0_RISK_REGISTER.md`.
+- The original historical test inventory has not been executed against this frontend.
+- Previously documented limitations on concurrent stale-actor testing remain.
+- Revised synthetic seed safeguards, where still outstanding, have not been independently
+  runtime-verified this closure.
+- "Account status: Active" on the My Profile page is derived from the authenticated session
+  (no `active` field on `SessionUser`/`PublicUser`), not fetched — documented limitation, see
+  `profile-page.tsx`'s own code comment.
+- The original editable frontend source remains missing (this is the reconstruction).
+- Documents Management navigation/module coverage — see this file's FE-0.3A closure note and
+  `BACKLOG.md`'s "Documents Management roadmap" entry; not a closure blocker.
+- Multi-currency pipeline aggregation and an approved currency-conversion policy — still
+  undecided; dashboard figures remain unlabeled by currency.
+- Reports and dashboard business restructuring planned for P0-0.10 — unchanged, not started.
 
 ## Future development priorities
 
@@ -529,11 +711,11 @@ represented as verified implemented functionality.
 ## Session restrictions
 
 No production modifications.
-No application source modifications.
-No dependency installation.
-No database migrations.
-No GitHub upload.
-No Claude Code execution.
+No dependency installation or upgrade without separate approval.
+No database migrations, reseeding or resets.
+No GitHub remote configuration or push.
+Application source changes require an explicit, approved sprint/correction brief (the
+restriction above predates FE-0.2+ and is superseded by that approval model for frontend work).
 
 ## Context efficiency
 

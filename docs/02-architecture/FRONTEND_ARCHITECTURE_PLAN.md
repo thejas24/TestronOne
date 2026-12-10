@@ -1,11 +1,12 @@
 # Frontend Reconstruction Architecture Plan
 
 **Status:** Sprint FE-0.1 — planning complete, 2026-12-08, approved 2026-12-10 (commit
-`ea5b1a8`). **FE-0.2 (2026-12-10) implemented this plan's foundation layer** — `apps/web`
-scaffold, API client, session/entity context, design tokens — see
-[SESSION_HANDOVER.md](../06-planning/SESSION_HANDOVER.md#fe-01-approval-checkpoint-and-fe-02--editable-frontend-foundation-2026-12-10)
-for exact versions and results. No business-page content yet (sections 1/13 below remain
-unimplemented, as planned).
+`ea5b1a8`). **FE-0.2 (2026-12-10, committed `b511df7`) implemented this plan's foundation layer** —
+`apps/web` scaffold, API client, session/entity context, design tokens. **FE-0.3A (2026-12-10,
+not yet committed) implemented** section 13 step 1 (shell + auth) and step 2 (dashboard) — see
+[SESSION_HANDOVER.md](../06-planning/SESSION_HANDOVER.md#fe-02-closure-and-fe-03a--application-shell-authentication-dashboard-2026-12-10)
+for exact scope and results. Steps 3–6 (Leads, Quotations, Products/Entities/Users, Reports)
+remain unimplemented, as planned — shown as disabled "Soon" nav entries, not functional pages.
 
 This document holds the FE-0.1 deliverables that were still outstanding after
 the first FE-0.1 pass: the page/functionality inventory, page-to-API mapping,
@@ -327,6 +328,11 @@ No paid library or external service is required by anything above. All are MIT/p
 FE-0.2 and FE-0.3A do not duplicate work: FE-0.2 builds the scaffold, proxy, API client and
 context/provider plumbing with **no page content**; FE-0.3A is the first sprint to build an
 actual page (login/dashboard) on top of that plumbing.
+
+**FE-0.3A status (2026-12-10): COMPLETE AND OWNER-ACCEPTED** — 8/8 manual sections, 179/179
+requirements, corrections 01–06 all accepted (see `SESSION_HANDOVER.md` and
+`FE_0_3A_MANUAL_ACCEPTANCE_CHECKLIST.md`). Checked into a local Git checkpoint. FE-0.3B has not
+started.
 
 ### Estimated complexity (relative, not time-boxed — no estimation methodology was requested beyond relative sizing)
 

@@ -433,8 +433,13 @@ All six business-data writes now share one Prisma transaction client; the databa
 
 **Outstanding technical debt (unchanged, not addressed this sprint):**
 - The 72-file original test inventory gap above.
-- The recovered frontend's entity-selector visibility limitation — outstanding, mandatory FE-0.3A requirement for future frontend reconstruction.
-- Shared `activeEntityId` across browser tabs (P0-R01) — outstanding.
+- The recovered frontend's entity-selector visibility limitation — **closed in FE-0.3A**
+  (2026-12-10, owner-accepted): the editable frontend's entity selector is always rendered,
+  including with no active entity, per `FRONTEND_ARCHITECTURE_PLAN.md`'s FE-0.3A acceptance
+  criteria. The recovered frontend itself (port 5173) is unmodified.
+- Shared `activeEntityId` across browser tabs (P0-R01) — **still outstanding**, not
+  independently re-verified during FE-0.3A closure; remains an architectural/UX property, not
+  a demonstrated data-integrity breach, per this register's own prior finding above.
 - No `EditAuditLog`/audit-trail coverage for administrative mutations — outstanding, standalone pre-production requirement.
 - Genuine simultaneous-request (concurrency) testing — not verified anywhere in this test suite; every test remains sequential/deterministic by design.
 

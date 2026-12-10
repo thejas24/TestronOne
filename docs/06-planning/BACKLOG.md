@@ -186,3 +186,47 @@ Sales-role account exists in `dev.local.sqlite`. Explicitly **not created during
 instruction. Must be created and verified **before FE-0.3C's role-specific acceptance
 testing** — tracked here as a prerequisite for that sprint, not a general backlog item to pick
 up whenever convenient.
+
+## FE-0.2 closure (`b511df7`) and FE-0.3A — Shell, Authentication, Dashboard (2026-12-10, implemented, not committed)
+
+FE-0.2 closed and committed after re-verification (TypeScript 5.9.3 confirmed compatible and
+retained, not downgraded; foundation re-confirmed working). FE-0.3A implemented: login
+(validation, show/hide password, API error display, session restore, protected routes,
+forced-password-change flow), app shell (collapsible sidebar, breadcrumb, entity selector,
+user menu, logout confirmation, light/dark theme), and the dashboard reconstructed against
+the real `GET /api/dashboard` contract (no fabricated metrics). Only `@hookform/resolvers`
+added as a new dependency. Full detail, exact test/build results, and the browser-verified
+login/CSRF flow:
+[SESSION_HANDOVER.md](SESSION_HANDOVER.md#fe-02-closure-and-fe-03a--application-shell-authentication-dashboard-2026-12-10).
+Manual acceptance checklist prepared:
+[FE_0_3A_MANUAL_ACCEPTANCE_CHECKLIST.md](FE_0_3A_MANUAL_ACCEPTANCE_CHECKLIST.md). **Not
+committed** — awaiting project-owner manual acceptance and approval.
+
+**Known limitation carried into FE-0.3A, not resolved:** dashboard pipeline-value figures are
+shown without a currency symbol — the backend does not tie a single currency to an entity or
+to that aggregate (each quotation carries its own `currency` field). No approved single-
+currency/conversion policy exists to act on; inventing a label would be an unverified
+assumption. Flag for a future sprint once the project owner decides a policy.
+
+**Correction 03 (2026-12-10):** logo sizing reduced (sidebar ~190px→~142.5px, auth pages
+64px→48px). **Detailed mobile/tablet responsive testing deferred to FE-0.4** — desktop/laptop
+acceptance requirements remain in force for FE-0.3A; existing responsive CSS untouched.
+
+**Documents Management roadmap (verified 2026-12-10, FE-0.3A closure):** no dedicated
+"Documents" navigation entry exists in `nav-config.ts`, and none is missing from FE-0.3A scope
+— `@testron/shared`'s `APP_MODULES` has no standalone `documents` module to gate one on.
+Document functionality is planned within its owning business modules instead: per-lead
+attachments ship with **FE-0.3B** (Leads), quotation preview/export with **FE-0.3D**; a
+**FE-0.3E** item ("Reports and documents") already recorded in
+`FRONTEND_ARCHITECTURE_PLAN.md`'s sprint table adds centralized document viewing beyond
+per-lead attachments, reusing the backend's existing document endpoints only — a full
+standalone Document Management module redevelopment remains a separate, unapproved
+future-module item, not something silently dropped from this frontend's roadmap. Not a
+closure blocker.
+
+**Correction 06 (2026-12-10):** fixed the shared `Dialog` component's confirmation-dialog
+positioning (was top-left instead of centred — Tailwind Preflight's global margin reset broke
+`<dialog>`'s native centering), its dark-mode overlay (was using an invertible color token that
+flipped to near-white), and `DropdownMenu` leaving itself open behind whatever it triggered.
+Fixed at the shared-component level, so every reusable confirmation dialog benefits going
+forward, not just the logout one.

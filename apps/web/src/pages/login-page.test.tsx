@@ -1,0 +1,73 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Route, Routes } from "react-router";
+import { renderWithProviders, jsonResponse } from "@/test/render-with-providers";
+import { sessionUserFixture } from "@/test/fixtures";
+import { LoginPage } from "./login-page";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function renderLogin() {
+  const { tree } = renderWithProviders(
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/" element={<div>home-dashboard</div>} />
+    </Routes>,
+    { initialEntries: ["/login"] },
+  );
+  return render(tree);
+}
+
+describe("LoginPage", () => {
+  it("shows validation errors for an empty submission without calling the API", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(401, { error: "Unauthorized" })));
+    renderLogin();
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Email is required")).toBeInTheDocument();
+    expect(screen.getByText("Password is required")).toBeInTheDocument();
+  });
+
+  it("toggles password visibility", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(401, { error: "Unauthorized" })));
+    renderLogin();
+    const password = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(password).toHaveAttribute("type", "password");
+    await userEvent.click(screen.getByLabelText("Show password"));
+    expect(password).toHaveAttribute("type", "text");
+  });
+
+  it("shows the backend's generic error message on a failed login", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "POST") return jsonResponse(401, { error: "Invalid email or password" });
+        return jsonResponse(401, { error: "Unauthorized" });
+      }),
+    );
+    renderLogin();
+    await userEvent.type(screen.getByLabelText("Email"), "admin@local.test");
+    await userEvent.type(screen.getByLabelText("Password"), "wrong-password");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid email or password");
+  });
+
+  it("redirects to the originating page after a successful login", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url === "/api/auth/login" && init?.method === "POST") {
+          return jsonResponse(200, { user: sessionUserFixture() });
+        }
+        return jsonResponse(401, { error: "Unauthorized" });
+      }),
+    );
+    renderLogin();
+    await userEvent.type(screen.getByLabelText("Email"), "admin@local.test");
+    await userEvent.type(screen.getByLabelText("Password"), "correct-password");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(screen.getByText("home-dashboard")).toBeInTheDocument());
+  });
+});

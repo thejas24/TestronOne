@@ -4,6 +4,7 @@ import { RouterProvider } from "react-router";
 import { createQueryClient } from "@/app/query-client";
 import { AppErrorBoundary } from "@/app/error-boundary";
 import { SessionProvider } from "@/context/session-context";
+import { ThemeProvider } from "@/context/theme-context";
 import { router } from "@/app/router";
 
 export function App() {
@@ -13,7 +14,9 @@ export function App() {
     <AppErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <SessionProvider>
-          <RouterProvider router={router} />
+          <ThemeProvider>
+            <RouterProvider router={router} />
+          </ThemeProvider>
         </SessionProvider>
       </QueryClientProvider>
     </AppErrorBoundary>

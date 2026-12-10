@@ -20,18 +20,22 @@ and the recovered compiled frontend if feasible. This is
 environment setup and verification only, not new application
 development.
 
-REACTIVATED (2026-12-08): Sprint 0.2E (Entity Context and
-Authorization Consistency) and Sprint 0.2F (Complete Foundation
-Regression and Application Acceptance Testing — scope defined
-2026-12-08, not yet executed) are resumed. The project owner has
-decided to complete this entity-context/authorization foundation
-verification work BEFORE any frontend implementation (FE-0.2+)
-proceeds. FE-0.2+ is ON HOLD until this foundation verification is
-complete. FE-0.1's completed architecture documentation is
-retained unchanged.
+Sprint 0.2E/0.2F entity-context and authorization foundation
+verification (reactivated 2026-12-08) IS COMPLETE. FE-0.2
+(editable frontend foundation) and FE-0.3A (application shell,
+authentication, dashboard, entity selector, My Profile, and
+corrections 01-06) are COMPLETE AND OWNER-ACCEPTED as of
+2026-12-10 (179/179 manual requirements, 8/8 sections; see
+docs/06-planning/FE_0_3A_MANUAL_ACCEPTANCE_CHECKLIST.md) and
+checked into a local Git commit. This is acceptance for continued
+local development, not production deployment readiness.
+
+FE-0.3B (Leads and Reminders) is the next planned sprint and has
+NOT started. Do not begin it, or any other new frontend sprint,
+without the project owner's explicit approval.
 
 All existing security restrictions below remain in force
-without exception during Phase 1B.
+without exception.
 
 Do not begin application development (new features, module
 changes, or production-targeted work) until the project owner
@@ -43,11 +47,13 @@ Still deferred or on hold:
 - Additional business requirements (still being gathered).
 - Quotation module enhancements (remain on hold).
 - GitHub and cloud development (remain deferred).
-- Frontend implementation (FE-0.2 and beyond) — on hold until
-  Sprint 0.2E/0.2F foundation verification is complete.
+- FE-0.3B and beyond (Leads, Reminders, Masters, Quotations,
+  Reports, Users) — not started, pending owner approval.
+- Mobile/tablet responsive acceptance (FE-0.4).
+- Role-specific manual authorization testing, including a
+  synthetic Sales-role user (FE-0.3C).
 
 No production changes are authorised.
-Application functionality has not yet been verified at runtime.
 
 ## Read first
 
