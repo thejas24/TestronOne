@@ -3,9 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { SessionProvider } from "@/context/session-context";
 import { ThemeProvider } from "@/context/theme-context";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 /** Shared test harness — one QueryClient + SessionProvider + router per render, matching
- *  the real provider nesting in App.tsx, without pulling in the full browser router. */
+ *  the real provider nesting in App.tsx (FE-DS.2B added TooltipProvider there for the shared
+ *  Tooltip component — shell.tsx's theme-toggle button now renders one), without pulling in the
+ *  full browser router. */
 export function renderWithProviders(children: ReactNode, { initialEntries = ["/"] }: { initialEntries?: string[] } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return {
@@ -14,7 +17,9 @@ export function renderWithProviders(children: ReactNode, { initialEntries = ["/"
       <QueryClientProvider client={queryClient}>
         <SessionProvider>
           <ThemeProvider>
-            <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
+            <TooltipProvider delayDuration={300}>
+              <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
+            </TooltipProvider>
           </ThemeProvider>
         </SessionProvider>
       </QueryClientProvider>

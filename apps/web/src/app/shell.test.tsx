@@ -77,6 +77,21 @@ describe("Shell navigation", () => {
     await waitFor(() => expect(screen.getByText("login-page")).toBeInTheDocument());
   });
 
+  // FE-DS.2B closure: the logout confirmation dialog now has a Radix Dialog.Description
+  // ("You will need to sign in again to continue."), wired to Content via aria-describedby so
+  // assistive tech announces it, instead of Radix's default "Missing Description" dev warning.
+  it("associates the logout dialog's supporting text as its accessible description", async () => {
+    renderShell(sessionUserFixture());
+    await screen.findByText("dashboard-content");
+    await userEvent.click(screen.getByText("Admin"));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    const dialog = screen.getByRole("dialog");
+    const describedById = dialog.getAttribute("aria-describedby");
+    expect(describedById).toBeTruthy();
+    const description = document.getElementById(describedById!);
+    expect(description).toHaveTextContent("You will need to sign in again to continue.");
+  });
+
   it("offers a voluntary Change password option from the user menu", async () => {
     renderShell(sessionUserFixture());
     await screen.findByText("dashboard-content");
@@ -201,7 +216,10 @@ describe("Logout confirmation dialog", () => {
     await userEvent.click(screen.getByLabelText("Open user menu"));
     await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
     const dialog = screen.getByRole("dialog", { name: "Log out?" });
-    expect(within(dialog).getByRole("button", { name: "Cancel" }).className).toContain("bg-neutral-100");
-    expect(within(dialog).getByRole("button", { name: "Log out" }).className).toContain("bg-status-danger");
+    // FE-DS.2B: Button migrated to semantic tokens (bg-secondary/bg-destructive), replacing the
+    // previous hardcoded bg-neutral-100/bg-status-danger literals — same visual intent (a
+    // neutral Cancel, a destructive Log out), new token names.
+    expect(within(dialog).getByRole("button", { name: "Cancel" }).className).toContain("bg-secondary");
+    expect(within(dialog).getByRole("button", { name: "Log out" }).className).toContain("bg-destructive");
   });
 });

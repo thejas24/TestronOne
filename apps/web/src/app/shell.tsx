@@ -13,6 +13,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 
 // UI preference only (desktop sidebar), never a credential or session value — same pattern as
@@ -36,10 +37,12 @@ export function Shell() {
   const [logoutOpen, setLogoutOpen] = useState(false);
   const userMenuTriggerRef = useRef<HTMLButtonElement>(null);
   // Only a cancellation (Escape, backdrop-adjacent close, or the Cancel button) calls this —
-  // a confirmed logout navigates to /login instead, where this trigger no longer exists.
+  // a confirmed logout navigates to /login instead, where this trigger no longer exists. Focus
+  // restoration itself now happens in Dialog's onCloseAutoFocus (see dialog.tsx) via
+  // `restoreFocusRef`, not here — Radix's FocusScope was still trapping focus inside the
+  // dialog at the moment this handler ran, silently reverting a `.focus()` call made here.
   function cancelLogout() {
     setLogoutOpen(false);
-    userMenuTriggerRef.current?.focus();
   }
   const session = useSession();
   const { hasModule } = usePermissions();
@@ -128,14 +131,19 @@ export function Shell() {
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <EntitySelector />
 
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              className="rounded-md p-1.5 text-neutral-600 hover:bg-neutral-100"
-            >
-              {theme === "dark" ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
-            </button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+                  className="rounded-md p-1.5 text-muted-foreground transition-colors duration-[var(--motion-duration-hover)] hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {theme === "dark" ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}</TooltipContent>
+            </Tooltip>
 
             <DropdownMenu
               triggerRef={userMenuTriggerRef}
@@ -176,8 +184,13 @@ export function Shell() {
         </main>
       </div>
 
-      <Dialog open={logoutOpen} onClose={cancelLogout} title="Log out?">
-        <p className="text-sm text-neutral-600">You will need to sign in again to continue.</p>
+      <Dialog
+        open={logoutOpen}
+        onClose={cancelLogout}
+        title="Log out?"
+        description="You will need to sign in again to continue."
+        restoreFocusRef={userMenuTriggerRef}
+      >
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="secondary" size="sm" onClick={cancelLogout}>
             Cancel

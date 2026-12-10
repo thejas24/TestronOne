@@ -647,12 +647,113 @@ counts unchanged (`User`:2, `Lead`:16, `Product`:16, `Quotation`:4,
 commit created on top of `b511df7` — see this file's own git-log for the hash, or the FE-0.3A
 closure completion report delivered with this update.
 
+## FE-DS.1 — shadcn/ui design-system research (2026-12-10, research only)
+
+Owner selected official shadcn/ui, with the Dashboard 01 block
+(https://ui.shadcn.com/blocks/dashboard) as the primary visual reference, as the
+application-wide design system. Sequence revised: **FE-DS.1–FE-DS.4 now precede FE-0.3B.**
+No code was written this phase — audit, web research, and documentation only. Full write-up:
+`FRONTEND_ARCHITECTURE_PLAN.md`'s "FE-DS.1 Design System Architecture Proposal" section.
+
+Key verified findings: no `components.json` exists yet (shadcn CLI never run); current stack
+(React 19.2, Vite 7.1, Tailwind 4.1 CSS-first, TypeScript 5.8/5.9) is compatible; the `@/*`
+alias already matches shadcn's convention; "Inter" is declared in `styles/index.css` but no
+font file is actually loaded in either frontend (both fall back to system fonts); the recovered
+frontend's visual edge comes from Recharts + Framer Motion + hand-written CSS keyframes
+(confirmed from its bundle manifest), not a UI-kit; every dashboard metric the owner listed is
+already in the backend's `DashboardStats` and already rendered by `dashboard-page.tsx` — it is
+a presentation gap, not an API gap; recommend Radix UI (not shadcn's new Base UI default) and a
+self-hosted Inter Variable font, both pending owner approval; Sonner's React 19 support needs
+re-verification against its own release notes before install.
+
+**Stopped for owner approval.** No dependency installed or upgraded, no application source
+changed, no FE-DS.2 started, no commit made this phase.
+
+## FE-DS.2A — shadcn/ui Foundation Implementation (2026-12-10, implemented, not committed)
+
+Owner approved Radix UI, self-hosted Inter Variable, and split FE-DS.2 into **FE-DS.2A**
+(this sprint), **FE-DS.2B** (component migration), **FE-DS.2C** (shell/auth/profile
+presentation). Implemented: `apps/web/components.json` (style `new-york`, reuses existing
+`cn()` at `aliases.utils`); installed `tw-animate-css@1.4.0`,
+`@fontsource-variable/inter@5.3.1`, `sonner@2.0.8` (all verified React-19-compatible against
+live registry metadata before install; no Radix package installed — deferred to FE-DS.2B as
+actual component migration, not foundation work); self-hosted Inter Variable via a hand-written
+`styles/fonts.css` (latin + latin-ext subsets only); full shadcn semantic token set added to
+`styles/index.css` as a second layer aliasing the existing `neutral-*`/`testron-blue-*`/
+`status-*` tokens (zero change to already-accepted components, which still use the original
+tokens); motion tokens + a global `prefers-reduced-motion` reset; a dev-only component demo at
+`/dev/design-system` (DEV-only route, dynamically imported, excluded from the production
+bundle). Full detail:
+[FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md#fe-ds2a--shadcnui-foundation-implementation-2026-12-10).
+
+Verification: frontend 67/67 (unchanged), backend 87/87 (unchanged), both SQLite databases
+`integrity_check: ok`, `npm ls` clean. Bundle: 151.81 KB gzip main JS (target ≤200 KB), 27.30 KB
+CSS (target ≤45 KB), 48.26 KB font for this app's all-ASCII content (target ≤100 KB) — all
+targets met. `components.json` has no literal field to pin Radix over Base UI; recorded as a
+documented project convention in `DECISION_LOG.md`, not a config-enforced guarantee — flagged
+as a known limitation.
+
+**Stopped for owner review and visual acceptance**, per this sprint's own closing instruction.
+No Git commit made; FE-DS.1's documentation changes remain uncommitted and untouched except
+where this sprint's own section 11 called for additions to them.
+
+## FE-DS.2A Supplemental — Manrope typography and motion enhancement (2026-12-10, implemented, not committed)
+
+Owner's final typography decision: **Manrope Variable** (OFL-1.1, `@fontsource-variable/
+manrope@5.3.2`) replaces Inter Variable; Inter's dependency and font CSS fully removed (no
+remaining consumer). A named typography-token scale (page/section/KPI/card/nav/body/table/
+label/supporting/button, each a real `text-*`/`font-weight-*` Tailwind utility), macOS-HIG-
+inspired surface/elevation tokens (`shadow-subtle/elevated/floating`), and a renamed,
+interaction-named motion-token set (press/hover/dropdown/navigation/dialog/sidebar/drawer/
+entrance/kpi/chart durations, plus a new spring easing curve) were added. Motion for React was
+re-evaluated per the owner's request and **still not installed** — CSS tokens cover every
+current need at zero bundle cost; recommended revisiting only for a future drag-and-drop
+(`LeadBoard`) or shared-layout-transition need. Full detail:
+[FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md#fe-ds2a-supplemental--manrope-typography-and-motion-enhancement-2026-12-10).
+
+Verified in-browser (not just by build output): `getComputedStyle` confirms Manrope Variable is
+the resolved font; screenshots of `/dev/design-system` in light and dark, and of the login page,
+confirm correct glyph rendering (₹, ±, °, Ø, µ, ³, m³, 0/O/1/I/l/5/S/8/B) and no regression from
+the font swap. Regression: frontend 67/67, backend 87/87 (unchanged), both DBs
+`integrity_check: ok`, business-record counts unchanged. Bundle: main JS unchanged at 151.81 KB
+gzip; CSS 35.12 KB (up from 27.30 KB with the new tokens, still under 45 KB); font payload now
+24.53 KB (down from Inter's 48.26 KB) — all targets still met.
+
+**Stopped for owner visual acceptance.** No Git commit made.
+
+## FE-DS.2A Independent Audit Corrections and Design Vision Validation (2026-12-10, implemented, not committed)
+
+Second independent-review pass. Corrected: dark-mode contrast failures (new theme-aware
+success/warning/danger/info/neutral/link tokens, ≥4.5:1 verified live in-browser both themes —
+`docs/06-planning/DECISION_LOG.md`); motion terminology (`--motion-ease-spring` renamed to
+`--motion-ease-decelerate`, a genuine `--motion-ease-overshoot` added and used sparingly);
+production preview build isolation (re-verified after adding a second dev page and four
+prototypes — zero dev-page references in shipped output); typography/glyph claims empirically
+verified in-browser (tabular-nums digit widths, μ/µ framing corrected per the reviewer's
+instruction — do not substitute Greek μ in stored data); accessibility checked within this
+session's tooling limits (heading structure, accessible names, live contrast, reduced-motion CSS
+rule, tooling gaps stated honestly). Added a second dev-only route, `/dev/design-vision`, with
+four working prototypes (premium dashboard, premium login, enterprise data workspace, refined
+interaction system) built from the owner-supplied reference SVGs' visual direction, synthetic
+data only. Refined the `extruder`/`gearbox` engineering illustrations to be distinctive rather
+than generic-icon-like. Built a dashboard field-by-field parity table against the real
+`dashboard-page.tsx`/shared contract (Leads list genuinely not implemented, `wonThisMonth`/
+`lostThisMonth` backend-available but not displayed, `openLeads` list not shown as a table).
+Frontend regression 67/67, typecheck clean, bundle JS unchanged (151.23KB gzip), CSS 48.11KB raw
+(slightly over the 45KB target — see audit package `KNOWN_LIMITATIONS.md`). Full evidence in
+`Testron-ONE-Design-Vision-Validation.zip` (delivered to the owner, not in this repo). **No Git
+commit made; stopped for reviewer approval.**
+
 ## Next session - resume here
 
-**FE-0.3B — Leads and Reminders** (per `FRONTEND_ARCHITECTURE_PLAN.md`'s sprint table):
-`LeadListView`, `LeadBoard`, lead detail/workspace (status, follow-up, activities, per-lead
-document upload/viewer), reminders screen. Do not begin without separate project-owner
-approval — this closure authorizes documentation/checkpoint work only, not new sprint start.
+**FE-DS.2A owner visual acceptance** (open `/dev/design-system` and `/dev/design-vision` in a
+local dev server to see the demos), then, on approval, **FE-DS.2B — shared component migration**
+(including migrating `StatusBadge`/`EmptyState`/`LoadingState` to the corrected contrast tokens
+and new illustrations) and
+**FE-DS.2C — shell/auth/profile presentation**, then **FE-0.3B — Leads and Reminders** (per
+`FRONTEND_ARCHITECTURE_PLAN.md`'s sprint table): `LeadListView`, `LeadBoard`, lead detail/
+workspace (status, follow-up, activities, per-lead document upload/viewer), reminders screen.
+Do not begin FE-DS.2B, FE-DS.2C or FE-0.3B without separate project-owner approval.
 
 Still deferred / on hold (see "Outstanding risks" below for the full list):
 
@@ -662,6 +763,9 @@ Still deferred / on hold (see "Outstanding risks" below for the full list):
 - Company-centric CRM changes and quotation module enhancements — remain planned/on hold, not
   approved scope.
 - GitHub/cloud development — remain deferred (no remote configured, nothing pushed).
+- FE-DS.3's dashboard-discrepancy clarification task (recharts doughnut chart and the "View
+  pipeline"/"View all leads"/"View reports" action links are a real, unimplemented gap, not
+  just unstyled — see `FRONTEND_ARCHITECTURE_PLAN.md`'s FE-DS.2A section) — not started.
 
 ## Outstanding risks and deferred verification (FE-0.3A closure, 2026-12-10)
 

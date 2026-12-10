@@ -117,7 +117,7 @@ export function DashboardPage() {
             </ul>
           ) : (
             <div className="mt-2">
-              <EmptyState title="No leads yet" />
+              <EmptyState title="No leads yet" illustration="no-results" />
             </div>
           )}
         </Card>
@@ -137,7 +137,7 @@ export function DashboardPage() {
         <CardHeading>Follow-ups due</CardHeading>
         {dashboard.dueFollowUps.length === 0 ? (
           <div className="mt-2">
-            <EmptyState title="No follow-ups due" />
+            <EmptyState title="No follow-ups due" illustration="no-follow-ups" />
           </div>
         ) : (
           <ul className="mt-2 divide-y divide-neutral-100">

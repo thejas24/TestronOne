@@ -30,9 +30,45 @@ docs/06-planning/FE_0_3A_MANUAL_ACCEPTANCE_CHECKLIST.md) and
 checked into a local Git commit. This is acceptance for continued
 local development, not production deployment readiness.
 
-FE-0.3B (Leads and Reminders) is the next planned sprint and has
-NOT started. Do not begin it, or any other new frontend sprint,
-without the project owner's explicit approval.
+FE-DS.1 (shadcn/ui design-system research, 2026-12-10) is COMPLETE.
+The owner selected official shadcn/ui, Radix UI primitives (not
+Base UI), and split FE-DS.2 into FE-DS.2A/2B/2C. FE-DS.2A (shadcn/ui
+configuration, dependencies, design tokens, dev-only component demo)
+is COMPLETE, implemented, NOT COMMITTED, and awaiting the owner's
+review and visual acceptance. A FE-DS.2A supplemental refinement
+(2026-12-10) is also COMPLETE, implemented, NOT COMMITTED: the
+owner's FINAL typography/motion decision replaced Inter Variable
+with self-hosted Manrope Variable, added a named typography/surface/
+motion token system (macOS-HIG-inspired), and re-evaluated (but did
+NOT install) Motion for React — see SESSION_HANDOVER.md. A second
+FE-DS.2A supplemental (2026-12-10, also COMPLETE, NOT COMMITTED)
+established a vector-first design standard: Lucide React (already
+installed, no new icon dependency) is the sole application icon
+library, with a documented 16/20/24px size-and-stroke convention;
+reusable locally-hosted SVG illustrations (empty states, engineering
+concepts) and a CSS-driven animated-success pattern were added under
+apps/web/src/components/illustrations/. These typography/motion/
+surface/icon/illustration standards are MANDATORY for all future
+frontend modules. FE-DS.2B (shared component migration),
+FE-DS.2C (shell/auth/profile presentation), FE-DS.3, FE-DS.4, and
+FE-0.3B (Leads and Reminders) have NOT started.
+A follow-up "FE-DS.2A Independent Audit Corrections and Design
+Vision Validation" (2026-12-10) is COMPLETE, implemented, NOT
+COMMITTED: corrected dark-mode contrast, motion terminology,
+production build isolation, typography/glyph claims, and ran an
+accessibility pass; added a second dev-only preview route,
+`/dev/design-vision`, with four working prototypes (premium
+dashboard, premium login, enterprise data workspace, refined
+interaction system) built from owner-supplied reference SVGs,
+synthetic data only; refined the extruder/gearbox illustrations;
+built a dashboard field-by-field parity table. Full evidence
+package delivered to the owner as
+`Testron-ONE-Design-Vision-Validation.zip`. Stopped for reviewer
+approval.
+
+Do not begin FE-DS.2B, FE-DS.2C, FE-DS.3, FE-DS.4, FE-0.3B, or any
+other new frontend sprint, without the project owner's explicit
+approval.
 
 All existing security restrictions below remain in force
 without exception.

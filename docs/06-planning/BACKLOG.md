@@ -212,6 +212,55 @@ assumption. Flag for a future sprint once the project owner decides a policy.
 64px→48px). **Detailed mobile/tablet responsive testing deferred to FE-0.4** — desktop/laptop
 acceptance requirements remain in force for FE-0.3A; existing responsive CSS untouched.
 
+**FE-DS.1 — shadcn/ui design-system research (2026-12-10, research only, no code written):**
+owner selected official shadcn/ui (Dashboard 01 block as primary visual reference) as the
+application-wide design system. Development sequence revised: **FE-DS.1–FE-DS.4 now precede
+FE-0.3B.** Full findings, dependency recommendations, component migration inventory, dashboard
+parity audit and decisions requiring approval:
+[FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md#fe-ds1-design-system-architecture-proposal-2026-12-10--research-only-not-implemented).
+Summary: no backend dashboard-data gap exists (every requested metric is already in
+`DashboardStats` and already consumed by `dashboard-page.tsx` — it's a presentation gap only);
+recommend Radix UI primitives (not shadcn's new Base UI default) and a self-hosted Inter
+Variable font; Sonner's React 19 support needs re-verification at install time. **Stopped for
+owner approval — no dependency installed, no FE-DS.2 started.**
+
+- **FE-DS.2A (2026-12-10, implemented, not committed):** foundation — `components.json`,
+  design tokens, self-hosted Inter Variable, motion tokens, dev-only component demo. Installed
+  `tw-animate-css`, `@fontsource-variable/inter`, `sonner` (React-19-compatible, verified
+  against registry peer deps before install); React/TypeScript/Vite/Tailwind resolutions
+  unchanged. 67/67 frontend tests, 87/87 backend, both DBs integrity-checked. Bundle: 151.81 KB
+  gzip JS (target ≤200 KB), 27.30 KB CSS (target ≤45 KB), 48.26 KB font (target ≤100 KB) — all
+  met. Full detail:
+  [FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md#fe-ds2a--shadcnui-foundation-implementation-2026-12-10).
+  **Stopped for owner review — no component migrated, no shell/dashboard change, not
+  committed.**
+- **FE-DS.2A supplemental (2026-12-10, implemented, not committed):** Manrope Variable replaces
+  Inter Variable (smaller files: 24.53 KB + 15.16 KB vs. Inter's 48.26 KB + 85.07 KB); named
+  typography/surface/motion token system added; Motion for React evaluated and **not**
+  installed (CSS tokens cover every current need at zero bundle cost; revisit only if a future
+  drag-and-drop or shared-layout need arises, e.g. FE-0.3B's `LeadBoard`). Full detail:
+  [FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md#fe-ds2a-supplemental--manrope-typography-and-motion-enhancement-2026-12-10).
+  **Stopped for owner visual acceptance — not committed.**
+- **FE-DS.2A Independent Audit Corrections and Design Vision Validation (2026-12-10, implemented,
+  not committed):** corrected dark-mode contrast (new tokens, ≥4.5:1 verified live both themes),
+  motion terminology (`--motion-ease-spring` → `--motion-ease-decelerate` + a genuine
+  `--motion-ease-overshoot`), production build isolation (re-verified with 2 dev pages + 4
+  prototypes — zero leakage), typography/glyph claims (live browser verification; μ/µ framing
+  corrected per reviewer instruction), and ran an accessibility pass within this session's
+  tooling limits. Added `/dev/design-vision` with four working prototypes (premium dashboard,
+  premium login, enterprise data workspace, refined interaction system) built from the owner's
+  reference SVGs. Refined the extruder/gearbox illustrations. Built a dashboard field-by-field
+  parity table. Full evidence: `Testron-ONE-Design-Vision-Validation.zip` (delivered to owner).
+  **Stopped for reviewer approval — not committed.**
+- FE-DS.2B: shared component migration (Sidebar, Button, Card, Badge, Breadcrumb, Avatar,
+  Dropdown Menu, Dialog, Alert Dialog, Input, Label, Tooltip, Separator, Skeleton, Chart,
+  Toast) — includes migrating `StatusBadge`/`EmptyState`/`LoadingState` to the corrected contrast
+  tokens and new illustrations — not started.
+- FE-DS.2C: shell, authentication and profile presentation — not started.
+- FE-DS.3: dashboard redesign, charts, available original dashboard functionality.
+- FE-DS.4: accessibility, performance, visual acceptance, regression, DB integrity, docs, checkpoint.
+- FE-0.3B (Leads and Reminders) now follows FE-DS.4, using the approved design system.
+
 **Documents Management roadmap (verified 2026-12-10, FE-0.3A closure):** no dedicated
 "Documents" navigation entry exists in `nav-config.ts`, and none is missing from FE-0.3A scope
 — `@testron/shared`'s `APP_MODULES` has no standalone `documents` module to gate one on.

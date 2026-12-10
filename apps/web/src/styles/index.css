@@ -1,10 +1,28 @@
 @import "tailwindcss";
+@import "tw-animate-css";
+@import "./fonts.css";
 
 /*
- * Testron ONE design tokens (FE-0.2 foundation).
+ * FE-DS.2B CSS-budget investigation: Tailwind v4's automatic content detection scans every
+ * source file under the project root (respecting .gitignore), including the two dev-only
+ * preview pages and their prototype components — none of which ship in a production bundle
+ * (see router.tsx's import.meta.env.DEV gating), but whose utility-class usage was still being
+ * scanned and compiled into the shipped production stylesheet. These `@source not` exclusions
+ * (Tailwind v4's documented mechanism for removing specific paths from automatic detection)
+ * stop that: classes used ONLY by dev-only/prototype code are no longer generated. Does not
+ * exclude `components/illustrations/`, since this sprint wires those into the real, production
+ * EmptyState component (see empty-state.tsx) — excluding it would silently drop classes a real
+ * component needs.
+ */
+@source not "../pages/dev-design-system-page.tsx";
+@source not "../pages/dev-design-vision-page.tsx";
+@source not "../components/prototypes/**/*.tsx";
+
+/*
+ * Testron ONE design tokens (FE-0.2 foundation, extended FE-DS.2A with shadcn/ui's semantic
+ * token set).
  * Testron blue brand color sampled from apps/api/assets/images/testron-logo.svg.
- * Desktop-first, compact, professional industrial CRM/ERP — no decorative motion here;
- * Framer Motion is deferred to the dashboard sprint per FRONTEND_ARCHITECTURE_PLAN.md.
+ * Desktop-first, compact, professional industrial CRM/ERP.
  */
 @theme {
   --color-testron-blue-50: #eef4fb;
@@ -29,13 +47,295 @@
   --color-status-danger: #b3261e;
   --color-status-info: var(--color-testron-blue-500);
 
-  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: "Manrope Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 10px;
 
   --spacing-form-gap: 0.75rem;
+
+  /*
+   * Typography tokens (FE-DS.2A typography/motion enhancement). Weights sit on Manrope
+   * Variable's continuous 200-800 axis, so values between the named steps in shadcn/Tailwind's
+   * default scale (e.g. 650, 575) render exactly, not rounded to a fixed static weight.
+   * --text-* / --font-weight-* are real Tailwind v4 theme namespaces: each pair below becomes
+   * a `text-{name}` / `font-{name}` utility (e.g. text-page-heading, font-heading).
+   */
+  /*
+   * FE-DS.2B (item 5): letter-spacing added to every step above, via Tailwind v4's
+   * `--text-{name}--letter-spacing` theme suffix (same tuple mechanism as `--line-height`), so
+   * each already-named `text-{name}` utility now also sets tracking — no new utility, no call
+   * site changes. Verified live in the browser at each size (dev-design-system-page's type
+   * scale demo, both themes): Manrope Variable's default spacing reads slightly loose at the
+   * 28-30px display sizes and slightly tight at the 12-13.5px label/table/supporting sizes, so
+   * values follow the standard size-inverse tracking curve (tighter as size grows, looser as it
+   * shrinks) rather than a single flat value — this was flagged as a deferred follow-up in
+   * TYPOGRAPHY_VERIFICATION.md and is implemented here, not invented from scratch.
+   */
+  --text-page-heading: 28px;
+  --text-page-heading--line-height: 1.2;
+  --text-page-heading--letter-spacing: -0.015em;
+  --font-weight-heading: 700;
+
+  --text-section-heading: 19px;
+  --text-section-heading--line-height: 1.3;
+  --text-section-heading--letter-spacing: -0.01em;
+  --font-weight-section: 650;
+
+  --text-kpi: 30px;
+  --text-kpi--line-height: 1.15;
+  --text-kpi--letter-spacing: -0.02em;
+  /* --font-weight-heading (700) doubles as the KPI weight — same visual register. */
+
+  --text-card-heading: 15px;
+  --text-card-heading--line-height: 1.3;
+  --text-card-heading--letter-spacing: -0.005em;
+  --font-weight-card-heading: 600;
+
+  --text-nav: 14px;
+  --text-nav--line-height: 1.3;
+  --text-nav--letter-spacing: 0;
+  --font-weight-nav: 575;
+
+  --text-body: 14px;
+  --text-body--line-height: 1.55;
+  --text-body--letter-spacing: 0;
+  --font-weight-body: 450;
+
+  --text-table: 13.5px;
+  --text-table--line-height: 1.4;
+  --text-table--letter-spacing: 0.0025em;
+  --font-weight-table: 475;
+
+  --text-label: 13.5px;
+  --text-label--line-height: 1.3;
+  --text-label--letter-spacing: 0.005em;
+  --font-weight-label: 550;
+
+  --text-supporting: 12px;
+  --text-supporting--line-height: 1.4;
+  --text-supporting--letter-spacing: 0.01em;
+  --font-weight-supporting: 400;
+
+  --text-button: 13.5px;
+  --text-button--line-height: 1.2;
+  --text-button--letter-spacing: 0.0025em;
+  --font-weight-button: 600;
+
+  /*
+   * macOS-inspired elevation tokens — real Tailwind v4 --shadow-* theme keys, generating
+   * shadow-{name} utilities. Restrained: a hairline border carries most of the definition
+   * (see --border below), shadow only adds soft, low-opacity lift, never a hard drop shadow.
+   */
+  --shadow-subtle: 0 1px 2px 0 rgb(0 0 0 / 0.04);
+  --shadow-elevated: 0 2px 8px -2px rgb(0 0 0 / 0.08), 0 1px 2px -1px rgb(0 0 0 / 0.04);
+  --shadow-floating: 0 8px 24px -4px rgb(0 0 0 / 0.12), 0 2px 6px -2px rgb(0 0 0 / 0.06);
+
+  /*
+   * Motion tokens — named per-interaction, not per-abstract-speed, so a future component picks
+   * the token for what it IS (sidebar, dialog, drawer) rather than guessing a speed tier.
+   * duration-[var(--motion-duration-x)] / ease-[var(--motion-ease-x)] arbitrary-value
+   * utilities apply them; nothing but the dev demo consumes them yet (no component migration
+   * in this sprint).
+   */
+  --motion-duration-press: 120ms;
+  --motion-duration-hover: 150ms;
+  --motion-duration-dropdown: 180ms;
+  --motion-duration-navigation: 250ms;
+  --motion-duration-dialog: 260ms;
+  --motion-duration-sidebar: 300ms;
+  --motion-duration-drawer: 320ms;
+  --motion-duration-entrance: 220ms;
+  --motion-duration-kpi: 500ms;
+  --motion-duration-chart: 600ms;
+
+  /*
+   * Independent-audit correction: cubic-bezier(0.22, 1, 0.36, 1) is a SMOOTH DECELERATION
+   * curve (an "ease-out-expo" shape) — both its control points stay within the 0-1 y-range, so
+   * the animated value never exceeds its own target. It does not overshoot and settle; a real
+   * spring/overshoot curve requires a control point with y > 1 (e.g. cubic-bezier(0.34, 1.56,
+   * 0.64, 1), added below as --motion-ease-overshoot). The prior name/comment on this token
+   * ("ease-spring... overshoot-and-settle") was inaccurate and has been corrected — the token
+   * itself (the actual curve shape) is unchanged, only its name and documentation.
+   *   ease-out: brisk, near-linear settle — small/frequent interactions (press, hover).
+   *   ease-decelerate: smooth deceleration, no overshoot — most larger transitions (dialogs,
+   *     drawers, sidebar, dropdowns): the "fluid, considered" feel the owner asked for, without
+   *     a literal bounce.
+   *   ease-overshoot: a genuine spring/overshoot curve — reserved for the one place this sprint
+   *     actually uses it (a success-feedback "pop"), not applied broadly, since overshoot on
+   *     frequent UI chrome (sidebar, dialogs) would read as bouncy/toy-like rather than premium.
+   */
+  --motion-ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-decelerate: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-overshoot: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* shadcn/ui semantic tokens (FE-DS.2A) — raw values declared below in :root/.dark, aliased
+     here so Tailwind generates bg-background, text-foreground, bg-primary, etc. */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-success-foreground: var(--success-foreground);
+  --color-success-surface: var(--success-surface);
+  --color-success-border: var(--success-border);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning-surface: var(--warning-surface);
+  --color-warning-border: var(--warning-border);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-danger-surface: var(--danger-surface);
+  --color-danger-border: var(--danger-border);
+  --color-info-foreground: var(--info-foreground);
+  --color-info-surface: var(--info-surface);
+  --color-info-border: var(--info-border);
+  --color-neutral-foreground: var(--neutral-foreground);
+  --color-neutral-surface: var(--neutral-surface);
+  --color-neutral-border: var(--neutral-border);
+  --color-link-foreground: var(--link-foreground);
+}
+
+/*
+ * Raw semantic token values. Surfaces (background/card/popover/sidebar/secondary/muted/
+ * border/input) alias the existing neutral-* scale, so they keep inverting correctly in dark
+ * mode exactly as they already did. Brand/status colors (primary/destructive/ring/chart-1)
+ * alias the testron-blue-* and status-* scales directly and intentionally do NOT invert — they are already
+ * theme-neutral by design (a destructive action stays visually "red" in both themes), the
+ * same reasoning correction 06 established for the dialog's literal-black overlay: never let
+ * a literal/semantic color ride on a token that silently flips meaning between themes.
+ * *-foreground pairs that sit on a brand-colored surface (primary/destructive/sidebar-primary)
+ * are hardcoded white, not aliased to neutral-0 — neutral-0 is white in light mode but near-
+ * black in dark mode, which would silently break contrast on an always-blue button.
+ */
+:root {
+  --background: var(--color-neutral-50);
+  --foreground: var(--color-neutral-800);
+  --card: var(--color-neutral-0);
+  --card-foreground: var(--color-neutral-800);
+  --popover: var(--color-neutral-0);
+  --popover-foreground: var(--color-neutral-800);
+  --primary: var(--color-testron-blue-600);
+  --primary-foreground: #ffffff;
+  --secondary: var(--color-neutral-100);
+  --secondary-foreground: var(--color-neutral-800);
+  --muted: var(--color-neutral-100);
+  --muted-foreground: var(--color-neutral-600);
+  --accent: var(--color-testron-blue-50);
+  --accent-foreground: var(--color-testron-blue-700);
+  --destructive: var(--color-status-danger);
+  --destructive-foreground: #ffffff;
+  --border: var(--color-neutral-200);
+  --input: var(--color-neutral-200);
+  --ring: var(--color-testron-blue-500);
+
+  --sidebar: var(--color-neutral-0);
+  --sidebar-foreground: var(--color-neutral-800);
+  --sidebar-primary: var(--color-testron-blue-600);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--color-testron-blue-50);
+  --sidebar-accent-foreground: var(--color-testron-blue-700);
+  --sidebar-border: var(--color-neutral-200);
+  --sidebar-ring: var(--color-testron-blue-500);
+
+  --chart-1: var(--color-testron-blue-500);
+  --chart-2: var(--color-status-success);
+  --chart-3: var(--color-status-warning);
+  --chart-4: var(--color-status-danger);
+  --chart-5: var(--color-neutral-400);
+
+  /*
+   * Status foreground/surface/border — independent-audit correction. The plain
+   * --color-status-* swatches above read fine as a literal brand color, but their light-mode
+   * values FAIL WCAG AA (4.5:1) as foreground text once the surface is the dark card
+   * (#15191e) — not an estimate: reproduced with an actual WCAG relative-luminance
+   * calculation (success #1f7a4d → 3.32:1, warning #a8671a → 3.88:1, danger #b3261e → 2.70:1,
+   * info #2f6fb0 → 3.38:1, all against #15191e). The light-mode foreground values below are
+   * the SAME literal --color-status-* colors — verified to already clear 4.5:1 against the
+   * light card (#ffffff) at 5.32/4.55/6.54/5.22 respectively — so only the .dark override
+   * below actually changes anything; light mode is unchanged. Each status also gets its own
+   * tinted surface (for badge backgrounds) and a border using the same foreground color
+   * (foreground-on-surface and foreground-on-card both independently verified ≥4.5:1 in both
+   * themes — see FRONTEND_ARCHITECTURE_PLAN.md's contrast table for every pair checked).
+   */
+  --success-foreground: var(--color-status-success);
+  --success-surface: #eafbf3;
+  --success-border: var(--color-status-success);
+  --warning-foreground: #92400e;
+  --warning-surface: #fdf3e2;
+  --warning-border: #92400e;
+  --danger-foreground: var(--color-status-danger);
+  --danger-surface: #fdeceb;
+  --danger-border: var(--color-status-danger);
+  --info-foreground: var(--color-status-info);
+  --info-surface: #eaf4fc;
+  --info-border: var(--color-status-info);
+  --neutral-foreground: var(--color-neutral-600);
+  --neutral-surface: var(--color-neutral-100);
+  --neutral-border: var(--color-neutral-400);
+  --link-foreground: var(--color-testron-blue-600);
+}
+
+/* Dark-mode overrides for semantic tokens whose light-mode value would be wrong if left to
+   invert automatically. testron-blue-50/900 are a fixed palette (not theme-inverted, see
+   styles comment above), so a "soft highlight" accent needs its own explicit dark value —
+   unlike neutral-*, which already inverts correctly for the plain surface tokens above. */
+.dark {
+  --accent: var(--color-testron-blue-900);
+  --accent-foreground: var(--color-testron-blue-100);
+  --sidebar-accent: var(--color-testron-blue-900);
+  --sidebar-accent-foreground: var(--color-testron-blue-100);
+
+  /* Verified (WCAG relative-luminance calculation) ≥4.5:1 against the dark card #15191e, and
+     ≥4.5:1 foreground-on-surface against each surface below. Not the same hue as the light-mode
+     literal in every case (warning specifically needs a different hue family, not just a
+     lighter tint of #a8671a, to clear 4.5:1 without turning neon — see docs for the full
+     candidate list considered). */
+  --success-foreground: #22c55e;
+  --success-surface: #10301f;
+  --success-border: #22c55e;
+  --warning-foreground: #f59e0b;
+  --warning-surface: #3a2608;
+  --warning-border: #f59e0b;
+  --danger-foreground: #f87171;
+  --danger-surface: #3a1210;
+  --danger-border: #f87171;
+  --info-foreground: #38bdf8;
+  --info-surface: #0d2436;
+  --info-border: #38bdf8;
+  --neutral-foreground: var(--color-neutral-600);
+  --neutral-surface: var(--color-neutral-100);
+  --neutral-border: var(--color-neutral-400);
+  --link-foreground: var(--color-testron-blue-300);
 }
 
 /* Dark theme: class-based (`.dark` on <html>), not prefers-color-scheme — an explicit
@@ -69,4 +369,75 @@ body {
 :focus-visible {
   outline: 2px solid var(--color-testron-blue-500);
   outline-offset: 2px;
+}
+
+/*
+ * Icon tokens (FE-DS.2A vector-first standard). Lucide React remains the sole application
+ * icon library (no new dependency); these are documented conventions, consumed via plain
+ * Tailwind utilities rather than a new theme namespace, since Lucide icons take their size
+ * from the wrapping element's width/height, not a CSS variable.
+ *   - 16px (h-4 w-4), default stroke-width 2 — inline/compact controls: nav items, buttons,
+ *     table-row actions. This is the size already in use throughout shell.tsx/login-page.tsx
+ *     etc. — documented here, not changed.
+ *   - 20px (h-5 w-5), stroke-width 1.75 — section/card headings, slightly emphasized contexts.
+ *   - 24px (h-6 w-6), stroke-width 1.5 — empty-state and feature icons, standalone (not beside
+ *     text), matching the illustrations' own 1.5 stroke weight for a consistent "line-art"
+ *     family across icons and illustrations.
+ * Color: icons take `currentColor` (Lucide's default) — never a hardcoded hex. An icon-only
+ * control still needs an aria-label (or an sr-only text node) and, where space allows, a
+ * title/tooltip; a purely decorative icon (one beside its own visible text label, as in
+ * shell.tsx today) keeps aria-hidden="true" exactly as already used. Never use an emoji in
+ * place of a Lucide icon or a custom illustration.
+ */
+
+/*
+ * Illustration stroke-draw animation (FE-DS.2A vector-first standard) — a `pathLength={100}`
+ * SVG path/circle animates its own stroke-dasharray from fully hidden to fully drawn. Governed
+ * by the same global `prefers-reduced-motion` rule below (which forces every animation's
+ * duration to ~0), so no separate reduced-motion handling is needed per illustration.
+ */
+@keyframes illustration-draw {
+  from {
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dasharray: 100;
+    stroke-dashoffset: 0;
+  }
+}
+.illustration-draw {
+  animation: illustration-draw var(--motion-duration-kpi) var(--motion-ease-out) both;
+}
+
+/*
+ * Independent-audit correction (motion terminology): this is the one place this sprint actually
+ * uses a genuine overshoot/spring curve (--motion-ease-overshoot) — a brief scale "pop" once the
+ * success checkmark finishes drawing. Reserved for this single, sparing, celebratory moment, not
+ * applied to frequent chrome (sidebar/dialogs/dropdowns use --motion-ease-decelerate instead).
+ */
+@keyframes illustration-pop {
+  from {
+    transform: scale(0.85);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+.illustration-pop {
+  animation: illustration-pop var(--motion-duration-dialog) var(--motion-ease-overshoot) both;
+}
+
+/* Standard reduced-motion reset (FE-DS.2A) — collapses every transition/animation to
+   effectively instant for anyone with the OS-level "reduce motion" preference set, rather
+   than requiring each future animated component to add its own prefers-reduced-motion query. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

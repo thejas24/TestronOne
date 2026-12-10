@@ -357,6 +357,470 @@ acceptance testing with a verified synthetic Sales user (FE-0.4 — gap, not yet
 it is a Task-4-style seed action requiring its own approval, not done in this review), explicit
 cross-tab/cross-port session review (documented above, FE-0.4 verification step).
 
+## FE-DS.1 Design System Architecture Proposal (2026-12-10) — research only, not implemented
+
+**Owner decision recorded:** official shadcn/ui is selected as the application-wide visual
+design and component architecture, using the "Dashboard 01" block
+(https://ui.shadcn.com/blocks/dashboard) as the primary visual reference. The development
+sequence is revised to insert **FE-DS.1–FE-DS.4** before FE-0.3B. This section is FE-DS.1's
+research deliverable: verified findings and a proposed architecture, **no code written**.
+
+### 1. Current state (verified by direct inspection)
+
+- No `components.json` exists anywhere in `apps/web` — the shadcn CLI has never been run here.
+  All current UI primitives (`button.tsx`, `card.tsx`, `dialog.tsx`, `dropdown-menu.tsx`, etc.)
+  are hand-rolled, built on native HTML/ARIA semantics (e.g. `<dialog>`) rather than Radix, per
+  `DECISION_LOG.md`'s existing "avoid unnecessary component libraries" decisions.
+- Versions in place: React `^19.2.0`, Vite `^7.1.12`, TypeScript `^5.8.2`/`5.9.3` resolved,
+  Tailwind CSS `^4.1.14` (CSS-first, `@theme` in `styles/index.css`, no `tailwind.config.js`),
+  `lucide-react@^0.545.0` (already installed and used throughout), `class-variance-authority`
+  already installed and used by `button.tsx` (shadcn's own pattern).
+- `@/*` path alias already configured identically in both `vite.config.ts` and `tsconfig.json`
+  — matches shadcn's default alias convention exactly; no change needed there.
+- Theme: a hand-written `@theme` block defines `testron-blue-*`/`neutral-*`/`status-*` tokens,
+  with `.dark` class overriding the `neutral-*` values (not shadcn's CSS-variable convention of
+  `--background`/`--foreground`/etc., but directly adaptable to it — see below).
+- Typography: `--font-sans: "Inter", system-ui, ...` is declared, but **no font file or CDN
+  link is loaded anywhere** (`index.html` has no `<link>`/`@font-face`) — "Inter" currently
+  silently falls back to the system font stack. This is a real gap, not a styling nuance.
+- No animation library and no CSS keyframes exist in the current frontend at all.
+- Current production bundle (editable frontend, port 5174): **491 KB JS (151 KB gzip), 19 KB
+  CSS**, from `npm run build -w @testron/web` (today's build).
+
+### 2. Recovered frontend (port 5173) — inspected, not modified
+
+- Its bundle (`reference/frontend/assets/`) includes dedicated chunks for `recharts`,
+  `framer-motion`, `DashboardMotionLayer`, `DashboardStatusChart`, `StatusDonutChart`,
+  `chartColors`, and `dnd-kit` — confirming the owner's "better charts/animations" impression
+  is accurate and attributable to **Recharts + Framer Motion**, not a design-system product.
+- Its CSS (`index-5OZ6QYBw.css`) defines custom `@keyframes`: `auth-logo-reveal`,
+  `auth-shake`, `auth-shimmer`, `lead-card-shine`, `page-enter`, plus the standard
+  `pulse`/`spin` — hand-written motion, not a UI-kit feature.
+- It loads **no custom web font either** — its CSS resolves to the same Tailwind default
+  system-font stack (`ui-sans-serif, system-ui, ...`). Its perceived "better typography" is
+  therefore a matter of spacing/weight/hierarchy choices, not a different typeface. This
+  matters for FE-DS.2: a real typographic upgrade needs a font decision of its own (below),
+  not just copying the recovered frontend's font stack.
+
+### 3. Dependency research findings (web search, verified against official/primary sources where available; dated this session)
+
+| Concern | Finding |
+|---|---|
+| Vite + Tailwind v4 install | Official flow (ui.shadcn.com/docs/installation/vite): add the `@/*` alias (already done here), run `shadcn@latest init`; Tailwind v4 needs no `tailwind.config.js` (already the case here). |
+| Component primitives | shadcn/ui switched its **default** primitive to **Base UI** for new projects as of ~July 2026; **Radix UI remains fully supported** for existing/new projects alike, and both work with React 19. Recommendation below. |
+| React 19 compatibility | Both Radix UI and Base UI's current releases support React 19. A minority of older *third-party* Radix-adjacent helper packages do not yet list React 19 as a peer dependency — check per-component at FE-DS.2 install time, not assumed now. |
+| Recharts | v3's own README recommends installing `recharts` together with a matching `react-is` version (must track the installed `react`/`react-dom` major) — a known historical gap now resolved in v3. Already a known quantity: the recovered frontend already uses Recharts successfully. |
+| Sonner (toast) | shadcn's own compatibility table lists Sonner as React-19-compatible; at least one independent 2026 source disputes this for the plain `sonner` package. **Flagged as a pre-install verification item for FE-DS.2** — resolve against Sonner's own current release notes before adding it, not assumed from this research alone. |
+| CSS-first animation | shadcn deprecated `tailwindcss-animate` in favor of **`tw-animate-css`** for Tailwind v4 (`@import "tw-animate-css"` instead of a `@plugin` directive) — the correct choice for this already-v4 project. |
+| Motion for React (framer-motion's successor package name) | Not researched in depth this phase — only justified if FE-DS.3's chart/dashboard work needs motion beyond what CSS transitions and `tw-animate-css` cover; default position is **not** to add it. |
+
+### 4. Recommended primitive architecture (proposal, for owner approval)
+
+**Recommend Radix UI, not Base UI**, for this project specifically, despite Base UI being
+shadcn's new default:
+- Radix is the long-established, battle-tested option; Base UI reached its first stable
+  `1.0.0` only in December 2025 — materially newer, for an internal line-of-business app
+  where stability outweighs being on the newest default.
+- The existing hand-rolled `Dialog`/`DropdownMenu` components already encode the exact
+  interaction semantics (focus trap, Escape-to-close, outside-click) that Radix's primitives
+  provide out of the box — migrating to Radix is a closer, lower-risk match to the existing
+  behavior this session's corrections 01–06 just hardened, than re-deriving the same behavior
+  again under Base UI's different API (`asChild` → `render` prop, different package layout).
+- This is a recommendation, not a decision — it is listed under "decisions requiring approval"
+  below.
+
+**Proposed versions (exact pins to be confirmed again immediately before FE-DS.2 install, not
+installed now):** `tailwindcss` (keep `^4.1.14`), `tw-animate-css` (latest 1.x), `lucide-react`
+(keep, already current), `recharts@^3` + matching `react-is@^19`, `sonner` (pending the React
+19 check above), `@radix-ui/react-*` per component adopted (each pinned individually, shadcn's
+own CLI convention), `class-variance-authority` (keep). No `framer-motion`/Motion-for-React
+unless FE-DS.3 shows a specific need.
+
+**Typography:** recommend **Inter Variable, self-hosted** (a `.woff2` file under
+`apps/web/public/fonts/` plus a local `@font-face`), over a Google Fonts CDN link (avoids an
+external network dependency for an internal enterprise tool) and over Geist (Geist is
+shadcn's own showcase font but has no particular connection to this project's brand; Inter is
+already the token's stated intent in `styles/index.css`, just never actually loaded).
+
+### 5. Component migration inventory (adopt progressively, not "install everything")
+
+Immediate scope (map to FE-DS.2), existing hand-rolled equivalent in parens: Sidebar (new,
+`shell.tsx`'s nav today), Button (`button.tsx`), Card (`card.tsx`), Badge (`status-badge.tsx`),
+Breadcrumb (`breadcrumb.tsx`), Avatar (`avatar.tsx`), Dropdown Menu (`dropdown-menu.tsx`),
+Dialog (`dialog.tsx`), Alert Dialog (new — the logout confirmation is currently a plain
+`Dialog`; shadcn's Alert Dialog is the closer semantic fit), Input (`input.tsx`), Label
+(`label.tsx`), Tooltip (new), Separator (new), Skeleton (`skeleton.tsx`), Chart (new, backs
+FE-DS.3), Toast (new, replaces nothing — no toast exists today).
+
+Future-module components (defer past FE-DS.4, adopt only when the owning module sprint needs
+them): Data Table, Sheet, Tabs, Select, Combobox, Calendar, Popover, Command, advanced form
+patterns, Kanban (FE-0.3B's `LeadBoard`), document previews (FE-0.3B/E).
+
+Each adoption restyles/replaces one component at a time behind the existing import path
+(`@/components/ui/*`), so call sites in `shell.tsx` and elsewhere change minimally.
+
+### 6. Dashboard functional parity audit (backend data vs. presentation)
+
+Everything the owner listed is **already present in `DashboardStats`**
+(`packages/shared/src/index.ts`) and **already consumed** by the current
+`dashboard-page.tsx`: open leads, overdue/due-today follow-ups, won/lost-this-month with
+current/previous/delta (month-on-month), `winRatePercent`, `openPipelineValue`,
+`weightedForecast`, `leadsByStatus` (chart-ready), an open-leads preview list, due
+follow-ups, and recent activities. **No backend gap exists** — every requested metric is a
+presentation gap only (plain text/list today, not a chart or styled KPI card). Drill-down
+navigation links do not exist yet in either frontend's reconstruction and would be new scope
+for FE-DS.3/FE-0.3B, not a parity gap in the strict sense (the recovered frontend's own
+drill-downs were not inspected in source, only its bundle manifest). **Multi-currency
+aggregation risk is retained unchanged** — `openPipelineValue`/`weightedForecast` still sum
+`grandTotal` across quotations with different currencies, pending an approved conversion
+policy (`DECISION_LOG.md`'s existing entry).
+
+### 7. Decisions requiring owner approval before FE-DS.2
+
+1. **Radix UI (recommended) vs. Base UI** as the primitive layer — see rationale above.
+2. **Self-hosted Inter Variable** (recommended) vs. Geist vs. a Google Fonts CDN link.
+3. **Sonner** — proceed only after re-confirming current React 19 support against its own
+   release notes at install time; a fallback (no toast library, or a different one) if it does
+   not.
+4. Whether **Motion for React** is ever introduced (default: no, CSS-first animation only).
+
+### 8. Risks, budgets, and rollback
+
+- **Performance budget:** keep the production JS bundle's gzip size from growing materially
+  beyond its current ~151 KB baseline per adopted component; recharts is the one component
+  with meaningful weight and is scoped to FE-DS.3 only (dashboard route), not the shell.
+- **Accessibility:** every migrated component must keep (not regress) the keyboard
+  focus/Escape/ARIA-label behavior corrections 01–06 just established for `Dialog`/
+  `DropdownMenu`; `prefers-reduced-motion` must be respected for any new transition.
+- **Testing strategy:** no existing test is weakened; each migrated component keeps its
+  current test file's assertions (role/label-based queries, not class-name snapshots) so a
+  restyle under the hood doesn't require rewriting its tests, only re-running them.
+- **Rollback reference:** this phase and FE-DS.2–4 do not touch any committed functionality
+  from the `d6e29b6` FE-0.3A checkpoint; `git revert`/`git reset` to that commit is always a
+  valid rollback point if a later design-system sprint needs to be undone wholesale.
+
+### 9. Sources consulted (web search, 2026-12-10)
+
+- [ui.shadcn.com/docs/installation/vite](https://ui.shadcn.com/docs/installation/vite)
+- [ui.shadcn.com/docs/tailwind-v4](https://ui.shadcn.com/docs/tailwind-v4)
+- [ui.shadcn.com/docs/changelog/2026-07-base-ui-default](https://ui.shadcn.com/docs/changelog/2026-07-base-ui-default)
+- [ui.shadcn.com/docs/react-19](https://ui.shadcn.com/docs/react-19)
+- [github.com/shadcn-ui/ui/discussions/9562](https://github.com/shadcn-ui/ui/discussions/9562) (Radix → Base UI migration guide)
+- [unpkg.com/recharts@3.11.3/README.md](https://unpkg.com/recharts@3.11.3/README.md)
+- [blog.logrocket.com/react-toast-libraries-compared-2026](https://blog.logrocket.com/react-toast-libraries-compared-2026/) (Sonner React 19 caveat)
+- [npmjs.com/package/tw-animate-css](https://npmjs.com/package/tw-animate-css)
+
+## FE-DS.2A — shadcn/ui Foundation Implementation (2026-12-10)
+
+FE-DS.2 split into **FE-DS.2A** (this sprint: configuration, dependencies, design tokens),
+**FE-DS.2B** (shared component migration — not started), **FE-DS.2C** (shell/auth/profile
+presentation — not started). FE-DS.3/FE-DS.4 unchanged.
+
+**Preflight correction:** FE-DS.1's version summary was drawn from `package.json` ranges; this
+sprint re-verified actual resolved versions via `npm ls`. Resolved (not ranges): React/React DOM
+`19.2.8`, TypeScript `5.9.3` (workspace-deduped; `apps/web`'s own range is `^5.8.2`), Vite
+`7.3.8`, Tailwind CSS `4.3.5` with `@tailwindcss/vite@4.3.5` **already installed** (FE-DS.1 did
+not note this), `lucide-react@0.545.0`, `class-variance-authority@0.7.1`. `clsx@2.1.1` and
+`tailwind-merge@3.7.3` were **already installed and already wired into an existing `cn()`
+utility** (`lib/cn.ts`) — no new utility installed, shadcn's own convention reused as-is.
+
+**Configuration:** `apps/web/components.json` created (style `new-york`, `tsx: true`, Tailwind
+`config: ""` since v4 is CSS-first, `css: "src/styles/index.css"`, `cssVariables: true`,
+`aliases.utils: "@/lib/cn"` reusing the existing utility rather than scaffolding a duplicate).
+No CLI scaffold or `add` command was run — written by hand per the brief's instruction to
+inspect configuration before applying it. shadcn's `components.json` schema has no literal
+Radix-vs-Base-UI field; that choice is enforced by which packages a future `FE-DS.2B` component
+import uses, recorded here as policy: **Radix UI**, not Base UI.
+
+**Dependencies installed (exact, verified against registry metadata before install):**
+`tw-animate-css@1.4.0` (dev), `@fontsource-variable/inter@5.3.1`, `sonner@2.0.8` (registry
+peer deps confirm `react`/`react-dom` `^18.0.0 || ^19.0.0` — compatible without overrides).
+`react`/`typescript`/`vite`/`tailwindcss` resolutions confirmed unchanged after install.
+Recharts, `react-is`, Motion for React, dnd-kit and all future-module dependencies were **not**
+installed, per the brief.
+
+**Typography:** self-hosted Inter Variable via `@fontsource-variable/inter`, but importing a
+hand-written `styles/fonts.css` with only the **latin + latin-ext** `@font-face` subsets (exact
+`unicode-range`s copied from the package's own CSS), not its full `wght.css` (which also ships
+cyrillic/greek/vietnamese subsets this app never needs). `font-display: swap`; OFL-1.1 licensed
+(see `node_modules/@fontsource-variable/inter/LICENSE`). `--font-sans` now leads with `"Inter
+Variable"` ahead of the existing system-font fallback chain (unchanged fallback). Quotation PDF
+typography is generated entirely server-side and was not touched.
+
+**Design tokens:** shadcn's full semantic set added to `styles/index.css` —
+background/foreground, card/popover, primary/secondary, muted/accent, destructive,
+border/input/ring, sidebar-*, chart-1..5 — as a second layer of raw `:root`/`.dark` custom
+properties aliased into `@theme` (so `bg-background`, `text-foreground`, etc. become real
+Tailwind utilities). Surface tokens (background/card/popover/sidebar/secondary/muted/border)
+alias the **existing** `neutral-*` scale, so they keep inverting correctly exactly as before —
+no new color decisions there. Brand tokens (primary/destructive/ring/chart-1) alias
+`testron-blue-*`/`status-*` directly and **do not** invert — by design, the same reasoning
+correction 06 established for the dialog's literal overlay color, generalized here: never let a
+literal/semantic color ride on a token that silently flips meaning between themes.
+`*-foreground` pairs on a brand-colored surface are hardcoded white (not `neutral-0`, which is
+white in light mode but near-black in dark — aliasing it there would silently break contrast on
+an always-blue button). `accent`/`sidebar-accent` get an explicit **dark-mode override**
+(`testron-blue-900`/`-100` instead of the fixed light-mode `-50`/`-700`), since a pale highlight
+color that never inverts would be a glaring light patch on a dark page. Radius/shadow: existing
+`--radius-sm/md/lg` were **not** changed (used by already-accepted components); Tailwind's
+default `shadow-sm/md/lg` utilities are used as-is — no new shadow token was invented, since
+Tailwind v4's shadow utilities are not parameterized by a single theme color variable, and
+adding an unused one would be a fabricated token.
+
+**Motion foundation:** `--motion-duration-fast/normal/moderate/chart` (120/180/250/500ms) and
+`--motion-ease-standard` added as plain CSS custom properties (not guessed Tailwind theme keys)
+— used via arbitrary-value utilities, e.g. `duration-[var(--motion-duration-fast)]`, confirmed
+working in the component demonstration. A global `prefers-reduced-motion: reduce` rule collapses
+all transitions/animations to near-zero, rather than requiring every future animated component
+to add its own query. `tw-animate-css` is imported and available; no component uses it yet
+(nothing animated was migrated this sprint).
+
+**Component demonstration:** `apps/web/src/pages/dev-design-system-page.tsx`, reachable only at
+`/dev/design-system` and only in local dev (`npm run dev:web`, then open that path — not linked
+from any nav). Demonstrates typography scale, tabular figures, light/dark toggle, button
+variants, the new semantic Card/border tokens next to the existing (unmigrated) `Card`
+component for comparison, badges, an input with its focus ring, shadows/radii, loading
+skeletons, the motion tokens (hover transition), and a Sonner toast. Excluded from the
+production route table by an `import.meta.env.DEV` guard, and its page (plus Sonner, which only
+it imports) is a **dynamic** `import()`, not a static one — a static import would have pulled
+both into the main chunk regardless of the guard (confirmed: an earlier static-import attempt
+measured +20 KB raw / +4.3 KB gzip on the main bundle; switching to `React.lazy` + dynamic
+import brought that back to +1.3 KB raw / +0.6 KB gzip). The chunk still exists as a file in
+`dist/assets/` (code-splitting always emits one), but nothing in the production route table
+ever requests it, so it is never fetched in production use.
+
+**Dashboard audit discrepancy (clarification task for FE-DS.3, no implementation here):** the
+owner's recovered-frontend screenshot shows won/lost-this-month cards, an open-leads preview
+table, a leads-by-status doughnut chart, and action links ("View pipeline", "View all leads",
+"View reports"). Every one of those **data fields** already exists in `DashboardStats` and is
+already rendered in some form by the current `dashboard-page.tsx` (plain text/lists, not cards
+or a chart) — confirmed by this sprint's own earlier dashboard-parity audit (FE-DS.1). The
+**chart and the action links are not currently implemented** in the reconstructed frontend in
+any form, not merely unstyled — this is a real presentation gap, not just a cosmetic one, and
+FE-DS.3 must treat "rendered as a doughnut chart with working drill-down links" as still to be
+built, not just restyled. Visible-in-a-screenshot is not evidence of a verified working link;
+this sprint did not click through the recovered frontend's own links to confirm they function
+there either (out of scope: FE-DS.2A has no dashboard-implementation permission).
+
+**Preserved, unchanged in this sprint:** authentication/session handling, entity selector and
+permissions, direct-URL `ModuleRoute` protection, the `testron-one:sidebar-collapsed` key,
+theme persistence, logout dialog centering/dropdown-dismissal/focus-restoration, My Profile,
+dashboard data, Coming Soon navigation, logo dimensions (171px/57.6px) and artwork — none of
+these files were touched this sprint (verified via `git status`). No backend or
+`@testron/shared` source was changed.
+
+**Verification:** frontend tests 67/67 (unchanged), typecheck clean, backend regression 87/87
+(unchanged), both SQLite databases `integrity_check: ok` with no foreign-key violations,
+`npm ls` shows no UNMET/invalid/missing resolutions. Bundle: main JS 492.65 KB / **151.81 KB
+gzip** (target ≤200 KB gzip — met, +0.59 KB over the FE-0.3A/FE-DS.1 baseline of 151.22 KB,
+from the router's lazy-loading plumbing only); CSS **27.30 KB** uncompressed (target ≤45 KB —
+met); font payload **48.26 KB** for the latin subset actually used by this app's all-ASCII
+English content (target ≤100 KB — met); the latin-ext subset (85.07 KB) exists on disk but is
+fetched by a browser only if an accented character is ever rendered, which does not currently
+happen anywhere in this app — flagged as a conditional risk, not a target breach, since nothing
+guarantees that stays true forever (e.g. a future customer/entity name with a diacritic). No
+external font request (both files self-hosted); no additional API traffic introduced.
+
+## FE-DS.2A Supplemental — Manrope Typography and Motion Enhancement (2026-12-10)
+
+Owner's final typography/motion decision, refining FE-DS.2A (no new sprint number): **Manrope
+Variable** replaces Inter Variable as the application's primary font; a named typography scale,
+macOS-HIG-inspired surface/elevation tokens, and a per-interaction motion-token system were
+added; Motion for React was re-evaluated (still not installed). FE-0.3A checkpoint
+(`d6e29b6ce1c6e516a028346b9870578a2eee4973`) and all previously-documented outstanding risks are
+unchanged and preserved.
+
+**Font replacement:** `@fontsource-variable/manrope@5.3.2`, OFL-1.1 licensed (see
+`node_modules/@fontsource-variable/manrope/LICENSE`), weight axis 200–800 (continuous, step 1 —
+every named weight in the new typography scale below, including non-standard values like 650
+and 575, renders exactly). `@fontsource-variable/inter` was uninstalled after confirming (via
+`grep`) its only remaining consumers were the font CSS file and the dev demo page itself —
+no other file referenced it. `styles/fonts.css` rewritten the same way as before: a hand-written
+`@font-face` pair for only the **latin + latin-ext** subsets (not the package's full `wght.css`,
+which also ships unused cyrillic/greek/vietnamese rules), `font-display: swap`.
+
+**Glyph coverage — verified directly from the subsets' own `unicode-range` values, not
+assumed:** `U+0000-00FF` (latin) covers `±` `°` `µ` (MICRO SIGN, U+00B5) `Ø`/`ø` `²` `³` and all
+ASCII (confirming 0/O, 1/I/l, 5/S, 8/B distinguishability is a letterform property, separately
+confirmed by visual inspection of the rendered demo page — see below); `U+20AD-20C4`
+(latin-ext) covers `₹` (INDIAN RUPEE SIGN, U+20B9). **Gap found:** the Greek letter mu (`μ`,
+U+03BC — distinct from the micro sign `µ`, U+00B5) is **not** covered by either loaded subset.
+Per the brief's own instruction ("propose a minimal compatible fallback rather than changing
+the primary font"), the recommendation is to use `µ` (MICRO SIGN) for "micro" unit prefixes in
+content — it renders visually identically and is standard Unicode practice — rather than
+loading the unused "greek" subset for one glyph. Verified in-browser: `getComputedStyle` on the
+demo page's heading confirms `font-family` resolves to `"Manrope Variable", -apple-system,
+BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif` at the expected weight/size; a full
+visual pass (screenshots, light and dark) confirmed clean rendering of all required samples
+(₹, ±, °, Ø, µ, ³, m³, 0/O/1/I/l/5/S/8/B) with no tofu/fallback glyphs.
+
+**Typography tokens** (`styles/index.css`, real Tailwind v4 `--text-*`/`--font-weight-*` theme
+keys, each generating a `text-{name}`/`font-{name}` utility): page heading 28px/700, section
+heading 19px/650, KPI value 30px/700, card heading 15px/600, navigation 14px/575, body
+14px/450, table 13.5px/475, label 13.5px/550, supporting text 12px/400, button 13.5px/600 — the
+brief's starting values, implemented as reusable tokens rather than one-off utility stacks.
+
+**macOS-inspired surface tokens:** `--shadow-subtle` / `--shadow-elevated` / `--shadow-floating`
+(real `--shadow-*` theme keys → `shadow-subtle` etc. utilities) — restrained, low-opacity,
+hairline-border-led elevation, no heavy glass/blur by default. A translucent floating-control
+treatment (`bg-popover/80` + `backdrop-blur-md`) is demonstrated but **not** applied to any
+existing component (no component migration this sprint); the existing Dialog's opaque literal
+`bg-black/50` scrim from correction 06 is deliberately left untouched, since that fix exists
+specifically to avoid a transparency/inversion bug a translucent treatment would reintroduce.
+
+**Motion tokens**, renamed to match the brief's interaction-named set exactly (previously
+speed-tier-named `fast`/`normal`/`moderate`): `--motion-duration-press` 120ms, `-hover` 150ms,
+`-dropdown` 180ms, `-navigation` 250ms, `-dialog` 260ms, `-sidebar` 300ms, `-drawer` 320ms,
+`-entrance` 220ms, `-kpi` 500ms, `-chart` 600ms. Two easing tokens: `--motion-ease-out`
+(existing `cubic-bezier(0.2, 0, 0, 1)`, for small/frequent interactions) and the new
+`--motion-ease-spring` (`cubic-bezier(0.22, 1, 0.36, 1)`, Apple-HIG-inspired overshoot-and-settle,
+for larger/rarer transitions — dialogs, drawers, sidebar). Global `prefers-reduced-motion`
+reset (unchanged) still collapses all of this to near-zero.
+
+**Motion for React (Motion, formerly Framer Motion) — evaluated, not installed:**
+- **React 19:** officially supported; most compatibility issues were resolved by Motion
+  12.27.5 (December 2025). One known edge case remains — a drag-reorder bug under React 19
+  StrictMode — not relevant to this app's current (non-drag) component set.
+- **Bundle impact:** the full `motion` component is ~34–43 KB minified+gzip; `LazyMotion` +
+  the `m` component reduces an app's initial cost to ~4.6–5 KB by code-splitting the animation
+  engine into a separate dynamically-loaded chunk, paid only once a `m.*` component actually
+  renders.
+- **Recommendation:** do not install yet. Every effect this sprint's demo shows (press scale,
+  card-hover lift, dropdown/dialog/sidebar transitions, spring easing) is achieved with CSS
+  transitions and the token set above, at zero bundle cost — confirmed by this sprint's
+  unchanged main-bundle gzip size. Motion for React would earn its ~5 KB (via `LazyMotion`)
+  only for interactions CSS cannot do well: **interruptible, physics-based drag** (e.g. a
+  future Kanban-style `LeadBoard` drag-and-drop in FE-0.3B) and **shared layout transitions**
+  (an element smoothly reflowing position/size across a DOM change, e.g. a list row expanding
+  into a detail drawer) — both named in the brief's own evaluation list. Recommend revisiting
+  this decision specifically if/when FE-0.3B's `LeadBoard` needs drag reordering, using
+  `LazyMotion` + `m` (never the full bare `motion` import) and `useReducedMotion()` to keep
+  `prefers-reduced-motion` support consistent with the CSS-level reset already in place.
+  Requires separate owner approval before any install, per the brief.
+  Sources: [Motion React upgrade guide](https://motion.dev/docs/react-upgrade-guide),
+  [Motion LazyMotion docs](https://motion.dev/docs/react-lazy-motion).
+
+**Preview:** `/dev/design-system` (dev-only, same exclusion mechanism as before) now
+demonstrates: the full typography hierarchy, financial/engineering glyph samples, press/hover/
+toast feedback, subtle→elevated→floating surfaces, a translucent floating-control concept,
+inputs/focus/skeletons, a standard-vs-spring easing side-by-side, sidebar-collapse and
+dialog-entrance motion concepts, and a reduced-motion simulation toggle.
+
+**Verification:** frontend 67/67, backend 87/87 (both unchanged), both SQLite databases
+`integrity_check: ok`, business-record counts unchanged (User 2, Lead 16, Product 16, Quotation
+4, QuotationRevisionSnapshot 2, LeadDocument 2, Entity 2, UserEntityAccess 4), `npm ls` clean.
+Bundle: main JS **492.65 KB / 151.81 KB gzip** (unchanged from the prior FE-DS.2A measurement —
+Manrope/typography/motion changes are pure CSS plus a demo-only dynamic chunk, no main-bundle
+JS growth); CSS **35.12 KB** uncompressed (up from 27.30 KB with the new token volume, still
+under the 45 KB target); font payload for this app's all-ASCII content is now **24.53 KB**
+(down from Inter's 48.26 KB — Manrope's variable-font masters are smaller), well under the
+100 KB target; the latin-ext file (15.16 KB, smaller than Inter's 85.07 KB equivalent) still
+loads only if an accented/extended character is rendered. No external font request; no
+additional API traffic. Manual browser verification: login page and the demo page both
+screenshotted in light and dark, confirming no visual regression from the font swap.
+
+## FE-DS.2A Supplemental — Vector-First Design Standard (2026-12-10)
+
+Owner decision: Testron ONE uses vector graphics (SVG) — icons and illustrations — wherever
+appropriate, no new icon dependency. No business module, dashboard redesign, or component
+migration in this refinement.
+
+**Icon architecture:** Lucide React (already installed) remains the sole icon library.
+Documented size/stroke convention in `styles/index.css` — 16px/stroke-2 (the size already in
+use throughout `shell.tsx`/`login-page.tsx`, unchanged, now documented rather than implicit),
+20px/stroke-1.75 (section/card headings), 24px/stroke-1.5 (standalone empty-state/feature
+icons, matching the new illustrations' own stroke weight). Color always `currentColor` via
+semantic tokens (`text-muted-foreground`, `text-destructive`, chart tokens for status), never a
+hardcoded hex. Icon-only controls get `aria-label` + `title`; an icon beside its own visible
+label keeps `aria-hidden="true"`, the existing convention. No emoji is used in place of an icon.
+
+**Custom vector illustrations:** `apps/web/src/components/illustrations/` — three representative
+components, each a self-contained, locally-hosted, line-art SVG (`currentColor`, 1.5 stroke,
+120×120 viewBox, no fill-heavy/gradient treatment):
+- `empty-state-illustration.tsx` — `no-results`, `no-follow-ups`, `success` variants built; the
+  owner's remaining list (no documents, no quotations, access-restricted) follows the identical
+  convention when a module actually needs one — not built speculatively ahead of scope.
+- `engineering-illustration.tsx` — `extruder`, `gearbox` concept variants built (explicitly
+  conceptual UI glyphs, not technical drawings — no dimensions/tolerances/accurate geometry);
+  the rest of the owner's engineering list (screw element/shaft, modular barrel, spare parts,
+  inventory/packaging, quality inspection, dispatch/service) follows the same convention when a
+  future module needs it.
+- `animated-checkmark.tsx` — a `pathLength={100}` SVG circle+check, CSS stroke-draw animated via
+  a new `.illustration-draw` keyframe in `index.css`, governed by the same global
+  `prefers-reduced-motion` rule already in place (no separate reduced-motion logic needed).
+
+**Technical compliance:** all SVG inline in JSX (no `dangerouslySetInnerHTML`, no untrusted
+markup); `role="img"` + `<title>` for accessible names; `currentColor`/semantic tokens only, so
+light/dark both work automatically (verified in-browser, screenshotted); no external SVG/font/
+image URL; no PNG/JPEG introduced; existing Testron logo artwork untouched.
+
+**Preview:** `/dev/design-system`'s new "Vector design" section demonstrates navigation/action
+icons, status icons with semantic color, the three empty-state illustrations, both engineering
+concepts, and the animated checkmark with a "Replay" control — screenshotted in both themes,
+confirmed working.
+
+**Verification:** frontend 67/67 (unchanged), typecheck clean, production build clean. Bundle:
+main JS unchanged at **151.83 KB gzip** (new icons/illustrations are imported only by the
+dynamically-chunked dev demo page, same isolation mechanism as before); CSS **36.19 KB**
+(up from 35.12 KB with the new icon/illustration tokens, still under the 45 KB target).
+
+## FE-DS.2A Independent Audit Corrections and Design Vision Validation (2026-12-10)
+
+Second independent-review pass, correcting five issues and adding four working prototypes.
+
+**Corrections:**
+- Dark-mode contrast: new theme-aware `success/warning/danger/info/neutral` `-foreground`/
+  `-surface`/`-border` tokens + `--link-foreground` (`styles/index.css`). Verified live in-browser
+  (`getComputedStyle` + WCAG relative-luminance), both themes — every pair ≥4.5:1. Full table in
+  the delivered audit package's `CONTRAST_VERIFICATION.md`.
+- Motion terminology: `--motion-ease-spring` (mislabeled — never exceeds y=1, so it is smooth
+  deceleration, not an overshoot) renamed to `--motion-ease-decelerate`; a genuine
+  `--motion-ease-overshoot` (`cubic-bezier(0.34, 1.56, 0.64, 1)`) added, used sparingly (the
+  success-checkmark pop only).
+- Production build isolation: `router.tsx` restructured so the `lazy(() => import(...))` call
+  itself, not just the route object, sits inside `if (import.meta.env.DEV)`, for both dev pages.
+  Re-verified after adding a second dev page and four prototypes: a clean build emits exactly 5
+  files, zero dev-page references in any shipped `.js`/`.css`/`.html`.
+- Typography/glyph verification: live `document.fonts` + digit-width + glyph-rendering checks
+  (not inferred from `unicode-range` alone). The earlier "substitute µ for Greek μ" recommendation
+  is withdrawn for stored/entered data per the reviewer's correction; Greek μ was confirmed to
+  render with a nonzero glyph box (graceful system-font fallback), not a blank tofu box.
+- Accessibility: heading structure, accessible names, live contrast, the global reduced-motion
+  CSS rule, and dialog/dropdown state transitions checked within this session's tooling limits
+  (no axe-core/Lighthouse/screen-reader pass — stated honestly, not fabricated).
+
+**Four Design Vision prototypes**, dev-only at `/dev/design-vision`
+(`components/prototypes/*.tsx`), synthetic data only:
+- **A. Premium dashboard** — collapsible sidebar, KPI cards, pipeline/forecast card, a local-SVG
+  donut chart (no Recharts), open-leads preview table — modeled on the owner's reference SVG.
+- **B. Premium login** — navy/cyan brand panel with a conceptual machinery illustration,
+  restrained auth form — modeled on the owner's reference SVG. Does not touch the real login page.
+- **C. Enterprise data workspace** — 16 synthetic rows, search, comfortable/compact density,
+  sortable header, row selection, a real sliding detail-preview drawer, tabular-numeral alignment.
+- **D. Refined interaction system** — animated active-nav indicator, a real dropdown open/close
+  transition, loading-skeleton → toast → success-pop sequence, all via plain CSS transitions
+  (interruptible, non-blocking).
+
+**Engineering illustrations refined:** `extruder`/`gearbox` rebuilt with construction-specific
+detail (hopper, helical screw-flight hint, drive block; gear housing with bolts and real teeth)
+instead of the prior two-circles/rectangle-grid concept.
+
+**Dashboard parity table** (against the real `dashboard-page.tsx` and the shared
+`DashboardStats`/`DashboardManagerKpis` contract): confirms the Leads list genuinely routes to
+`ComingSoonPage` (not implemented), `managerKpis.wonThisMonth`/`lostThisMonth` are
+backend-available but not displayed, and the full `openLeads` array is received but not rendered
+as a table today — the reference mockup's leads table and donut chart are planned/conceptual, not
+an existing-but-unstyled feature.
+
+**Verification:** frontend 67/67, typecheck clean, production build clean (dev-page isolation
+re-confirmed). Bundle: main JS unchanged at **151.23 KB gzip**; CSS **48.11 KB raw / 9.00 KB
+gzip** — raw size is slightly over the 45 KB target (gzip, the real transfer cost, is small);
+fonts unchanged. Backend regression not re-run this session (pre-existing test-path mismatch in
+`apps/api`'s vitest config, unrelated to this task; no backend file touched).
+
+Full evidence (screenshots both themes, contrast/typography/accessibility verification detail,
+source excerpts) delivered as `Testron-ONE-Design-Vision-Validation.zip`, outside this repository.
+
 ## Not addressed in this document
 
 - Styling/breakpoint specifics (section 12) — require runtime inspection, not architecture planning.

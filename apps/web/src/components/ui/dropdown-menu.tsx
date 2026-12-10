@@ -1,97 +1,70 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+/**
+ * FE-DS.2B migration (item 9): official Radix `DropdownMenu` primitive replaces the hand-rolled
+ * version. Radix provides, natively: full keyboard activation (Enter/Space opens), arrow-key
+ * navigation between items, Escape handling, outside-click dismissal, selection-closes-menu
+ * (its own `onSelect` already closes after firing — no more manual close-context hack),
+ * accessible roles/names, focus restoration to the trigger on close, and correct z-index
+ * layering via Portal. Public API (`trigger`, `children`, `align`, `triggerRef` on
+ * `DropdownMenu`; `onSelect`, `children`, `disabled` on `DropdownMenuItem`) is unchanged — the
+ * one real consumer, shell.tsx's user menu, needs no changes. Entrance/exit animation via
+ * `tw-animate-css` + Radix's `Presence`, smooth deceleration only.
+ */
+import type { ReactNode, RefObject } from "react";
+import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import { cn } from "@/lib/cn";
 
-// Lets a DropdownMenuItem close its own menu once selected (correction 06: a selected item,
-// e.g. "Log out", left the menu open and rendered behind whatever it triggered next).
-const DropdownMenuCloseContext = createContext<() => void>(() => {});
-
-/**
- * Minimal accessible dropdown — no @radix-ui dependency for this foundation sprint (restriction:
- * avoid unnecessary component libraries). Keyboard support: Escape closes and returns focus to
- * the trigger; click-outside closes. If a future sprint needs full roving-tabindex arrow-key
- * menu semantics, reach for @radix-ui/react-dropdown-menu then rather than hand-rolling more of it.
- */
 export function DropdownMenu({
   trigger,
   children,
   align = "end",
-  triggerRef: externalTriggerRef,
+  triggerRef,
 }: {
   trigger: ReactNode;
   children: ReactNode;
   align?: "start" | "end";
-  /** Exposes the trigger button so a caller can restore focus to it after something the menu
-   *  opened (e.g. a confirmation dialog) is dismissed — the menu item that was clicked is
-   *  gone by then, since selecting it closes the menu. */
   triggerRef?: RefObject<HTMLButtonElement | null>;
 }) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const ownTriggerRef = useRef<HTMLButtonElement>(null);
-  const triggerRef = externalTriggerRef ?? ownTriggerRef;
-
-  useEffect(() => {
-    if (!open) return;
-    function onClick(event: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-    function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        setOpen(false);
-        triggerRef.current?.focus();
-      }
-    }
-    document.addEventListener("mousedown", onClick);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onClick);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
   return (
-    <div ref={rootRef} className="relative inline-block">
-      <button
+    <DropdownMenuPrimitive.Root>
+      <DropdownMenuPrimitive.Trigger
         ref={triggerRef}
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1"
+        className="inline-flex items-center gap-1 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         {trigger}
-      </button>
-      {open ? (
-        <div
-          role="menu"
+      </DropdownMenuPrimitive.Trigger>
+      <DropdownMenuPrimitive.Portal>
+        <DropdownMenuPrimitive.Content
+          align={align}
+          sideOffset={4}
           className={cn(
-            "absolute z-10 mt-1 min-w-[12rem] rounded-md border border-neutral-200 bg-neutral-0 p-1 shadow-lg",
-            align === "end" ? "right-0" : "left-0",
+            "z-20 min-w-[12rem] rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-floating",
+            "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95",
           )}
+          style={{ animationDuration: "var(--motion-duration-dropdown)", animationTimingFunction: "var(--motion-ease-decelerate)" }}
         >
-          <DropdownMenuCloseContext.Provider value={() => setOpen(false)}>{children}</DropdownMenuCloseContext.Provider>
-        </div>
-      ) : null}
-    </div>
+          {children}
+        </DropdownMenuPrimitive.Content>
+      </DropdownMenuPrimitive.Portal>
+    </DropdownMenuPrimitive.Root>
   );
 }
 
-export function DropdownMenuItem({ onSelect, children, disabled }: { onSelect: () => void; children: ReactNode; disabled?: boolean }) {
-  const close = useContext(DropdownMenuCloseContext);
+export function DropdownMenuItem({
+  onSelect,
+  children,
+  disabled,
+}: {
+  onSelect: () => void;
+  children: ReactNode;
+  disabled?: boolean;
+}) {
   return (
-    <button
-      type="button"
-      role="menuitem"
+    <DropdownMenuPrimitive.Item
       disabled={disabled}
-      onClick={() => {
-        close();
-        onSelect();
-      }}
-      className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm text-neutral-800 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-50"
+      onSelect={() => onSelect()}
+      className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-table font-table outline-none transition-colors duration-[var(--motion-duration-hover)] focus:bg-accent focus:text-accent-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
     >
       {children}
-    </button>
+    </DropdownMenuPrimitive.Item>
   );
 }

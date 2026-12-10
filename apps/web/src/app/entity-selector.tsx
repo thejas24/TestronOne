@@ -3,6 +3,7 @@ import { ChevronDown, Building2 } from "lucide-react";
 import { useSession } from "@/context/session-context";
 import { ApiError } from "@/api/errors";
 import { DropdownMenu, DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { notify } from "@/lib/notify";
 
 /**
  * Closes the FE-0.3A gap tracked in BACKLOG.md (the recovered frontend's entity switcher
@@ -33,6 +34,12 @@ export function EntitySelector() {
     setSwitching(true);
     try {
       await session.switchEntity(entityId);
+      // FE-DS.2B: the only user-facing feedback for a successful switch before this was the
+      // header label silently updating — easy to miss. Fired only after switchEntity's own
+      // await resolves (never optimistically), and there was no pre-existing inline success
+      // message here to duplicate (see the inline `error` state below, which is unchanged).
+      const switched = session.entities.find((entity) => entity.id === entityId);
+      notify.success("Switched workspace", switched ? switched.name : undefined);
     } catch (err) {
       // Backend rejection (revoked grant, inactive entity, etc.) — surfaced as-is, current
       // selection is left untouched. Never fall back to picking a different entity here.
