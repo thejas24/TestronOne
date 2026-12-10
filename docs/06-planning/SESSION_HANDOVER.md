@@ -340,6 +340,66 @@ These three checkpoints overlap in `BACKLOG.md`, `SESSION_HANDOVER.md`, and `DEC
 
 **Sprint 0.2E.4 — Cross-module integration verification (2026-12-08, verification only, no commit):** verified the combined behaviour of 0.2E.2/0.2E.2A/0.2E.3/0.2E.3A across every module in the stated scope (login, entity switching, user/entity administration, leads, quotations, products, dashboard/reports, reminders, documents), reusing existing coverage throughout. Added 4 focused tests closing the only real gaps found — lead creation, products, and reminders had zero prior coverage. 86/86 regression tests passing (twice; 82 prior + 4 new), TypeScript clean, SQLite `PRAGMA integrity_check`/`foreign_key_check` both clean on the isolated test database, `dev.local.sqlite` re-confirmed unchanged (1 user, 2 active entities, 2 grants). No confirmed defects found. Full detail: [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02e4--cross-module-integration-verification-2026-12-08). Git working tree: one file changed (test additions only), not committed. Sprint 0.2F remains not started.
 
+**Sprint 0.2F — automated verification (2026-12-08, not committed):** full regression suite 87/87 passing twice (86 prior + 1 new), backend/shared TypeScript builds clean, SQLite integrity/foreign-key checks clean on both databases, `dev.local.sqlite` re-confirmed unchanged. Original recovered test inventory reviewed: 72 original backend/frontend test files listed in `SOURCE_INVENTORY.md` were never copied into this workspace and remain unexecuted here — pre-existing, not introduced this sprint. The quotation-revision test-coverage gap was closed with a synthetic-fixture-state test (no application code changed). A manual browser acceptance checklist was prepared ([MANUAL_BROWSER_ACCEPTANCE_CHECKLIST.md](MANUAL_BROWSER_ACCEPTANCE_CHECKLIST.md)) but not performed — that step belongs to the project owner. No confirmed defects. Full detail: [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#sprint-02f--complete-foundation-regression-and-application-acceptance-testing-automated-portion-2026-12-08). Git working tree: one test file changed, not committed.
+
+**Documentation correction (2026-12-08):** the prior Sprint 0.2F report's outstanding-technical-debt list incorrectly re-listed the revoked-grant fallback's silent entity substitution as unresolved. Corrected status, reconciled against commit `4ef7dd8`: silent entity substitution — **resolved** (Sprint 0.2E.2); incorrect session entity display — **resolved** (Sprint 0.2E.2A); recovered frontend entity-selector visibility — **outstanding**, mandatory FE-0.3A requirement; shared entity selection across browser tabs (P0-R01) — **outstanding**; original 72 recovered test files — **not executed**; administrative audit-trail coverage — **outstanding**; genuine simultaneous-request testing — **not verified**. See [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md#resolved-not-outstanding-correcting-this-documents-own-prior-phrasing) and [BACKLOG.md](BACKLOG.md#sprint-0.2e-entity-context-and-authorization-consistency--reactivated-2026-12-08) for the corrected detail. No application source changed.
+
+## Sprint 0.2F — Final Closure (2026-12-10)
+
+**Manual acceptance:** project owner completed manual browser acceptance testing — 139
+checks passed across 11 of 12 modules; Module 9 (Reports and analytics) deferred until
+P0-0.10 reporting restructuring. Document Management passed (13/13), not deferred. Full
+detail: [MANUAL_BROWSER_ACCEPTANCE_CHECKLIST.md](MANUAL_BROWSER_ACCEPTANCE_CHECKLIST.md).
+
+**Database path reconciliation:** the runtime database is `apps/api/prisma/dev.local.sqlite`
+(resolved from `apps/api/.env`'s `DATABASE_URL="file:./dev.local.sqlite"`, relative to
+`prisma/schema.prisma`'s directory) — the bare `apps/api/dev.local.sqlite` path appearing in
+earlier reports/documentation was imprecise shorthand, not a second database. The isolated
+security-test database is independently confirmed at
+`apps/api/prisma/security.test.sqlite` (resolved via `vitest.security.config.ts`). Both
+re-verified read-only this sprint: `PRAGMA integrity_check` = `ok` and
+`PRAGMA foreign_key_check` = no violations on both; expected tables present on both.
+
+**User inventory reconciliation:** `dev.local.sqlite` currently holds exactly **2 users**,
+both `role: super_admin`, both `active: true` (`admin@local.test`, `thejas@thejas.com`), each
+holding `UserEntityAccess` grants for both `uae` and `india`. **No dedicated "Sales" role
+user exists in this database.** This is a discrepancy against this sprint's brief, which
+referred to "the Sales user used during manual acceptance" — no evidence of such an account
+was found, and `seed-dummy-leads.ts`'s own comments confirm only two super_admin accounts are
+present. Recorded here rather than assumed; no account was created, modified, or deleted to
+reconcile this. Synthetic business data confirmed intact: 16 leads, 16 products, 4 quotations,
+2 quotation revision snapshots, 2 lead documents.
+
+**Development utilities reviewed (not executed):** `scripts/seed-dummy-leads.ts` and
+`scripts/verify-db-integrity.cjs` both have fail-closed path guards (compare the live
+`PRAGMA database_list`/resolved absolute path against the expected local file, not
+`NODE_ENV`), synthetic-data markers (`manual-acceptance-dummy-data` reference, "Safe to
+delete" notes), and duplicate-prevention checks before writing. No credentials embedded.
+**Limitation:** the revised `seed-dummy-leads.ts` safeguards were typechecked (passes this
+sprint's `tsc` build) but not runtime-tested after being added — not executed this sprint,
+per restriction. `seed-dummy-products.ts`/`update-dummy-products.ts` were not reviewed in
+depth this round.
+
+**Final automated regression (2026-12-10):** `npm run test:security -w @testron/api` run
+twice: **87/87 passing both runs**, matching the expected baseline exactly. Backend
+(`tsc -p tsconfig.json`) and shared package builds both clean, no errors (no separate
+`typecheck` script exists in either package — the build itself is the typecheck). The
+isolated test-database guard (`assertSecurityTestDatabase()`) remains intact — both runs
+executed against `security.test.sqlite` only; `dev.local.sqlite`'s business-record counts
+(above) were unchanged before and after.
+
+**Git-exclusion correction made this sprint:** `apps/api/uploads-local/` (containing 2
+synthetic lead-document PDFs from manual acceptance testing) was **not** covered by
+`.gitignore` — only `uploads/` was listed, not `uploads-local/`. Added `uploads-local/` to
+`.gitignore` before staging anything, so these generated upload files are excluded as
+intended. No other gitignore gap found; `*.sqlite`/`*.sqlite-*`, `backups/`, and `logs/` were
+already correctly excluded.
+
+**Status:** Sprint 0.2F foundation verification and closure is complete. No application
+source was modified. No database schema change. No new dependency. No seed script executed.
+No account modified. Next approved activity per the project owner: FE-0.1 final architecture
+review — FE-0.2+ implementation remains on hold pending that review.
+
 ## Next session - resume here
 
 Phase 1B (Local Development Setup) — current objective:

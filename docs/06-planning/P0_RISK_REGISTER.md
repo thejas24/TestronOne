@@ -398,7 +398,7 @@ All six business-data writes now share one Prisma transaction client; the databa
 
 **Regression results:** full suite run twice via `npm run test:security -w @testron/api`: **86/86 passing both runs** (82 prior + 4 new).
 
-**TypeScript and database integrity results:** `tsc --noEmit` clean. `PRAGMA integrity_check` returns `ok` and `PRAGMA foreign_key_check` returns zero rows on both `security.test.sqlite` and `dev.local.sqlite`. `dev.local.sqlite` re-queried directly: 1 user, 2 entities (`uae`, `india`, both active), 2 `UserEntityAccess` grants — identical to every prior sprint's confirmed baseline, unchanged by this sprint's work.
+**TypeScript and database integrity results:** `tsc --noEmit` clean. `PRAGMA integrity_check` returns `ok` and `PRAGMA foreign_key_check` returns zero rows on both `security.test.sqlite` and `dev.local.sqlite`. `dev.local.sqlite` re-queried directly: 1 user, 2 entities (`uae`, `india`, both active), 2 `UserEntityAccess` grants — identical to every prior sprint's confirmed baseline, unchanged by this sprint's work. (Re-confirmed accurate as of this sprint's own timestamp — see the Sprint 0.2F Verification Correction section below for the counts as they stand now, after manual acceptance testing legitimately added a second user and more grants.)
 
 **Confirmed defects:** none found. This sprint's additions document correct behaviour across every module checked; no new DEFECT-classified test was produced.
 
@@ -411,3 +411,71 @@ All six business-data writes now share one Prisma transaction client; the databa
 **Sprint 0.2F execution readiness:** not assessed as part of this sprint beyond what is already recorded in `BACKLOG.md`'s Sprint 0.2F scope definition; 0.2F itself remains not started, per instruction.
 
 **Git working tree:** one file changed — `entityIsolation.test.ts` (test additions only). No application source, schema, dependency, or `.env` change. Not committed — awaiting project-owner review.
+
+## Sprint 0.2F — Complete Foundation Regression and Application Acceptance Testing (automated portion, 2026-12-08)
+
+**Scope:** automated verification per the approved `BACKLOG.md`/`CLAUDE.md` scope, plus closing the one documented quotation-revision test-coverage gap with synthetic fixture data. Manual browser acceptance is a separate, project-owner-performed step — not claimed complete here.
+
+**Results:**
+- Full regression suite (`npm run test:security -w @testron/api`), run twice: **87/87 passing both runs** (86 prior + 1 new).
+- Backend TypeScript compilation (`tsc --noEmit -p apps/api/tsconfig.json`): clean.
+- Backend application build (`npm run build -w @testron/api`): clean.
+- Shared package build (`npm run build -w @testron/shared`): clean.
+- `PRAGMA integrity_check` → `ok`, `PRAGMA foreign_key_check` → zero rows, on both `security.test.sqlite` and `dev.local.sqlite`.
+- `dev.local.sqlite` re-confirmed unchanged: 1 user, 2 active entities, 2 grants — identical to every prior sprint's baseline. (Accurate as of this sprint's own timestamp, before manual acceptance testing began — see the correction section below for the current state and for a methodology fix applied to how this check is now done.)
+- Recovered frontend serving configuration (`scripts/local-frontend-server.mjs`, `local:recovered-frontend` npm script, `reference/frontend/`, `.env`'s `WEB_ORIGIN`) confirmed present and unmodified; not re-executed/re-verified live this sprint to avoid an unnecessary local-service restart, since it was already fully verified working in Phase 1B and FE-0.1.
+
+**Original recovered test inventory review:** `docs/00-discovery/SOURCE_INVENTORY.md` lists 72 original backend/frontend test files (`apps/api/tests/*.test.ts`/`.test.tsx`, including an `integration/` subfolder) from the recovered production backup. None of these were selectively copied into this workspace during Phase 1B — only `apps/api/security-tests/` (Phase 1B's own isolated suite) exists here. **These 72 original tests remain unavailable in this workspace and have not been executed** — this is a pre-existing condition from the workspace's own selective-copying setup, already noted in `TECHNICAL_DEBT.md` ("70+ backend test files exist but have not been read or executed"), not something this sprint introduced or can resolve without copying additional source from the recovery archive (out of this sprint's scope).
+
+**Quotation revision coverage gap — closed with synthetic fixture data:** the fixture quotation seeded for `entityIsolation.test.ts` is a `draft`, but `createQuotationRevision` only accepts a `released`/`accepted`/`rejected`/`expired` quotation. Added one test that directly sets the fixture lead/quotation to `quotation_released`/`released` via Prisma (not through the application's own release workflow, which remains untested here and is out of scope), exercises the real `POST /:leadId/revision` route, confirms the new revision is attached to the same lead/entity with an incremented revision number and a `draft` status, then restores the original fixture state exactly. No application code was changed.
+
+**Confirmed defects:** none found.
+
+**Outstanding technical debt (unchanged, not addressed this sprint):**
+- The 72-file original test inventory gap above.
+- The recovered frontend's entity-selector visibility limitation — outstanding, mandatory FE-0.3A requirement for future frontend reconstruction.
+- Shared `activeEntityId` across browser tabs (P0-R01) — outstanding.
+- No `EditAuditLog`/audit-trail coverage for administrative mutations — outstanding, standalone pre-production requirement.
+- Genuine simultaneous-request (concurrency) testing — not verified anywhere in this test suite; every test remains sequential/deterministic by design.
+
+**Resolved, not outstanding (correcting this document's own prior phrasing):** the revoked-grant fallback's silent entity substitution was fixed in Sprint 0.2E.2 (commit `4ef7dd8`) — `requireEntity.ts`'s revoked-grant branch now rejects explicitly instead of silently substituting another granted entity. The resulting session-display inconsistency was fixed in the same commit's Sprint 0.2E.2A (`toSessionUser` no longer silently substitutes a different `activeEntityId` for display either). An earlier draft of this sprint's own outstanding-technical-debt list incorrectly re-listed silent entity substitution as unresolved; corrected here against the actual commit history.
+
+**Manual browser acceptance:** prepared, not performed — see [MANUAL_BROWSER_ACCEPTANCE_CHECKLIST.md](MANUAL_BROWSER_ACCEPTANCE_CHECKLIST.md). **Not claimed complete.**
+
+**Foundation closure readiness:** the automated-verification portion of Sprint 0.2F is complete; the sprint's own completion is gated on the project owner's manual browser acceptance pass, per instruction.
+
+**Git working tree:** one file changed (`entityIsolation.test.ts`, the one new fixture-based test), plus this round's documentation. No application source, schema, dependency, or `.env` change. **Not committed — awaiting review**, per instruction.
+
+## Sprint 0.2F Verification Correction (2026-12-08) — database verification methodology fix and current reconciliation
+
+**What happened:** while seeding synthetic leads for manual acceptance testing (see below), a one-off verification script in this session used a malformed absolute-path SQLite connection string. Because of how that override resolved, it silently opened — and then ran `PRAGMA integrity_check`/`foreign_key_check` against — a brand-new, empty 0-byte database file at the wrong location (`apps/api/dev.local.sqlite`, missing the `prisma/` subfolder the real file lives in), rather than erroring when the intended file wasn't found there. An empty database trivially passes both PRAGMA checks, which could have produced a false "clean" result.
+
+**Reconstruction — the earlier Sprint 0.2E.4 and 0.2F reports were not affected.** Both of those reports' verification scripts were invoked with the correct relative target (`prisma/dev.local.sqlite`, `prisma/security.test.sqlite`), which this session has now re-tested and confirmed resolves correctly to the real files even using the same absolute-path construction. Their reported counts (1 user, 2 entities, 2 grants, at their own point in time) were genuine, not decoy-database artifacts. The stray empty file was created only by this session's own later, separate script (used right before adding dummy leads) and has been deleted; it was gitignored and never committed.
+
+**Corrected verification methodology (applied below, and to use going forward):**
+1. Canonical absolute paths resolved explicitly, not assumed:
+   - Development database: `E:\Testron-ONE-Workspace\apps\api\prisma\dev.local.sqlite`
+   - Isolated security test database: `E:\Testron-ONE-Workspace\apps\api\prisma\security.test.sqlite`
+2. Existence confirmed with `fs.existsSync()` before opening either file.
+3. Opened with Node's built-in `node:sqlite` `DatabaseSync` in **explicit read-only mode** (`{ readOnly: true }`), which throws immediately if the file doesn't exist, instead of silently creating one — the actual root cause of the earlier false-clean risk.
+4. Expected tables (`User`, `Entity`, `UserEntityAccess`, `Lead`, `Quotation`, `QuotationLineItem`, `LeadDocument`) confirmed present in both databases (19 tables total in each, matching `schema.prisma`'s 18 models + `sqlite_sequence`).
+5. `PRAGMA integrity_check` → `ok` and `PRAGMA foreign_key_check` → zero rows, on both databases.
+6. The automated security regression suite's use of the correct isolated database is independently guaranteed by its own existing, unmodified runtime guard (`security-tests/setup/dbGuard.ts`'s `assertSecurityTestDatabase()`), which queries `PRAGMA database_list` on the actual open connection (not a config string) and aborts the entire run on any path mismatch — this guard passed on every regression run in this project, including this sprint's 87/87.
+
+**Current user inventory, reconciled, nothing modified:** `dev.local.sqlite` now has 2 users — `admin@local.test` (the original Sprint 0.1A seeded super admin, unchanged) and `thejas@thejas.com` (super_admin, created 2026-12-08 during this session's own manual acceptance testing of Module 3/4, not something introduced by any automated script). Both are active `super_admin`, each holding both entity grants (4 `UserEntityAccess` rows total). No account was deleted, deactivated, or had its password reset.
+
+**Current lead count:** 16 (8 UAE + 8 India), from the synthetic seed described below — 0 before that seed ran.
+
+## Sprint 0.2F final closure re-verification (2026-12-10)
+
+Independently re-ran the same corrected methodology above (via `sqlite3 -readonly`, not the
+project's own `verify-db-integrity.cjs`, as a cross-check): both `dev.local.sqlite` and
+`security.test.sqlite` confirmed `PRAGMA integrity_check` = `ok`, `PRAGMA foreign_key_check` =
+no violations, all expected tables present. User inventory unchanged from the entry above: 2
+users, both `super_admin`, both active, each with both entity grants. **No "Sales" role user
+exists** — the closure brief's reference to "the Sales user used during manual acceptance" does
+not match this database's actual state; recorded as a discrepancy, not resolved by creating a
+matching account. Business-record counts unchanged and intact: 16 leads, 16 products, 4
+quotations, 2 revision snapshots, 2 lead documents. Automated regression re-confirmed 87/87
+(twice); backend and shared builds clean. `apps/api/uploads-local/` found missing from
+`.gitignore` and added before any staging. No application source, schema, or account changed.

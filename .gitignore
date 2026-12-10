@@ -32,6 +32,7 @@ credentials/
 # Production and customer data
 data/
 uploads/
+uploads-local/
 backups/
 Production-Backup/
 

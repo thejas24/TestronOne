@@ -1564,4 +1564,51 @@ describe("16. Sprint 0.2E.4 — cross-module integration verification (normal bu
     const reports = await adminAgent.get("/api/reports").query({ createdFrom: "2026-01-01", createdTo: "2026-12-31" });
     expect(reports.status).toBe(200);
   });
+
+  it("SPRINT 0.2F: quotation revision (POST /:leadId/revision) succeeds on a released quotation and stays attached to the same lead/entity (synthetic fixture state, no application-code change)", async () => {
+    // createQuotationRevision only accepts a released/accepted/rejected/expired quotation; the
+    // seeded fixture quotation is a draft, so this test synthetically advances the fixture lead
+    // and quotation to "released" state directly via Prisma (not through the application's own
+    // release/submit workflow, which is out of this verification sprint's scope), exercises the
+    // real route, then restores the original fixture state exactly.
+    const originalLead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+    const originalQuotation = await prisma.quotation.findUniqueOrThrow({ where: { leadId: ctx.leadIds.uae } });
+    await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { status: "quotation_released" } });
+    await prisma.quotation.update({ where: { id: originalQuotation.id }, data: { status: "released" } });
+
+    try {
+      const agent = await loginAs(app, emailOf("adminUae"));
+      const csrf = await refreshCsrfToken(agent);
+      const res = await agent
+        .post(`/api/quotations/${ctx.leadIds.uae}/revision`)
+        .set("X-CSRF-Token", csrf)
+        .send({ reason: "Negotiation" });
+      expect(res.status).toBe(200);
+
+      const afterQuotation = await prisma.quotation.findUniqueOrThrow({ where: { id: originalQuotation.id } });
+      expect(afterQuotation.leadId).toBe(ctx.leadIds.uae);
+      expect(afterQuotation.revision).toBe(originalQuotation.revision + 1);
+      expect(afterQuotation.status).toBe("draft");
+
+      const afterLead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+      expect(afterLead.entityId).toBe(ctx.entityIds.uae);
+      expect(afterLead.status).toBe("quotation");
+    } finally {
+      await prisma.quotationRevisionSnapshot.deleteMany({ where: { leadId: ctx.leadIds.uae } });
+      await prisma.quotation.update({
+        where: { id: originalQuotation.id },
+        data: {
+          status: originalQuotation.status,
+          revision: originalQuotation.revision,
+          quotationNumber: originalQuotation.quotationNumber,
+          releasedAt: originalQuotation.releasedAt,
+          sentAt: originalQuotation.sentAt,
+          outcomeAt: originalQuotation.outcomeAt,
+          outcomeReason: originalQuotation.outcomeReason,
+          wizardStep: originalQuotation.wizardStep,
+        },
+      });
+      await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { status: originalLead.status } });
+    }
+  });
 });
