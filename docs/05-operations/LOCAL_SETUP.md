@@ -124,3 +124,72 @@ Then open **http://127.0.0.1:5173** in a browser and log in with the existing sy
 Stop:
 - If run in an interactive terminal: `Ctrl+C` once (stops both via `concurrently`).
 - If started detached/backgrounded: find the PIDs on ports 3001 and 5173 (`netstat -ano | findstr "3001 5173"` in PowerShell, or `netstat -ano | grep -E ":5173|:3001"` in bash) and stop each with `taskkill /F /PID <pid>`.
+
+## FE-0.2 — Editable frontend foundation (2026-12-10)
+
+`apps/web` (package `@testron/web`) created — a new Vite/React/TypeScript frontend, separate
+from and non-destructive to the recovered frontend (`reference/frontend/`, served unchanged on
+5173) and the backend (`apps/api`, unchanged on 3001). No application source, schema, or seed
+script was touched; `dev.local.sqlite`'s business records (16 leads, 16 products, 4 quotations,
+2 users) were re-confirmed unchanged after this sprint.
+
+### Starting it
+
+Editable frontend alone (backend must already be running separately, e.g. via
+`npm run dev -w @testron/api` or `npm run local:recovered-frontend`):
+```
+npm run dev:web
+```
+Builds `@testron/shared` first (the frontend imports its compiled types/runtime, e.g.
+`SessionUser`, `userHasModule`), then starts Vite on `127.0.0.1:5174` only, `strictPort: true`
+(fails rather than silently picking another port if 5174 is taken). `vite.config.ts` proxies
+`/api/*` server-side to `http://127.0.0.1:3001` — the same pattern
+`scripts/local-frontend-server.mjs` already uses for port 5173, so the browser only ever talks
+to its own origin and CORS (`WEB_ORIGIN`, fixed to `http://127.0.0.1:5173`) never comes into
+play. The recovered frontend's own startup command (`npm run local:recovered-frontend`) is
+unchanged.
+
+The root `dev` script (`npm run dev`) now starts the backend and `@testron/web` together via
+`concurrently` — this script already referenced `@testron/web` before this sprint (it was
+pre-wired, pointing at a workspace member that didn't exist yet); it now resolves correctly.
+
+### Stopping it
+
+- Interactive terminal: `Ctrl+C` once.
+- Backgrounded: find the PID on port 5174 (`netstat -ano | grep ":5174"` / PowerShell
+  `netstat -ano | findstr ":5174"`) and `taskkill //F //PID <pid>`. Verified this sprint: the
+  process terminates cleanly and the port becomes unreachable immediately, with no effect on
+  the backend (3001) or recovered frontend (5173) processes, confirmed still responding
+  afterward.
+
+### Session-cookie sharing across 5173/5174 — confirmed, not a FE-0.2 defect
+
+Different ports do **not** isolate the session cookie (confirmed by reading
+`apps/api/src/app.ts`'s session config: no `domain`/`path` attribute set, so the cookie is
+host-scoped only — see
+[FRONTEND_PARALLEL_DEV.md](../02-architecture/FRONTEND_PARALLEL_DEV.md#session-cookie-sharing--confirmed-by-source-review-fe-01-final-review-2026-12-10)).
+Logging in on 5173 also logs the browser in on 5174, and vice versa. **Use separate browser
+profiles** (or one normal + one private window) when independently testing the recovered and
+editable frontends side by side — this is not something FE-0.2 fixes or should fix; it is the
+existing backend session model, same as the already-documented cross-tab behavior (P0-R01).
+
+### Verified this sprint (commands and results, not claims)
+
+- `npm run dev -w @testron/web` → Vite ready, listening on `127.0.0.1:5174` only (`strictPort`).
+- `curl http://127.0.0.1:5174/api/health` → `200`, proxied JSON identical to a direct
+  `curl http://127.0.0.1:3001/api/health` call.
+- `curl http://127.0.0.1:5174/` → `200` (app shell serves).
+- Backend (3001) and recovered frontend (5173) both re-confirmed `200` while 5174 was running,
+  and again after 5174 was stopped.
+- `npm run typecheck` (root; builds `@testron/shared`, then `apps/api` and `apps/web` with
+  `tsc --noEmit`) → clean, no errors.
+- `npm run build -w @testron/web` → clean; `tsc --noEmit` then `vite build` succeed (output
+  under `apps/web/dist/`, git-ignored).
+- `npm run test -w @testron/web` → **15/15 passing** (5 test files: API client behavior/CSRF/
+  error-shape handling, session-context auth states, Button/EmptyState/LoadingState component
+  behavior, App-level smoke render).
+- `npm run test:security -w @testron/api` → **87/87 passing, twice** — unchanged from Sprint
+  0.2F's baseline; FE-0.2 made no backend change.
+- `npm run build -w @testron/shared` and `npm run build -w @testron/api` → both clean.
+- `dev.local.sqlite` business-record counts and `PRAGMA integrity_check` re-confirmed unchanged
+  before and after this sprint's work.

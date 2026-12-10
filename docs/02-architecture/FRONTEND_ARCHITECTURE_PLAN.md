@@ -1,7 +1,11 @@
 # Frontend Reconstruction Architecture Plan
 
-**Status:** Sprint FE-0.1 — planning complete, 2026-12-08. Documentation only; no
-frontend code written, no `apps/web` created, no dependency installed.
+**Status:** Sprint FE-0.1 — planning complete, 2026-12-08, approved 2026-12-10 (commit
+`ea5b1a8`). **FE-0.2 (2026-12-10) implemented this plan's foundation layer** — `apps/web`
+scaffold, API client, session/entity context, design tokens — see
+[SESSION_HANDOVER.md](../06-planning/SESSION_HANDOVER.md#fe-01-approval-checkpoint-and-fe-02--editable-frontend-foundation-2026-12-10)
+for exact versions and results. No business-page content yet (sections 1/13 below remain
+unimplemented, as planned).
 
 This document holds the FE-0.1 deliverables that were still outstanding after
 the first FE-0.1 pass: the page/functionality inventory, page-to-API mapping,

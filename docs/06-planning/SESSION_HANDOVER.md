@@ -400,6 +400,91 @@ source was modified. No database schema change. No new dependency. No seed scrip
 No account modified. Next approved activity per the project owner: FE-0.1 final architecture
 review — FE-0.2+ implementation remains on hold pending that review.
 
+## FE-0.1 approval checkpoint and FE-0.2 — Editable Frontend Foundation (2026-12-10)
+
+**FE-0.1 approval committed** as `ea5b1a8` ("FE-0.1: Approve frontend architecture and
+reconstruction plan") — the three uncommitted FE-0.1 planning-doc updates
+(`FRONTEND_ARCHITECTURE_PLAN.md`, `FRONTEND_PARALLEL_DEV.md`, `BACKLOG.md`), committed as their
+own checkpoint before any FE-0.2 implementation, per instruction.
+
+**FE-0.2 implemented, not yet committed** — `apps/web` (package `@testron/web`) created: Vite 7
++ React 19 + TypeScript 5.9 (resolved by the existing `^5.8.2`/`^5.9` ranges already used by
+`apps/api`/`packages/shared` — monorepo-wide dedup confirmed via `npm ls typescript --all`) +
+Tailwind CSS 4, with React Router 7, TanStack Query 5, React Hook Form 7, TanStack Table 8,
+Zod 3.x (matching `apps/api`'s `^3.24.2`, not Zod 4), Vitest 4 + React Testing Library 16
+(matching `apps/api`'s existing majors). Exact resolved versions (from `npm ls --depth=0` in
+`apps/web`): react/react-dom 19.2.8, vite 7.3.8, tailwindcss 4.3.5, react-router 7.18.7,
+@tanstack/react-query 5.108.7, @tanstack/react-table 8.21.3, react-hook-form 7.93.0, zod
+3.25.76, vitest 4.1.11, @testing-library/react 16.3.3. Deferred per instruction, not installed:
+Recharts, dnd-kit, ExcelJS, Framer Motion.
+
+**Install method:** plain `npm install` at the workspace root — no `--force`, no
+`--legacy-peer-deps`. Completed without any peer-dependency conflict. `apps/api/package.json`
+and `packages/shared/package.json` are byte-for-byte unchanged (confirmed via `git diff
+--stat`); only the root `package.json` gained two new scripts (`dev:web`, `test:web`) and
+`package-lock.json` gained the new workspace's dependency tree. `@testing-library/react`
+(already an unusual `apps/api` devDependency, `^16.3.3`) deduplicated cleanly to the same
+`16.3.3` for both packages — no version drift introduced.
+
+**Directory structure built** (`apps/web/src/`): `app/` (query client, error boundary, router),
+`pages/` (one foundation-verification placeholder page only — no business pages), `components/
+ui/` (Button, StatusBadge, EmptyState/LoadingState — shadcn-style primitives, source-copied
+pattern, not an installed component-library dependency), `api/` (shared `apiRequest` helper +
+one thin client module per concern: `auth.ts`, `health.ts`), `context/` (`session-context.tsx`
+combining auth+entity state, sourced from `GET /api/auth/me` — matches the architecture plan's
+"single app-level context" recommendation — plus `use-permissions.ts`), `lib/` (`cn.ts`),
+`styles/` (`index.css` — Tailwind 4 `@theme` tokens: Testron blue brand scale sampled from
+`apps/api/assets/images/testron-logo.svg`, neutral/status color scales, light+dark via a
+`.dark` class, visible focus-ring token), `test/` (Vitest+RTL setup). No `features/` or
+`hooks/` directory created yet — nothing needs them before a real feature module exists
+(matches the "avoid speculative abstractions" restriction).
+
+**API client foundation:** single `apiRequest()` helper (`src/api/http.ts`) — relative URLs,
+`credentials: "include"`, reads the existing non-httpOnly `testron.csrf` cookie and sends it as
+`X-CSRF-Token` on every non-safe method (confirmed against `apps/api/src/middleware/csrf.ts`
+directly, not assumed), supports a `FormData` body for multipart uploads (no `Content-Type` set
+by hand in that case), parses the backend's actual `{ error, field? }` error shape into a typed
+`ApiError` with `isAuthRequired`/`isPermissionDenied`/`isNotFound` helpers, and accepts an
+`AbortSignal` for request cancellation. TanStack Query is configured to never retry a 401/403/
+404 and mutations never auto-retry at all (restriction: "Avoid automatic retries of business
+mutations") — set explicitly per-mutation in `session-context.tsx`, not left to a shared
+default that could silently change later. On a successful entity switch, every non-session
+cached query is cleared (`queryClient.removeQueries`) so no previously-fetched entity-scoped
+data can be shown under the newly active entity — there are no real entity-scoped queries to
+test this against yet (no business pages this sprint), so this is a foundation guarantee, not
+yet exercised end-to-end. No password or session token is ever written to `localStorage`/
+`sessionStorage`; the session lives only in the existing httpOnly cookie, read indirectly via
+`GET /api/auth/me`. `switchEntity`/`login` reject (throw `ApiError`) on a backend denial and do
+not retry or silently fall back to a different entity — matches the restriction directly.
+
+**Parallel dev verified working** (commands and results, see
+[LOCAL_SETUP.md](../05-operations/LOCAL_SETUP.md#fe-02--editable-frontend-foundation-2026-12-10)
+for the full list): `apps/web` dev server bound to `127.0.0.1:5174` only, `strictPort`;
+`/api/health` proxied correctly to the backend; backend (3001) and recovered frontend (5173)
+both re-confirmed unaffected while 5174 ran and after it was stopped; clean shutdown via
+`taskkill` with the port immediately unreachable afterward. **Session-cookie sharing across
+5173/5174 confirmed by source review** (no `domain`/`path` on the session cookie) — documented
+as an existing, expected behavior (same mechanism as P0-R01), not a defect; separate browser
+profiles are the correct way to test both frontends independently.
+
+**Validation results:** `npm run typecheck` (shared+api+web) — clean. `npm run build -w
+@testron/web` — clean (`tsc --noEmit` + `vite build`). `npm run test -w @testron/web` —
+**15/15 passing** (API client/CSRF/error-handling behavior, session-context auth states,
+reusable-component behavior, one App-level smoke render). `npm run test:security -w
+@testron/api` — **87/87 passing, twice**, unchanged baseline. `npm run build -w @testron/shared`
+and `-w @testron/api` — both clean. `dev.local.sqlite` business-record counts and
+`PRAGMA integrity_check` re-confirmed unchanged before and after.
+
+**Known limitation, carried forward (not addressed this sprint):** no synthetic Sales-role user
+exists in `dev.local.sqlite` (recorded in Sprint 0.2F). Per this sprint's explicit instruction,
+**not created during FE-0.2** — scheduled before FE-0.3C's role-specific acceptance testing,
+tracked in [BACKLOG.md](BACKLOG.md).
+
+**Status:** FE-0.2 implementation complete and verified. **Not committed** — awaiting project
+owner review of the completion report, per explicit instruction. No backend source, schema, or
+recovered-frontend file was modified; no seed script was executed; no dependency outside the
+approved frontend stack changed.
+
 ## Next session - resume here
 
 Phase 1B (Local Development Setup) — current objective:

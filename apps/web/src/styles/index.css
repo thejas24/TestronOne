@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+/*
+ * Testron ONE design tokens (FE-0.2 foundation).
+ * Testron blue brand color sampled from apps/api/assets/images/testron-logo.svg.
+ * Desktop-first, compact, professional industrial CRM/ERP — no decorative motion here;
+ * Framer Motion is deferred to the dashboard sprint per FRONTEND_ARCHITECTURE_PLAN.md.
+ */
+@theme {
+  --color-testron-blue-50: #eef4fb;
+  --color-testron-blue-100: #d6e6f6;
+  --color-testron-blue-300: #8fb8e3;
+  --color-testron-blue-500: #2f6fb0;
+  --color-testron-blue-600: #255a8f;
+  --color-testron-blue-700: #1c4570;
+  --color-testron-blue-900: #102a47;
+
+  --color-neutral-0: #ffffff;
+  --color-neutral-50: #f7f8fa;
+  --color-neutral-100: #eceef1;
+  --color-neutral-200: #d8dce1;
+  --color-neutral-400: #9aa3ad;
+  --color-neutral-600: #5b6570;
+  --color-neutral-800: #2b323a;
+  --color-neutral-950: #15191e;
+
+  --color-status-success: #1f7a4d;
+  --color-status-warning: #a8671a;
+  --color-status-danger: #b3261e;
+  --color-status-info: var(--color-testron-blue-500);
+
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  --spacing-form-gap: 0.75rem;
+}
+
+/* Dark theme: class-based (`.dark` on <html>), not prefers-color-scheme — an explicit
+   user/app setting, not implemented yet in FE-0.2 beyond the token values existing. */
+.dark {
+  --color-neutral-0: #15191e;
+  --color-neutral-50: #1b2127;
+  --color-neutral-100: #242b32;
+  --color-neutral-200: #313a43;
+  --color-neutral-400: #7a8694;
+  --color-neutral-600: #aab3bd;
+  --color-neutral-800: #e4e7eb;
+  --color-neutral-950: #f7f8fa;
+}
+
+:root {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}
+
+body {
+  background-color: var(--color-neutral-50);
+  color: var(--color-neutral-800);
+  font-family: var(--font-sans);
+}
+
+/* Visible focus indicator for every interactive element — required for accessible controls,
+   not left to the browser default which Tailwind's preflight otherwise suppresses. */
+:focus-visible {
+  outline: 2px solid var(--color-testron-blue-500);
+  outline-offset: 2px;
+}

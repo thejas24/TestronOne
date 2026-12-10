@@ -168,3 +168,21 @@ discovery repeated). Full detail: [FRONTEND_ARCHITECTURE_PLAN.md](../02-architec
 5173/5174 on the same host share one session, same mechanism as the existing P0-R01 finding).
 No dependency installed, no `apps/web` created, no backend/database change. FE-0.2 is the next
 sprint awaiting project-owner approval to begin.
+
+## FE-0.2 — Editable Frontend Foundation (2026-12-10, implemented, not committed)
+
+Approved and implemented: `apps/web` (`@testron/web`) scaffold — Vite 7 + React 19 + TypeScript
+5.9 + Tailwind CSS 4, React Router 7, TanStack Query 5, React Hook Form 7, TanStack Table 8,
+Zod 3.x, Vitest 4 + RTL 16; exact resolved versions, directory structure, API client design,
+and full validation results (87/87 backend, 15/15 frontend, clean typecheck/build) in
+[SESSION_HANDOVER.md](SESSION_HANDOVER.md#fe-01-approval-checkpoint-and-fe-02--editable-frontend-foundation-2026-12-10)
+and [LOCAL_SETUP.md](../05-operations/LOCAL_SETUP.md#fe-02--editable-frontend-foundation-2026-12-10).
+Recharts, dnd-kit, ExcelJS, Framer Motion deferred to their respective future sprints, per
+instruction — not installed. No backend/schema change, no seed execution, no recovered-frontend
+file touched. **Not committed** — awaiting project-owner review.
+
+**Carried-forward requirement — synthetic Sales user (unchanged from Sprint 0.2F):** no
+Sales-role account exists in `dev.local.sqlite`. Explicitly **not created during FE-0.2** per
+instruction. Must be created and verified **before FE-0.3C's role-specific acceptance
+testing** — tracked here as a prerequisite for that sprint, not a general backlog item to pick
+up whenever convenient.
