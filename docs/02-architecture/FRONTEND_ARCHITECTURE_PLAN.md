@@ -276,6 +276,77 @@ Applies to every module in section 13:
 - No `apps/web` work is committed until its own sprint's explicit review and
   approval, consistent with every other sprint in this project.
 
+## FE-0.1 Final Architecture Review (2026-12-10) — stack versions and sprint breakdown
+
+Builds on sections 1–14 above (not repeated). Baseline: commit `663586b` (Sprint 0.2F closure).
+Monorepo constraint confirmed by reading `package.json`/`apps/api/package.json` directly: root
+`engines.node >= 22` (installed: v24.18.0), workspace already on `typescript ^5.8.2`,
+`zod ^3.24.2`, `vitest ^4.1.11` — recommending matching majors below keeps `apps/web`
+consistent with `apps/api`/`packages/shared`, not a separate stack.
+
+### Recommended versions (none installed — pin at FE-0.2 implementation time)
+
+| Dependency | Version line | Essential now / deferred | Why |
+|---|---|---|---|
+| React | 19.x | Essential | Current stable; bundle inspection (section 3) only confirmed React 18-family chunk names from a minified bundle with no version string — 19 is the correct forward pick for new code, not a compatibility requirement with the recovered bundle, which stays untouched on its own 5173 server. |
+| TypeScript | 5.8.x (match `apps/api`) | Essential | Keeps one TS version across the monorepo; avoids the two-tsconfig drift CLAUDE.md's "extend existing modules" spirit warns against. |
+| Vite | 6.x or 7.x | Essential | Build tool; matches the bundle's inferred build signature (section 3). Pin the latest stable 6.x unless a specific 7.x feature is needed — no current requirement forces 7.x. |
+| Tailwind CSS | 4.x | Essential | Section 12 found no design-system vendor chunk in the recovered bundle, i.e. nothing to match — free choice. Tailwind 4's zero-runtime-chunk output is consistent with that bundle's single plain stylesheet, and avoids hand-rolling a token system from scratch. |
+| shadcn/ui | N/A (copied source, not a package version) | Essential, but scoped | Not an npm dependency — components are copied into `apps/web/src/components/ui`. Use it only for the small reusable primitives in section 5 (button, dialog, form field, table shell); do not adopt its full component catalog speculatively. |
+| React Router | 7.x (framework-agnostic "data mode", not the full Remix framework mode) | Essential | Matches section 9; current stable major. |
+| TanStack Query | 5.x | Essential | This *is* the "lightweight data-fetching/caching layer" section 7 recommended rather than hand-rolling one — maintained, well-known, satisfies the entity-scoped-cache-key requirement directly. |
+| React Hook Form | 7.x | Essential | Matches section 8's form-library recommendation. |
+| Zod | 3.x (match `apps/api`'s `^3.24.2`, not Zod 4) | Essential | Section 8 recommends sharing validation logic with `packages/shared` where practical — staying on the same major the backend already uses avoids a schema-shape mismatch between the two; do not upgrade the frontend to Zod 4 independently of the backend. |
+| TanStack Table | 8.x | Essential | Headless table logic for the single reusable data-table component (section 10); pairs with TanStack Query without a separate state-management library. |
+| Recharts | 2.x | Essential | Matches the bundle's existing `recharts-*` chunk (section 3) — same library, not a replacement, for the dashboard/report charts. |
+| Lucide React | latest (unpinned major, icon sets rarely break) | Essential | Lightweight icon set; no vendor chunk conflict since the bundle had no identifiable icon library chunk name. |
+| Vitest | 4.x (match `apps/api`'s `^4.1.11`) | Essential | One test runner across the monorepo; `apps/api` already proved this major works in this environment. |
+| React Testing Library | 16.x | Essential | Already present as a **devDependency of `apps/api`** (`^16.3.3` — unusual for a backend package, likely added for some rendering/PDF-template test; confirmed by reading `apps/api/package.json` directly). `apps/web` should declare its own copy at the same major rather than relying on the hoisted one, but this confirms no version-conflict risk. |
+| Framer Motion | match bundle's existing usage, 11.x/12.x | **Deferred** | Only needed where the recovered bundle used it (dashboard motion layer) — not essential for FE-0.2 (foundation) or most of FE-0.3B/C (data-heavy screens); add when the dashboard module is actually built (FE-0.3A), per section 5's "build once a second page needs it." |
+| dnd-kit | latest 6.x | **Deferred** | Only needed for `LeadBoard`'s drag-and-drop; add in FE-0.3B, not before. |
+| ExcelJS | latest 4.x | **Deferred** | Only needed for report/lead-list export; add in FE-0.3E. Avoids an unused heavy dependency sitting in `apps/web` from FE-0.2 onward. |
+
+No paid library or external service is required by anything above. All are MIT/permissive-licensed, matching the existing stack's dependency posture (no license review flagged in prior sprints for `apps/api`'s own dependencies).
+
+### Sprint-wise deliverables (FE-0.2 → FE-0.4)
+
+| Sprint | Deliverables | Depends on | Acceptance criteria |
+|---|---|---|---|
+| **FE-0.2 — Editable frontend foundation** | `apps/web` scaffold (Vite + React + TS + Tailwind, section 4's folder layout, `package.json`/`tsconfig.json`/`vite.config.ts` with the `/api` proxy to port 3001); the single API client request helper (section 6); the session/entity context provider sourced from `GET /me` (section 7); shadcn/ui primitives installed/copied (button, input, dialog, toast, table shell) with no page content yet; Vitest + RTL wired with one smoke test. | Sprint 0.2F closure (done) | `npm run dev -w @testron/web` serves an empty shell on 5174 without touching port 5173; a logged-in session from 5173 is visible on 5174 (confirms the cookie-sharing finding above, does not fix it); `npm run build`/`typecheck` clean; no page routes yet beyond a placeholder. |
+| **FE-0.3A — Shell, auth, dashboard, entity selector** | Login page; app shell (nav, user menu); entity selector **always visible, including when no entity is currently selected** (closes the FE-0.3A gap tracked in `BACKLOG.md`); dashboard (read-only, Recharts + Framer Motion added here per the deferred-dependency table above). | FE-0.2 | Login/logout round-trip matches the recovered frontend's behavior; entity selector never silently disappears (the specific defect being closed); dashboard figures match the recovered frontend for the same account/entity; side-by-side comparison per `FRONTEND_ARCHITECTURE_PLAN.md`'s existing acceptance criteria (section 14). |
+| **FE-0.3B — Leads and reminders** | `LeadListView`, `LeadBoard` (dnd-kit added here), lead detail/workspace (status, follow-up, activities, documents — using the shared upload/viewer components from section 11), reminders screen. | FE-0.3A | Same side-by-side parity check; lead creation/edit/reassignment/document upload all match recovered-frontend behavior and the already-passing backend security-test matrix (no new endpoint, no removed field, per section 14). |
+| **FE-0.3C — Masters and administration** | Products/masters, Entities admin, Users/Permissions admin. Includes the approved **entity-assignment-during-user-creation** usability addition (FE-0.3C requirement already tracked in `BACKLOG.md`) — a UI convenience only, the dedicated Access page is retained unchanged per that same tracked requirement. | FE-0.2 (can run parallel with FE-0.3B once shared components exist) | Entity-scoped product isolation, user role/module/entity-grant editing, and admin-removal-protection UX (reflecting the already-resolved P0-002/P0-003 backend behavior) all verified against the recovered frontend. |
+| **FE-0.3D — Existing quotations** | `QuotationWizardPage` (multi-step), `QuotationSheetsPage`/preview. Reuses Leads module for lead-scoping. | FE-0.3B | Draft save, preview, submit, and revision-start flows match the recovered frontend and the existing backend contract exactly — no quotation-engine change (explicitly out of scope, matches CLAUDE.md's hold on quotation-module enhancements). |
+| **FE-0.3E — Reports and documents** | ReportsPage/ReportTabBody/EditAuditPage (ExcelJS export added here); centralized document viewing beyond per-lead attachments, within the current backend's existing document endpoints only (no Document Management module redevelopment — that remains a separate, unapproved future-module item per `FUTURE_MODULES.md`). | FE-0.3B, FE-0.3D | Report exports match recovered-frontend output for the same date range/account; edit-audit log viewer reflects existing `EditAuditLog` data only (no new audit-trail capability — that gap is a separate, already-tracked pre-production requirement, not fixed here). |
+| **FE-0.4 — Integration and acceptance** | Full side-by-side parity pass across every module above; role-specific acceptance testing — **including a verified synthetic Sales-role user**, closing the discrepancy recorded in Sprint 0.2F (`P0_RISK_REGISTER.md`/`SESSION_HANDOVER.md`: no Sales-role account currently exists in `dev.local.sqlite`); explicit test of the shared-session-across-tabs/ports behavior documented above and in P0-R01; project-owner manual acceptance sign-off. | All of FE-0.3A–E | Mirrors the structure of the already-completed Sprint 0.2F manual acceptance checklist, extended to the new frontend; no regression in the existing 87/87 automated backend security suite; project owner explicit sign-off before any cutover discussion (cutover itself — retiring port 5173 — is not in scope for FE-0.4 and needs its own future approval). |
+
+FE-0.2 and FE-0.3A do not duplicate work: FE-0.2 builds the scaffold, proxy, API client and
+context/provider plumbing with **no page content**; FE-0.3A is the first sprint to build an
+actual page (login/dashboard) on top of that plumbing.
+
+### Estimated complexity (relative, not time-boxed — no estimation methodology was requested beyond relative sizing)
+
+| Sprint | Complexity | Why |
+|---|---|---|
+| FE-0.2 | Low | Scaffolding and plumbing only, well-defined by sections 4/6/7 above; no business logic. |
+| FE-0.3A | Medium | First real page, must get the entity-selector-always-visible requirement and session/entity context right — mistakes here propagate to every later sprint. |
+| FE-0.3B | High | Largest page count (section 1), drag-and-drop, document handling, highest API surface (`leads.ts` + `leadWorkspace.ts`). |
+| FE-0.3C | Medium | Several admin screens, but each is a straightforward CRUD-over-table pattern once the shared data-table/form components exist. |
+| FE-0.3D | High | Multi-step wizard state, PDF/HTML preview integration, revision semantics — the most stateful single feature in the inventory. |
+| FE-0.3E | Medium | Mostly read-only (reports) plus one export integration (ExcelJS); edit-audit viewer is a simple table. |
+| FE-0.4 | Medium | Not new feature work, but breadth of manual verification across every module, plus closing the Sales-user gap and the cross-port session test, make it more than a formality. |
+
+### Known frontend requirements addressed above
+
+All six items from this review's own instructions are now explicitly placed: entity selector
+always visible (FE-0.3A), revoked/inactive entity access handling (already a backend behavior
+per Sprint 0.2E.2/0.2E.3 — FE-0.3A must render the existing 403s without a misleading fallback,
+not invent new backend logic), no misleading entity context (same), entity assignment during
+user creation while retaining the Access page (FE-0.3C, already tracked), role-specific
+acceptance testing with a verified synthetic Sales user (FE-0.4 — gap, not yet created; creating
+it is a Task-4-style seed action requiring its own approval, not done in this review), explicit
+cross-tab/cross-port session review (documented above, FE-0.4 verification step).
+
 ## Not addressed in this document
 
 - Styling/breakpoint specifics (section 12) — require runtime inspection, not architecture planning.

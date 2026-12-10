@@ -69,16 +69,36 @@
    be this already-known, already-documented limitation rather than a new
    frontend bug.
 
+## Session-cookie sharing — confirmed by source review (FE-0.1 final review, 2026-12-10)
+
+Read `apps/api/src/app.ts`'s session configuration directly rather than leaving this as an
+assumption: `cookie: { httpOnly: true, sameSite: "lax", secure: ..., maxAge: ... }` sets
+**no `domain` and no `path`** attribute. Per cookie-scoping rules (RFC 6265), a cookie with no
+`domain` is host-only (defaults to the request host, `127.0.0.1`) and is **never scoped by
+port** — ports 5173 and 5174 on the same host share the same cookie jar entry for
+`testron.sid` regardless of which dev server's proxy forwarded the `Set-Cookie`. **Confirmed:
+logging in on one port logs the browser in on the other too**, identically to the existing
+documented cross-tab sharing (P0-R01, `ENTITY_SECURITY_MODEL.md`/G-07) — this is the same
+mechanism, not a new one. Do not assume otherwise when running both frontends side by side.
+
+CORS is configured with a single fixed `origin` (`cors({ origin: webOrigin, credentials: true
+})`, `WEB_ORIGIN=http://127.0.0.1:5173` in `apps/api/.env`) — a browser request made *directly*
+from `apps/web` on 5174 to the backend on 3001 would be rejected by CORS. This is not a
+practical problem as long as `apps/web`'s own dev server (Vite) proxies `/api/*` to the backend
+server-side, the same pattern `scripts/local-frontend-server.mjs` already uses for port 5173 —
+the browser then only ever talks to its own origin (5174), and CORS never comes into play. If
+`apps/web`'s dev server is ever pointed at the backend without that proxy, `WEB_ORIGIN` would
+need a second allowed origin or a CORS config change — a backend change, out of scope for a
+frontend sprint, and not needed if the proxy pattern is followed.
+
 ## Recommendation
 
 Proceed with the proposed 5173/5174 configuration once `apps/web` exists
-(Sprint FE-0.2 or later, not yet approved): no backend or session
-configuration change is needed to support it. Before the first side-by-side
-session, confirm the session-cookie sharing behavior empirically (open both
-ports in one browser, log in on one, check `GET /me` on the other) rather
-than assuming either way — this is a 5-minute verification step for whichever
-sprint first exercises both frontends together, not a reason to delay
-approving this configuration now.
+(Sprint FE-0.2 or later): no backend or session configuration change is needed, provided
+`apps/web`'s dev server proxies `/api/*` server-side (same pattern as the existing recovered-frontend
+server). For independent testing without cross-port session interference, use two separate
+browser profiles (or one normal + one private window) — confirmed necessary above, not merely
+a precaution.
 
 The recovered frontend (port 5173) stays unchanged and operational
 throughout — nothing in this configuration proposes modifying

@@ -157,3 +157,14 @@ for this discrepancy against the closure brief. `apps/api/uploads-local/` added 
 
 Foundation accepted for continued local development, not certified production-ready. FE-0.2+
 remains on hold; next approved activity is FE-0.1 final architecture review.
+
+## FE-0.1 Final Architecture Review (2026-12-10) — planning only, no code
+
+Completed the final frontend architecture review on top of the existing FE-0.1 plan (no
+discovery repeated). Full detail: [FRONTEND_ARCHITECTURE_PLAN.md](../02-architecture/FRONTEND_ARCHITECTURE_PLAN.md#fe-01-final-architecture-review-2026-12-10--stack-versions-and-sprint-breakdown)
+(stack versions, sprint-by-sprint deliverables FE-0.2 through FE-0.4, complexity estimates) and
+[FRONTEND_PARALLEL_DEV.md](../02-architecture/FRONTEND_PARALLEL_DEV.md#session-cookie-sharing--confirmed-by-source-review-fe-01-final-review-2026-12-10)
+(confirmed by source review, not assumption: the session cookie is **not** port-scoped — ports
+5173/5174 on the same host share one session, same mechanism as the existing P0-R01 finding).
+No dependency installed, no `apps/web` created, no backend/database change. FE-0.2 is the next
+sprint awaiting project-owner approval to begin.
