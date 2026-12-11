@@ -68,21 +68,46 @@ FE-DS.2B (shared component migration) is COMPLETE and COMMITTED
 (`54aab36`).
 
 FE-DS.2C (premium authentication, application shell, grouped
-navigation, My Profile redesign) is COMPLETE as of a 2026-12-11
-closure round, independently reviewed and approved for visual
-direction. A follow-up closure round fixed a reviewer-identified
-isolation gap in the dev-only visual test harness (it previously
-relied on a tester not clicking Save; it now structurally blocks
-every real network call, real localStorage write, and out-of-
-workspace navigation), fixed a dark-mode contrast defect, and
-reconciled the evidence package. Regression: 88/88 frontend,
-87/87 backend. IMPLEMENTED, local Git checkpoint pending/complete
-per `docs/06-planning/DECISION_LOG.md`'s most recent entries —
-see `SESSION_HANDOVER.md` for the full record. FE-DS.3, FE-DS.4,
-and FE-0.3B (Leads and Reminders) have NOT started.
+navigation, My Profile redesign) is COMPLETE and COMMITTED
+(`7286bea`, on top of `7d8812f`), independently reviewed and
+approved for visual direction.
 
-Do not begin FE-DS.3, FE-DS.4, FE-0.3B, or any other new frontend
-sprint, without the project owner's explicit approval.
+FE-DS.3-preflight's dev-visual-harness lifecycle fix is superseded:
+the harness itself has since been REMOVED from the application
+router entirely (see FE-DS.3 below), per the second independent
+review's final safety decision, so the lifecycle-safety fix this
+section used to describe no longer applies to any code that ships.
+
+FE-DS.3 (interactive dashboard: KPI cards, a lead-distribution
+doughnut chart via Recharts 3.11.3 + a shadcn/ui Radix chart
+wrapper, a real open-leads preview table, preserved follow-ups/
+activity cards) went through three independent-review rounds
+(85/100, then 87/100) and is now APPROVED FOR CLOSURE and
+COMMITTED LOCALLY as of 2026-12-11 — see
+docs/06-planning/DECISION_LOG.md for the commit hash. Round 2 made
+ten corrections (currency totals WITHHELD rather than shown as
+"approximate"; a second real chart CSS-scoping bug fixed; KPI
+deltas separating numeric direction from favorability; richer
+activity/follow-up fields; the dev-only visual harness REMOVED from
+the real router, replaced by a separate, non-bundled fixture-
+preview entry with no global patching). Round 3 made five final
+corrections (legend labels no longer truncate; the chart tooltip
+shows the actual percentage; both pipeline-value labels stay
+visible with an "Unavailable" indicator each, not one combined
+block; the `react-is` override narrowed from package-wide to
+`recharts`-scoped only, after the broad version was found to bump
+an unrelated `pretty-format` dev dependency; a stale comment
+corrected). Final regression: 98/98 frontend, 87/87 backend, clean
+build/typecheck, both the removed harness and the new fixture-
+preview entry confirmed absent from the production bundle. The
+pipeline/forecast currency limitation itself (see
+docs/06-planning/BACKLOG.md's FE-DS.3 entry) is still carried into
+the planned CRM restructuring sprint, since fixing it needs a
+backend change outside this sprint's scope. FE-DS.4 and FE-0.3B
+(Leads and Reminders) have NOT started.
+
+Do not begin FE-DS.4, FE-0.3B, or any other new frontend sprint,
+without the project owner's explicit approval.
 
 All existing security restrictions below remain in force
 without exception.

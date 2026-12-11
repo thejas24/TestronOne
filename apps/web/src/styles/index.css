@@ -206,6 +206,9 @@
   --color-chart-3: var(--chart-3);
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
+  /* FE-DS.3: LEAD_STATUSES has 7 members; the shadcn scaffold only shipped 5 chart swatches. */
+  --color-chart-6: var(--chart-6);
+  --color-chart-7: var(--chart-7);
 
   --color-success-foreground: var(--success-foreground);
   --color-success-surface: var(--success-surface);
@@ -272,6 +275,8 @@
   --chart-3: var(--color-status-warning);
   --chart-4: var(--color-status-danger);
   --chart-5: var(--color-neutral-400);
+  --chart-6: var(--color-testron-blue-300);
+  --chart-7: var(--color-testron-blue-700);
 
   /*
    * Status foreground/surface/border — independent-audit correction. The plain

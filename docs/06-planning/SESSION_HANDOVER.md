@@ -1111,3 +1111,380 @@ Use existing Markdown documentation as the
 starting point for every future session.
 
 Update this handover after each completed milestone.
+
+## FE-DS.3-preflight and FE-DS.3 (2026-12-11) — "Interactive Dashboard Implementation"
+
+Second independent-review round, following FE-DS.2C's closure commit (`7286bea`).
+
+### 1. Dev-harness lifecycle safety (preflight correction)
+
+A second review of `dev-visual-harness-page.tsx` found the prior round's isolation (module-scope
+`installHarnessFetch`/`installHarnessStorageIsolation`, called from a `useState` lazy initializer)
+still had three problems:
+- The `useState` initializer is a render-time side effect, and the whole app is wrapped in
+  `<StrictMode>` (`main.tsx`), which deliberately double-invokes render functions in development
+  to surface exactly this class of bug.
+- The storage patch captured `window.localStorage.getItem`/`setItem` **bound** to
+  `window.localStorage` and patched `Storage.prototype`, which `sessionStorage` also uses — any
+  `sessionStorage` call made while the harness was active would have been silently redirected to
+  the bound `localStorage` reference instead.
+- The fetch mock was installed from a `useEffect`, not an independently-established guarantee
+  against a future descendant's own mount-time request.
+
+Fix (all in `dev-visual-harness-page.tsx` + the route's own `loader` in `router.tsx`):
+- `installHarnessIsolationForRoute()` is now called from the `/dev/visual-harness/*` route's
+  react-router `loader`, which runs once per navigation, strictly before the route's element
+  renders, and is plain async JS outside React's render cycle — immune to `<StrictMode>`'s
+  render double-invocation. The harness page's own `useEffect` symmetrically re-installs
+  (idempotent no-op in the normal case) and restores on cleanup, so `<StrictMode>`'s
+  development-only mount→cleanup→remount effect simulation settles back to "installed" rather
+  than leaving the override torn down.
+- The storage patch now keeps `Storage.prototype.getItem`/`setItem` **unbound**, delegates with
+  `original.call(this, key)` (the real caller's receiver), and only redirects to the fixture's
+  in-memory map when `this === window.localStorage` *and* the key is one of the two isolated
+  keys — every `sessionStorage` call, and every non-isolated `localStorage` key, is completely
+  unaffected in every code path.
+- 7 tests (`dev-visual-harness-page.test.tsx`): the existing 5 plus a `<StrictMode>` mount test
+  and a restore-identity + remount test (asserts `Storage.prototype.getItem`/`setItem` are the
+  exact original function references after unmount, and that a second mount/unmount cycle still
+  balances correctly) and a `sessionStorage`-untouched test.
+- Verified: production build still emits no chunk referencing this file (grepped `dist/assets/
+  *.js` and `index.html` for the file's own distinctive strings — zero matches), same as before.
+
+Committed separately and first, as its own small commit (`7286bea`), per the brief's explicit
+"create a separate small local safety-fix commit only after the focused tests pass" instruction.
+
+### 2. Dashboard parity audit (no invented metrics)
+
+Read `apps/api/src/lib/dashboardStats.ts`, `pipelineValue.ts`, the `DashboardStats` shared type,
+`dashboard-page.tsx`/`.test.tsx`, and the Lead/Quotation Prisma schema directly, rather than
+repeating any earlier claim about parity.
+
+**Already available from the backend, not previously rendered:** `managerKpis.wonThisMonth`/
+`lostThisMonth` (each with `current`/`previous`/`delta`), `managerKpis.winRatePercent` (already
+`null`-aware server-side — only computed when `closedThisMonth > 0`), `dashboard.openLeads` (up
+to 5 real `Lead` records, company/contact/status/owner/next-follow-up all present on the shared
+`Lead` type, already excluding `won`/`lost` server-side), `dashboard.leadsByStatus` (all 7
+`LEAD_STATUSES`, zero-count ones included as `{ count: 0 }` rows, not omitted).
+
+**Genuine backend/API limitation (not fixable this sprint — no backend change authorized):**
+`pipelineValueReport.ts` sums `Quotation.grandTotal` across every open lead's first quotation
+without checking the quotations share one currency. `Quotation.currency` (schema.prisma) is a
+free-text field with no entity-level default enforced — `quotationDefaults.ts` itself sets
+`currency: "USD"` for one entity's quotation template and `currency: "INR"` for another, directly
+contradicting any "UAE → AED" / "India → INR" assumption. The `DashboardManagerKpis` type carries
+no currency field at all for `openPipelineValue`/`weightedForecast`. Documented as a known
+limitation (see `DECISION_LOG.md` and `BACKLOG.md`'s FE-DS.3 entry) and carried into the planned
+CRM restructuring sprint rather than guessed at.
+
+### 3. Chart dependency
+
+Installed `recharts@3.11.3` (exact stable version, confirmed via `npm view recharts versions`)
+scoped to `apps/web` only (`npm install recharts@3.11.3 --workspace=@testron/web`, no `--force`,
+no `--legacy-peer-deps`, no unrelated upgrade). Its `peerDependencies` (`react`/`react-dom`/
+`react-is`: `^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0`) are satisfied by the installed React
+`19.2.8` without any override; `npm ls react react-dom` after install shows every consumer still
+deduped to `19.2.8` (recharts pulls its own `react-is@19.3.1`, which does not need to equal
+react's own version — only be peer-compatible, which it is). Only `apps/web/package.json` and the
+root lockfile changed (`git diff --stat` confirmed); no core package resolution in `apps/api` or
+`packages/shared` was touched. A trimmed version of the official shadcn/ui Radix chart wrapper
+(`ui.shadcn.com/docs/components/radix/chart`) was hand-written at
+`apps/web/src/components/ui/chart.tsx` — only `ChartContainer`/`ChartTooltipContent`/
+`ChartLegendContent`, not the upstream file's bar/line/area helpers this sprint's single doughnut
+does not need.
+
+### 4–9. Dashboard composition
+
+`dashboard-page.tsx` rewritten (same route, same `useQuery` entity-tagged cache key, same
+loading/error/empty-entity states preserved exactly): 6 KPI cards (open leads, overdue/due-today
+follow-ups, won/lost this month with MoM deltas, win rate with an explicit "No closed deals yet"
+state instead of a fabricated 0%), a pipeline-value card with the currency-uncertainty disclaimer
+above, a lead-distribution doughnut chart (all 7 statuses in the legend including zero-count
+ones, an accurate total, a text-equivalent legend alongside the chart, theme-aware `--chart-1..7`
+colors — extended from 5 to 7 swatches in `index.css` since `LEAD_STATUSES` has 7 members — a
+Recharts `<Tooltip>`, and `prefers-reduced-motion` respected via a new shared
+`usePrefersReducedMotion` hook disabling `isAnimationActive`), a real open-leads preview table
+(company/contact/status badge/owner/next-follow-up, plain text rows — no drill-down links, since
+Leads stays Coming Soon this sprint), and the existing follow-ups-due/recent-activity cards
+preserved. Login, sidebar, header, and My Profile were not touched.
+
+### 11. Data correctness and entity isolation
+
+No backend, shared-package, or database changes. The dashboard query's existing entity-tagged
+`queryKey` and `SessionProvider`'s existing `removeQueries` on a successful entity switch (both
+pre-existing, unmodified) already prevent a stale previous-entity figure from appearing — verified
+with a new test that switches the fixture session's active entity mid-render and asserts the old
+entity's KPI figure is never shown.
+
+### 12. Performance (measured, not estimated, where a browser trace was used)
+
+Fresh `npm run build -w @testron/web` after installing Recharts and the dashboard rewrite:
+
+| Asset | Before (FE-DS.2C) | After (FE-DS.3) |
+|---|---|---|
+| Entry JS (`index-*.js`) gzip | 148.33 KB | 148.48 KB |
+| `dashboard-page-*.js` gzip (includes all of Recharts) | 1.45 KB | 114.50 KB |
+| CSS raw | 43.80 KB | 46.14 KB |
+| CSS gzip | 8.58 KB | 8.88 KB |
+
+Recharts' entire cost landed in the dashboard-only chunk, not the entry bundle — grepping every
+other `dist/assets/*.js` for `recharts`/`PieChart` returned zero matches. **Measured** (not
+build-file-estimated): a live network trace against `vite preview` (port 5191, the existing
+`preview-web` launch config) at `/login` listed only `login-page-*.js`, `label-*.js`,
+`button-*.js`, `auth-layout-*.js`, `eye-*.js`, plus the entry `index-*.js` — no `dashboard-page`
+or `recharts` chunk, confirming the code-split architecture holds in a real served build, not
+just in the build tool's own chunk list. CSS raw grew ~2.3 KB past the documented 45 KB target —
+two new `--chart-6`/`--chart-7` tokens plus the open-leads table's utility classes; not deleted,
+since both are genuinely used, not decorative.
+
+### 13. Regression
+
+- Frontend: 97/97 (`npm run test -w @testron/web`) — the prior 88 plus 2 new harness-lifecycle
+  tests and 7 new dashboard tests (won/lost deltas + undefined win rate, currency-disclaimer
+  presence with no "AED"/"INR" text, chart zero-data state, chart legend completeness including a
+  zero-count status, open-leads preview real-field rendering + its own empty state, and the
+  entity-switch no-stale-data check).
+- Backend: 87/87 (`npm run test:security -w @testron/api`), unmodified — no backend file changed.
+- Typecheck: clean (`npm run typecheck -w @testron/web`).
+- Production build: clean, Recharts isolated to the dashboard chunk (see above); dev-visual-
+  harness chunk still absent (same grep check as every prior round).
+- Dependency consistency: `npm ls react react-dom react-is recharts` shows every consumer
+  deduped to `react@19.2.8`/`react-dom@19.2.8`; only `apps/web/package.json` and the root
+  lockfile changed.
+- DB integrity (read-only `sqlite3`): `PRAGMA integrity_check` → `ok`; `PRAGMA foreign_key_check`
+  → no rows (no violation). Row counts unchanged (`Entity` 2, `User` 2, `Lead` 16, `Quotation` 4).
+
+### Restrictions respected
+
+No backend or database changes (confirmed via `git status --porcelain` — zero files under
+`apps/api`/`packages/shared`/`apps/api/prisma` touched). No Leads/Reminders/other business-module
+implementation (the open-leads preview is read-only, non-interactive rows). No Motion for React,
+no additional icon library (Lucide only). No production/GCP access. No Git remote/push. FE-DS.3
+is implemented but **not committed** — awaiting this independent review, per the brief's "No
+FE-DS.3 implementation commit until independent review" instruction. No FE-DS.4 work begun.
+
+## FE-DS.3 closure corrections (2026-12-11) — independent review round 2 (85/100, conditionally approved)
+
+Ten targeted corrections, against the same uncommitted `7286bea` checkpoint.
+
+### 1. Financial correctness — totals withheld, not "approximate"
+
+The reviewer's correction: a mixed-currency sum is not a meaningful number at all, so calling it
+"approximate" (the prior round's wording) was itself wrong — it implied a real figure in some
+single unit. `dashboard-page.tsx`'s pipeline-value card no longer renders `openPipelineValue`/
+`weightedForecast` at all; it shows a "Currency verification required" state explaining why the
+numbers are withheld. New test (`dashboard-page.test.tsx`): asserts the raw numbers are absent
+from the DOM and the word "approximate" is not used to describe them.
+
+Also checked, per the reviewer's request, whether `pipelineValueReport()`'s unordered
+`quotations: { take: 1 }` (no `orderBy`) is a selection bug: **verified not a bug** —
+`Quotation.leadId` is `@unique` in `schema.prisma`, so a lead has at most one quotation row;
+there is never more than one candidate to pick between. Recorded as `P0-R05` in
+`P0_RISK_REGISTER.md` (checked and found correct, not a defect).
+
+### 2. Chart CSS scoping bug, enlargement, centered total, legend alignment
+
+Found and fixed a second real bug, independent of the earlier black-fill one: `ChartContainer`
+defined its `--color-<key>` CSS variables only on its own chart-sizing `<div>`, while
+`ChartLegendContent` was rendered as a plain sibling of that div in `dashboard-page.tsx` — outside
+the variables' scope, so the legend's swatch dots never resolved to a real color (only the chart
+itself, inside `ChartContainer`, picked them up). Fixed in `chart.tsx` by splitting the component
+in two: `ChartColorScope` (defines the variables, must wrap both the chart and the legend) and a
+slimmer `ChartContainer` (sizing + `ResponsiveContainer` only, no longer takes `config`).
+`dashboard-page.tsx`'s `LeadDistributionChart` now wraps both under one `ChartColorScope`.
+
+Also: the doughnut is larger (`outerRadius` 85%→92% of a wider `max-w-[280px]` container, up from
+220px), the total lead count is centered inside the ring via an absolutely-positioned overlay
+(verified live — Recharts' own SVG does not reserve this space, so the overlay is `pointer-
+events-none` and purely visual), the legend is a single aligned column (`justify-between` per
+row) instead of the previous two-column grid that wrapped awkwardly at its actual rendered width,
+and a footnote ("Percentages are rounded and may not add up to exactly 100%") was added. Each
+`<Cell>` carries its own `aria-label` (status, count, percentage) for a screen reader inspecting
+the SVG directly. Live-verified via a browser: Recharts' Pie exposes exactly ONE focusable tab
+stop for the whole chart (its own built-in accessibility layer, not per-cell) — a `tabIndex` set
+on an individual `<Cell>` is overridden back to `-1` by Recharts' own rendering. This is recorded
+as a genuine, honestly-flagged tooling limitation, not claimed as full per-slice keyboard
+interaction; the same data is always available non-visually via the legend regardless.
+
+### 3. KPI delta semantics — direction vs favorability separated
+
+The prior round negated the lost-deal delta before rendering it, so a real *increase* in lost
+deals (bad) displayed as a downward green arrow — a sign flip that hid the actual direction.
+Replaced with a `DeltaIndicator` that renders the arrow from the **raw** delta's sign (up if the
+count rose, down if it fell — a fact about the number) and picks its **color** from a separate
+`favorableDirection: "increase" | "decrease"` per KPI (`won` → `"increase"`, `lost` →
+`"decrease"`), so a rising lost-deal count now correctly shows an upward arrow in the danger
+color, and a falling one shows a downward arrow in the success color. Zero change renders "No
+change vs last month" with neither arrow nor color. Three new tests cover positive, negative, and
+zero deltas, including the specific lost-deal-increase case the reviewer called out.
+
+### 4. Follow-ups and recent activity
+
+Recent activity now shows a contextual Lucide icon per `ActivityType` (note/call/email/meeting/
+status_change/follow_up_change), the summary, the lead's customer name, the creator's name, and a
+locale-formatted date+time — all from fields the backend already returns (`DashboardActivity`),
+server order preserved, nothing invented. Follow-up rows now carry an "Overdue"/"Due today"
+`StatusBadge` computed client-side from `nextFollowUpAt`, mirroring the backend's own bucket rule
+(`reminderBuckets.ts`'s `classifyFollowUp`: before now → overdue, same calendar day → due today)
+rather than inventing a new one. Open-leads preview stays read-only (unchanged).
+
+### 5. react-is version alignment
+
+Added `"overrides": { "react-is": "19.2.8" }` to the root `package.json` (the only new dependency
+entry; no `--force`/`--legacy-peer-deps`/React upgrade). `npm ls react-is` now shows
+`recharts@3.11.3`'s own `react-is` resolving to exactly `19.2.8`, matching the installed
+`react@19.2.8` exactly, as the official Recharts installation docs ask for. The unrelated
+`react-is@17.0.2` pulled in by `@testing-library/dom`'s own `pretty-format` dependency (a
+dev/test-only transitive dependency, nothing to do with Recharts or the app bundle) is untouched
+by this override and out of scope. `npm ls react react-dom` still shows every consumer deduped to
+`19.2.8`; `git diff --stat` shows only `package.json`/`package-lock.json` changed (plus the
+already-present `recharts` line in `apps/web/package.json` from the prior round).
+
+### 6. Dev harness removed from the real router
+
+Per the reviewer's final safety decision, `/dev/visual-harness` is gone: `dev-visual-harness-
+page.tsx` and its test file are deleted, and `router.tsx`'s `devOnlyRoutes` no longer references
+them (the `/dev/design-system` and `/dev/design-vision` routes are untouched). No further
+incremental fix was made to the removed global-patching approach.
+
+In its place, a **separate, non-bundled** development entry was added:
+`apps/web/fixture-preview.html` + `src/fixture-preview-main.tsx`. It is not referenced by
+`index.html`, not in `router.tsx`, and not in `vite.config.ts`'s build input (which defaults to
+`index.html` only) — confirmed absent from every production build this round by grepping
+`dist/assets/*.js`/`dist/index.html` for its own distinctive strings. It installs **no global
+patch of any kind**: the dashboard query's cache is seeded directly with fixture data under
+`staleTime: Infinity` (so `DashboardPage` never issues a real network request — there is nothing
+to mock), and the session value is a plain object passed straight to `SessionContext.Provider`
+(now exported again, for exactly this one legitimate use, with an accurate doc comment). Live-
+verified in a browser (both light and dark): dashboard renders correctly with no network error,
+chart colors resolve, hover/focus tooltip works, keyboard-focus limitation reproduced and
+confirmed as described in item 2.
+
+Component-level fixture tests (`dashboard-page.test.tsx` and the rest of the 94-test suite) are
+the sprint's actual regression coverage, as the reviewer asked; the 7 tests the removed harness
+had are gone, and the dashboard's own test file grew from 12 to 16 (net: 97 baseline − 7 removed
++ 4 new dashboard tests = 94).
+
+### 7. Visual quality
+
+No changes to login, the animated extruder, the sidebar/header, or My Profile. Pipeline-value
+card's layout changed only because its numeric content was replaced by the withholding state
+(item 1) — not a separate whitespace pass.
+
+### 8–9. Final verification and performance
+
+- Frontend: 94/94 (`npm run test -w @testron/web`) — see item 6's arithmetic for why the count
+  moved from the documented 97.
+- Backend: 87/87 (`npm run test:security -w @testron/api`), unmodified.
+- Typecheck: clean.
+- Production build: clean; grep confirms no chunk for the removed harness OR the new fixture-
+  preview entry.
+- DB integrity (read-only `sqlite3`): `PRAGMA integrity_check` → `ok`; `PRAGMA foreign_key_check`
+  → no rows.
+- Bundle measurements (rebuilt after all corrections): entry JS 148.49 KB gzip (unchanged), CSS
+  46.24 KB raw / 8.90 KB gzip (unchanged from the prior round's accepted budget deviation),
+  `dashboard-page-*.js` 115.57 KB gzip (+1 KB from the larger chart/icon code, negligible).
+  Measured via `vite preview`: `/login` still does not fetch the dashboard or Recharts chunk.
+- Live-verified in the browser (fixture-preview entry, light + dark): reduced-motion respected
+  (`usePrefersReducedMotion`, unchanged from the prior round), chart hover/focus tooltip works,
+  currency withholding renders, KPI favorability colors render correctly for both a rising-won
+  and a falling-lost delta (both green, as intended).
+- Entity-switch stale-data prevention: covered by the existing passing unit test; no live two-
+  entity demonstration was repeated this round (unchanged mechanism, not touched this round).
+
+### Restrictions respected
+
+No backend or database changes. No authentication/authorization changes. No Leads/Reminders
+implementation. No Motion for React. No unrelated dependency upgrade (the one new `package.json`
+entry is the `react-is` override item 5 explicitly asked for). No production/GCP access. No Git
+remote/push. **FE-DS.3 still not committed** — awaiting this round's final independent review
+sign-off. No FE-DS.4 work begun.
+
+## FE-DS.3 final closure (2026-12-11) — independent review round 3 (87/100, approved for closure)
+
+Five targeted corrections against the same checkpoint, then a local commit.
+
+1. **Chart legend truncation removed.** `ChartLegendContent`'s label no longer has `truncate`;
+   rows use `flex-wrap` so "Follow-up Scheduled"/"Quotation Released" wrap onto a second line at
+   narrower widths instead of being cut off, with the count staying flush right via
+   `justify-between`. New test: asserts neither label's className matches `truncate`.
+2. **Tooltip percentage added.** `ChartTooltipContent` now takes a `total` prop (the same total
+   `ChartLegendContent`/the center label already compute — passed through, never recomputed) and
+   renders "`N leads (P%)`" instead of just the count. New test (`chart.test.tsx`) asserts the
+   exact percentage string.
+3. **Currency warning simplified — both labels stay visible.** The pipeline-value card no longer
+   replaces both figures with one combined "Currency verification required" block. It now shows
+   "Open pipeline value" and "Weighted forecast" as their own labeled rows, each with an
+   "Unavailable" value, plus one shorter warning line below. Test updated to assert both labels
+   and two "Unavailable" values render, with the raw numbers and the word "approximate" absent.
+4. **`react-is` override narrowed and the lockfile mismatch fixed.** The override is now scoped
+   to `recharts` specifically (`"overrides": { "recharts": { "react-is": "19.2.8" } }`), not
+   package-wide — verified live: a package-wide override, once actually applied via a full
+   dependency re-resolution, forced `pretty-format`'s own `react-is` (a `@testing-library/dom`
+   dev dependency, nothing to do with Recharts) from its correct `17.0.2` up to `19.2.8`, flagging
+   it `invalid` against its own declared `^17.0.1` range — exactly the unrelated-package risk the
+   review flagged. A genuine npm tooling quirk was found along the way: neither a plain
+   `npm install` nor `npm install --package-lock-only` re-resolves an existing package against a
+   newly-added/changed `overrides` entry at all (confirmed by reproducing from a fully clean
+   `node_modules` + lockfile delete, which did pick up a BROAD override but, separately, also
+   silently bumped `react`/`react-dom` to `19.3.1` — an unrelated version change this sprint
+   forbids). The fix that worked without either problem: `npm update react-is` after the scoped
+   override was in place — it re-resolves only that one package, respects the scope, and leaves
+   `react`/`react-dom` and every other dependency untouched (verified: `git diff --stat` shows
+   only `package.json`/`package-lock.json`/the already-present `recharts` line in
+   `apps/web/package.json`; `npm ls react-is --all` shows `recharts` at `19.2.8 overridden` and
+   `pretty-format` still at its own correct `17.0.2`).
+5. **Stale `ChartContainer`-owns-colors comments corrected.** The top-of-file doc comment and
+   `ChartContainer`'s own now correctly describe `ChartColorScope` as the CSS-variable owner,
+   matching the split made in round 2.
+
+**Fixture-preview scope documented**, per the review's request: `fixture-preview-main.tsx`'s top
+comment now states explicitly that cache-seeding is sufficient only because `DashboardPage` never
+calls `fetch` once its cached data exists, and is NOT a general-purpose API isolation mechanism —
+a page with mutations or additional un-seeded queries would make a real network call through this
+entry, and would need a different, explicitly-scoped approach instead of extending this trick.
+
+### Final verification
+
+- Frontend: 98/98 (`npm run test -w @testron/web`) — 94 (round 2's count) + 1 legend-truncation
+  test + 3 new `chart.test.tsx` tests (tooltip percentage, tooltip-inactive, legend-no-truncation).
+- Backend: 87/87 (`npm run test:security -w @testron/api`), unmodified — no backend file changed.
+  (A `prisma generate` re-run was needed after the dependency work's full `node_modules`
+  reinstalls removed the generated client; this is local tooling state, not a source change.)
+- Typecheck: clean.
+- Production build: clean; both the removed harness and the new fixture-preview entry confirmed
+  absent from `dist/assets/*.js`/`dist/index.html`.
+- Dependency consistency: `npm ls react-is --all` — `recharts` → `19.2.8 overridden`,
+  `pretty-format` → `17.0.2` (its own, unaffected); `npm ls react react-dom` — every consumer
+  still `19.2.8`/`19.2.8`, no `invalid`/`UNMET` entries.
+- DB integrity (read-only `sqlite3`): `PRAGMA integrity_check` → `ok`; `PRAGMA foreign_key_check`
+  → no rows. Row counts unchanged: `Entity` 2, `User` 2, `Lead` 16, `Quotation` 4.
+
+### Bundle measurements (final)
+
+| Asset | Round 2 | Round 3 (final) |
+|---|---|---|
+| Entry JS (`index-*.js`) gzip | 148.49 KB | 148.48 KB |
+| `dashboard-page-*.js` gzip | 115.57 KB | 115.49 KB |
+| CSS raw | 46.24 KB | 46.33 KB |
+| CSS gzip | 8.90 KB | 8.94 KB |
+
+Full-resolution screenshots and complete initial-login network measurements remain carried into
+FE-DS.4, per this round's explicit instruction.
+
+### Retained, unresolved limitations (carried forward, not fixed this sprint)
+
+- Pipeline/weighted-forecast multi-currency aggregation (backend change needed, out of scope).
+- Per-slice chart keyboard navigation (Recharts' own accessibility layer gives one tab stop for
+  the whole chart, not one per cell — see round 2's notes).
+- Live two-entity browser demonstration of the entity-switch stale-data guard (covered by a
+  passing automated test; not re-demonstrated live this round or round 2).
+- Final accessibility verification (automated tooling pass) not run this sprint.
+
+### Restrictions respected
+
+No new dependencies (the `react-is` override is a resolution constraint on an existing transitive
+dependency, not a new package). No backend or database changes. No authentication/authorization
+changes. No new business modules. No production/GCP access. No Git remote/push. No FE-DS.4
+implementation. **One local commit created** for this sprint's approved scope — see the Decision
+Log for its hash. Stopped for FE-DS.4 authorization, as instructed.

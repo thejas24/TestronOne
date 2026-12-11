@@ -264,14 +264,40 @@ owner approval — no dependency installed, no FE-DS.2 started.**
   dark-mode link/status-color contrast defect app-wide, added accessible `title` attributes to
   truncated header/entity text, and reconciled the evidence package. Regression: 88/88 frontend,
   87/87 backend. **Stopped for a local Git checkpoint — see the Decision Log for the commit.**
-- FE-DS.3: dashboard redesign, charts, available original dashboard functionality. **Not started
-  — explicitly out of scope for FE-DS.2C.** Carries forward: dashboard functional parity against
-  the recovered frontend's original dashboard (per the FE-DS.1 parity audit), KPI typography
-  (`--text-kpi` intentionally deferred through FE-DS.2A/2B/2C), real charts (Recharts was
-  evaluated and explicitly NOT installed — any chart work re-confirms that decision first), real
-  lead previews on the dashboard (currently placeholder/summary data only), and the multi-currency
-  display policy FE-DS.1's research flagged as unresolved (not a new item — restated here so it is
-  not lost between sprints).
+- **FE-DS.3 (2026-12-11, APPROVED FOR CLOSURE — round 3, 87/100 — and COMMITTED LOCALLY; see the Decision Log for the commit hash): interactive dashboard — KPI cards (open
+  leads, overdue/due-today follow-ups, won/lost this month with month-on-month deltas, win rate
+  with a genuine zero-vs-unavailable distinction), a lead-distribution doughnut chart (Recharts
+  3.11.3 via a trimmed shadcn/ui Radix chart wrapper, `--chart-1..7` theme-aware tokens, all 7
+  statuses in the legend including zero-count ones, `prefers-reduced-motion` respected for the
+  chart's own entrance animation), a real open-leads preview table (plain text rows, no
+  drill-down links — Leads stays Coming Soon this sprint), and preserved follow-ups/recent-activity
+  cards.** Independently reviewed, round 1 (approved FE-DS.2C visual direction carried forward
+  unchanged); **round 2 (2026-12-11, 85/100, conditionally approved)** made ten further
+  corrections — pipeline/forecast totals are now WITHHELD entirely when currency consistency
+  can't be confirmed (not shown as "approximate," which round 1 did); a second real chart bug
+  (CSS variable scoping between the chart and its legend) found and fixed, alongside a larger
+  centered-total doughnut and a realigned legend; KPI deltas now separate numeric direction from
+  favorability (round 1's sign-flip on the lost-deal delta disguised a real increase as good
+  news); recent activity/follow-ups show more of the backend's own fields (icon, creator,
+  customer, Overdue/Due Today badges); `react-is` pinned via an `overrides` entry to match React
+  exactly; and the dev-only visual harness is REMOVED from the router entirely, replaced by a
+  separate, non-bundled fixture-preview entry with no global patching. **Round 3 (87/100,
+  approved for closure)** made five final corrections: legend labels no longer truncate (wrap
+  instead), the tooltip now shows the actual percentage, the pipeline-value card keeps both
+  "Open pipeline value"/"Weighted forecast" labels visible with an "Unavailable" indicator each
+  (not one combined withholding block), the `react-is` override is now scoped to `recharts`
+  specifically (a package-wide override was found to bump an unrelated `pretty-format` dev
+  dependency), and a stale comment describing `ChartContainer` as owning the chart's color
+  variables was corrected. Final regression: 98/98 frontend, 87/87 backend.
+  **Known limitation carried into the CRM restructuring sprint, not fixed here (no backend
+  change authorized):** `pipelineValueReport.ts` sums `Quotation.grandTotal` across quotations
+  without checking they share one currency — `Quotation.currency` is free text with no
+  entity-level default (`quotationDefaults.ts` sets "USD" for one entity and "INR" for another),
+  and the dashboard API returns no currency field at all for `openPipelineValue`/
+  `weightedForecast`. (Also checked per round 2's request: the unordered `quotations: { take: 1
+  }` selection is NOT a bug — `Quotation.leadId` is `@unique`, so a lead has at most one
+  quotation row; see `P0_RISK_REGISTER.md`'s `P0-R05`.) **Committed locally — see the Decision
+  Log for the commit hash. Stopped for FE-DS.4 authorization.**
 - FE-DS.4: accessibility, performance, visual acceptance, regression, DB integrity, docs, checkpoint.
 - FE-0.3B (Leads and Reminders) now follows FE-DS.4, using the approved design system.
 

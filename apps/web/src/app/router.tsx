@@ -74,15 +74,16 @@ if (import.meta.env.DEV) {
   const DevDesignVisionPage = lazy(() =>
     import("@/pages/dev-design-vision-page").then((m) => ({ default: m.DevDesignVisionPage })),
   );
-  // FE-DS.2C item 5: dev-only fixture harness for authenticated screenshots — see that file's
-  // own top comment for the full safety rationale. Same DEV-only elimination guarantee as the
-  // two routes above (verified the same way: no chunk for it in a production build).
-  // Single import() call site, reused by both the lazy component and the loader below, so
-  // Rollup emits exactly one chunk for this module (two separate `import("@/pages/dev-visual-
-  // harness-page")` call sites would still dedupe to the same chunk, but sharing one promise
-  // factory makes that guarantee obvious rather than relying on bundler behavior).
-  const importHarnessModule = () => import("@/pages/dev-visual-harness-page");
-  const DevVisualHarnessPage = lazy(() => importHarnessModule().then((m) => ({ default: m.DevVisualHarnessPage })));
+  // The dev-only fixture harness that used to be routed here (`/dev/visual-harness`) has been
+  // removed, per the independent review's final safety decision: a global `window.fetch`/
+  // `Storage.prototype` monkey-patch reachable from the real application router — even dev-only,
+  // even route-loader-installed — was judged not robust against an interrupted import or route
+  // lifecycle failure, and no further incremental fix to that approach was wanted. Component-
+  // level fixture tests (dashboard-page.test.tsx, profile-page.test.tsx, etc.) already render the
+  // real components against the same test/fixtures.ts data with `vi.stubGlobal`-scoped mocks —
+  // isolated to that one test file's module instance, never touching the real router or a real
+  // browser session — and are kept as the sprint's actual regression coverage. See
+  // SESSION_HANDOVER.md for what the removed harness's own tests covered and their replacement.
   devOnlyRoutes = [
     {
       path: "/dev/design-system",
@@ -97,24 +98,6 @@ if (import.meta.env.DEV) {
       element: (
         <Suspense fallback={null}>
           <DevDesignVisionPage />
-        </Suspense>
-      ),
-    },
-    {
-      path: "/dev/visual-harness/*",
-      // Installs the harness's fetch/storage isolation BEFORE the element below ever renders —
-      // a react-router loader runs once per navigation, outside React's render cycle entirely,
-      // so it is immune to <StrictMode>'s render-function double-invocation (unlike the prior,
-      // reviewer-flagged `useState` lazy-initializer approach). See dev-visual-harness-page.tsx's
-      // own top comment for the full rationale.
-      loader: async () => {
-        const { installHarnessIsolationForRoute } = await importHarnessModule();
-        installHarnessIsolationForRoute();
-        return null;
-      },
-      element: (
-        <Suspense fallback={null}>
-          <DevVisualHarnessPage />
         </Suspense>
       ),
     },

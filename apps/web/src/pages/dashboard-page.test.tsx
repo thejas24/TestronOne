@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { renderWithProviders, jsonResponse } from "@/test/render-with-providers";
-import { sessionUserFixture, dashboardFixture } from "@/test/fixtures";
+import { sessionUserFixture, dashboardFixture, leadFixture } from "@/test/fixtures";
+import { useSession } from "@/context/session-context";
 import { DashboardPage } from "./dashboard-page";
 
 afterEach(() => {
@@ -78,5 +79,273 @@ describe("DashboardPage", () => {
     );
     render(renderWithProviders(<DashboardPage />).tree);
     await waitFor(() => expect(screen.getByText("No leads yet")).toBeInTheDocument());
+  });
+
+  it("renders won/lost month-on-month deltas and does not fabricate a win rate from zero closed deals", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stub(sessionUserFixture(), async () =>
+        jsonResponse(200, {
+          dashboard: dashboardFixture({
+            managerKpis: {
+              wonThisMonth: { current: 4, previous: 2, delta: 2 },
+              lostThisMonth: { current: 1, previous: 3, delta: -2 },
+              winRatePercent: null,
+              openPipelineValue: 0,
+              weightedForecast: 0,
+            },
+          }),
+        }),
+      ),
+    );
+    render(renderWithProviders(<DashboardPage />).tree);
+    expect(await screen.findByText("4")).toBeInTheDocument();
+    expect(screen.getByText("No closed deals yet")).toBeInTheDocument();
+    expect(screen.queryByText("0%")).not.toBeInTheDocument();
+  });
+
+  it("withholds the pipeline/forecast totals entirely rather than showing an unverified approximate figure", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stub(sessionUserFixture(), async () =>
+        jsonResponse(200, {
+          dashboard: dashboardFixture({
+            managerKpis: {
+              wonThisMonth: { current: 3, previous: 2, delta: 1 },
+              lostThisMonth: { current: 1, previous: 2, delta: -1 },
+              winRatePercent: 75,
+              openPipelineValue: 284_500,
+              weightedForecast: 142_300,
+            },
+          }),
+        }),
+      ),
+    );
+    render(renderWithProviders(<DashboardPage />).tree);
+    // Both labels stay visible — only the numbers are withheld.
+    expect(await screen.findByText("Open pipeline value")).toBeInTheDocument();
+    expect(screen.getByText("Weighted forecast")).toBeInTheDocument();
+    expect(screen.getAllByText("Unavailable").length).toBe(2);
+    expect(screen.getByText(/Currency not verified/)).toBeInTheDocument();
+    // The raw numbers must not be shown as if they were a real total, "approximate" or not.
+    expect(screen.queryByText("284,500")).not.toBeInTheDocument();
+    expect(screen.queryByText("142,300")).not.toBeInTheDocument();
+    expect(screen.queryByText(/treat as an approximate figure/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/AED/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/INR/)).not.toBeInTheDocument();
+  });
+
+  it("shows the lost-deal delta's true numeric direction with favorable/unfavorable color, not a sign flip", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stub(sessionUserFixture(), async () =>
+        jsonResponse(200, {
+          dashboard: dashboardFixture({
+            managerKpis: {
+              wonThisMonth: { current: 1, previous: 1, delta: 0 },
+              // Lost deals INCREASED (worse) — the arrow must point up (the real direction),
+              // while its color must be unfavorable, not the green the old sign-flip produced.
+              lostThisMonth: { current: 4, previous: 2, delta: 2 },
+              winRatePercent: 50,
+              openPipelineValue: 0,
+              weightedForecast: 0,
+            },
+          }),
+        }),
+      ),
+    );
+    render(renderWithProviders(<DashboardPage />).tree);
+    expect(await screen.findByText("+2 vs last month")).toBeInTheDocument();
+    expect(screen.getByText("No change vs last month")).toBeInTheDocument();
+  });
+
+  it("shows a favorable downward lost-deal delta and a favorable upward won-deal delta", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stub(sessionUserFixture(), async () =>
+        jsonResponse(200, {
+          dashboard: dashboardFixture({
+            managerKpis: {
+              wonThisMonth: { current: 5, previous: 3, delta: 2 },
+              lostThisMonth: { current: 1, previous: 3, delta: -2 },
+              winRatePercent: 83,
+              openPipelineValue: 0,
+              weightedForecast: 0,
+            },
+          }),
+        }),
+      ),
+    );
+    render(renderWithProviders(<DashboardPage />).tree);
+    expect(await screen.findByText("+2 vs last month")).toBeInTheDocument();
+    expect(screen.getByText("-2 vs last month")).toBeInTheDocument();
+  });
+
+  it("shows a meaningful zero-data state for the lead distribution chart when there are no leads", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stub(sessionUserFixture(), async () => jsonResponse(200, { dashboard: dashboardFixture({ leadsByStatus: [] }) })),
+    );
+    render(renderWithProviders(<DashboardPage />).tree);
+    const heading = await screen.findByText("Lead distribution");
+    const card = heading.closest('[data-slot="card"]');
+    expect(card).not.toBeNull();
+    expect(within(card as HTMLElement).getByText("No leads yet")).toBeInTheDocument();
+  });
+
+  it("includes every lead status in the chart legend, including zero-count ones, with an accurate total", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stub(sessionUserFixture(), async () =>
+        jsonResponse(200, {
+          dashboard: dashboardFixture({
+            leadsByStatus: [
+              { status: "new", label: "New", count: 2 },
+              { status: "won", label: "Won", count: 1 },
+            ],
+          }),
+        }),
+      ),
+    );
+    render(renderWithProviders(<DashboardPage />).tree);
+    // The total is now shown inside the doughnut's own center label, not a separate sentence.
+    const totalLabel = await screen.findByText("leads total");
+    const chartCard = totalLabel.closest('[data-slot="card"]') as HTMLElement;
+    expect(within(chartCard).getByText("3")).toBeInTheDocument();
+    // "Lost" has zero leads this period but must still appear in the legend/text equivalent.
+    expect(screen.getByText("Lost")).toBeInTheDocument();
+    expect(screen.getAllByText("0 (0%)").length).toBeGreaterThan(0);
+  });
+
+  it("renders every status label in full in the legend, with no truncation class, at a full status set", async () => {
+    vi.stubGlobal("fetch", stub(sessionUserFixture(), async () => jsonResponse(200, { dashboard: dashboardFixture() })));
+    render(renderWithProviders(<DashboardPage />).tree);
+    // The two longest labels are the ones that previously risked truncation at the legend's
+    // narrower rendered width.
+    const scheduled = await screen.findByText("Follow-up Scheduled");
+    const released = screen.getByText("Quotation Released");
+    expect(scheduled.className).not.toMatch(/truncate/);
+    expect(released.className).not.toMatch(/truncate/);
+  });
+
+  it("renders the open-leads preview from real backend fields, with an empty state when there are none", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stub(sessionUserFixture(), async () =>
+        jsonResponse(200, {
+          dashboard: dashboardFixture({
+            openLeads: [leadFixture({ status: "contacted", contactPerson: "Omar Al Farsi" })],
+          }),
+        }),
+      ),
+    );
+    render(renderWithProviders(<DashboardPage />).tree);
+    expect(await screen.findByText("Omar Al Farsi")).toBeInTheDocument();
+    expect(screen.getAllByText("Contacted").length).toBeGreaterThan(0);
+    // Leads remains Coming Soon this sprint — no drill-down link into a module that isn't built.
+    expect(screen.queryByRole("link", { name: /Gulf Precision Machinery LLC/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the empty-leads state for the open-leads preview, not fabricated rows", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stub(sessionUserFixture(), async () => jsonResponse(200, { dashboard: dashboardFixture({ openLeads: [] }) })),
+    );
+    render(renderWithProviders(<DashboardPage />).tree);
+    expect(await screen.findByText("No open leads")).toBeInTheDocument();
+  });
+
+  it("shows recent activity with its creator, customer and a readable timestamp, server order preserved", async () => {
+    vi.stubGlobal(
+      "fetch",
+      stub(sessionUserFixture(), async () =>
+        jsonResponse(200, {
+          dashboard: dashboardFixture({
+            recentActivities: [
+              {
+                id: 1,
+                type: "call",
+                summary: "Discussed delivery timeline",
+                createdAt: "2026-12-10T09:30:00.000Z",
+                creator: { id: 1, name: "Admin" },
+                lead: { id: 101, customerName: "Gulf Precision Machinery LLC" },
+              },
+            ],
+          }),
+        }),
+      ),
+    );
+    render(renderWithProviders(<DashboardPage />).tree);
+    expect(await screen.findByText("Discussed delivery timeline")).toBeInTheDocument();
+    expect(screen.getByText(/Gulf Precision Machinery LLC/)).toBeInTheDocument();
+    expect(screen.getByText(/Admin/)).toBeInTheDocument();
+  });
+
+  it("marks an overdue follow-up and a due-today follow-up distinctly, without inventing new states", async () => {
+    const past = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    // Clearly later in today's calendar date, not "right now" — a timestamp equal to the
+    // moment the test runs would already be in the past by the time the component reads it.
+    const laterToday = new Date();
+    laterToday.setHours(23, 59, 0, 0);
+    const today = laterToday.toISOString();
+    vi.stubGlobal(
+      "fetch",
+      stub(sessionUserFixture(), async () =>
+        jsonResponse(200, {
+          dashboard: dashboardFixture({
+            dueFollowUps: [
+              { id: 1, companyName: "Overdue Co", nextFollowUpAt: past } as unknown as never,
+              { id: 2, companyName: "Due Today Co", nextFollowUpAt: today } as unknown as never,
+            ],
+          }),
+        }),
+      ),
+    );
+    render(renderWithProviders(<DashboardPage />).tree);
+    const overdueCompany = await screen.findByText("Overdue Co");
+    const followUpsCard = overdueCompany.closest('[data-slot="card"]') as HTMLElement;
+    expect(within(followUpsCard).getByText("Overdue")).toBeInTheDocument();
+    expect(within(followUpsCard).getByText("Due today")).toBeInTheDocument();
+  });
+
+  it("re-fetches without showing the previous entity's figures when the active entity changes", async () => {
+    const user = sessionUserFixture();
+    let callCount = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url === "/api/auth/me") return jsonResponse(200, { user });
+        if (url === "/api/auth/entity") {
+          callCount += 1;
+          return jsonResponse(200, { user: { ...user, activeEntityId: 2 } });
+        }
+        if (url.startsWith("/api/dashboard")) {
+          return jsonResponse(200, {
+            dashboard: dashboardFixture({ openLeadsCount: callCount === 0 ? 11 : 22 }),
+          });
+        }
+        return jsonResponse(404, { error: "not found" });
+      }),
+    );
+
+    function Harness() {
+      const session = useSession();
+      return (
+        <div>
+          <button onClick={() => session.switchEntity(2)}>Switch</button>
+          <DashboardPage />
+        </div>
+      );
+    }
+
+    render(renderWithProviders(<Harness />).tree);
+    expect(await screen.findByText("11")).toBeInTheDocument();
+
+    screen.getByRole("button", { name: "Switch" }).click();
+
+    // The old entity's figure must not still be on screen once the switch completes — either
+    // the loading skeleton is showing, or the new entity's own figure is, never the stale "11".
+    expect(await screen.findByText("22")).toBeInTheDocument();
+    expect(screen.queryByText("11")).not.toBeInTheDocument();
   });
 });

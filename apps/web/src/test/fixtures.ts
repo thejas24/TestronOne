@@ -1,4 +1,37 @@
-import type { DashboardStats, SessionUser } from "@testron/shared";
+import type { DashboardStats, Lead, SessionUser } from "@testron/shared";
+
+export function leadFixture(overrides: Partial<Lead> = {}): Lead {
+  return {
+    id: 101,
+    leadNumber: "TE-20261201",
+    customerName: "Gulf Precision Machinery LLC",
+    companyName: "Gulf Precision Machinery LLC",
+    companyAddress: "",
+    city: "Dubai",
+    state: "",
+    country: "UAE",
+    contactPerson: "Omar Al Farsi",
+    contactPersonDesignation: "Procurement Manager",
+    email: "",
+    phone: "",
+    website: "",
+    industryType: "",
+    reference: "",
+    status: "new",
+    ownerId: 1,
+    owner: { id: 1, name: "Admin" },
+    notes: null,
+    nextFollowUpAt: null,
+    followUpTimezone: null,
+    lostReason: null,
+    lostReasonNotes: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+    allowedTransitions: [],
+    unread: false,
+    ...overrides,
+  };
+}
 
 export function sessionUserFixture(overrides: Partial<SessionUser> = {}): SessionUser {
   return {

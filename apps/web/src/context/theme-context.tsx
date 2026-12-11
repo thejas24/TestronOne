@@ -1,9 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 type Theme = "light" | "dark";
-// Exported so the dev-only visual harness (pages/dev-visual-harness-page.tsx) can isolate this
-// exact key from the real browser localStorage while it is mounted — the harness must never
-// touch the real application's stored theme preference.
 export const THEME_STORAGE_KEY = "testron.theme";
 
 const ThemeContext = createContext<{ theme: Theme; toggleTheme: () => void } | undefined>(undefined);

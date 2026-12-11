@@ -19,8 +19,6 @@ import { cn } from "@/lib/cn";
 // UI preference only (desktop sidebar), never a credential or session value — same pattern as
 // theme-context.tsx, separate key so it never collides with it. Deliberately distinct from any
 // future temporary mobile-drawer open/closed state, which would not belong in localStorage.
-// Exported so the dev-only visual harness (pages/dev-visual-harness-page.tsx) can isolate this
-// exact key from the real browser localStorage while it is mounted.
 export const SIDEBAR_STORAGE_KEY = "testron-one:sidebar-collapsed";
 
 function readStoredCollapsed(): boolean {

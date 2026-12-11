@@ -21,12 +21,10 @@ export type SessionContextValue = {
 };
 
 /**
- * FE-DS.2C: exported (was module-private) so the dev-only visual harness
- * (pages/dev-visual-harness-page.tsx, `/dev/visual-harness`, behind the same
- * `import.meta.env.DEV` gate as every other dev-only route — absent from production builds)
- * can supply a fixture `SessionContextValue` directly via `SessionContext.Provider`, bypassing
- * `SessionProvider`'s real `fetchCurrentUser`/mutations entirely. No behavior change to the real
- * `SessionProvider` below or to `useSession`.
+ * Exported (not module-private) only so the separate, non-bundled fixture-preview entry
+ * (fixture-preview-main.tsx — never part of the real app router or a production build; see its
+ * own top comment) can supply a static `SessionContextValue` directly, with no network call and
+ * no global patching of any kind. Not used by the real application; `SessionProvider` below is.
  */
 export const SessionContext = createContext<SessionContextValue | undefined>(undefined);
 

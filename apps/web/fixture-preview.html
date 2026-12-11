@@ -1,0 +1,28 @@
+<!doctype html>
+<!--
+  FE-DS.3 closure, item 6: a truly separate, non-bundled development entry for rendering real
+  components against synthetic fixture data — the independent review's preferred replacement for
+  the removed `/dev/visual-harness` route (which patched global `window.fetch`/
+  `Storage.prototype`). This file is NOT referenced by index.html, NOT in router.tsx, and NOT
+  listed in vite.config.ts's build input (which defaults to index.html only) — a production
+  `vite build` never bundles it, confirmed by grepping dist/ after every build this round. It is
+  reachable only by `npm run dev` and typing this exact filename in the address bar; nothing in
+  the real application links to it. Unlike the removed harness, it installs no global patch of
+  any kind: the query cache is seeded directly with fixture data (no network call happens at
+  all), and the session value is a plain, local object passed straight to `SessionContext.Provider`.
+
+  Scope: cache-seeding is sufficient for the dashboard's read-only preview specifically, not a
+  general-purpose API isolation mechanism — see fixture-preview-main.tsx's own doc comment for
+  what this would and would not cover if reused for a page with mutations.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Testron ONE — fixture preview (not part of the application)</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/fixture-preview-main.tsx"></script>
+  </body>
+</html>

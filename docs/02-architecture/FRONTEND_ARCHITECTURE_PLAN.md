@@ -514,12 +514,22 @@ policy (`DECISION_LOG.md`'s existing entry).
 
 FE-DS.2 split into **FE-DS.2A** (configuration, dependencies, design tokens — complete),
 **FE-DS.2B** (shared component migration — complete, committed as `54aab36`), **FE-DS.2C**
-(shell/auth/profile presentation — implemented 2026-12-11, independently reviewed and approved
-for visual direction, local Git checkpoint pending; see `SESSION_HANDOVER.md`'s "FE-DS.2C" and
-"FE-DS.2C round 7"/"closure" sections for the full implementation record). FE-DS.3 (dashboard
-redesign, charts, KPI typography, real lead previews, multi-currency display policy) and FE-DS.4
-(accessibility/performance/regression checkpoint) remain not started — FE-DS.2C's brief explicitly
-excluded them.
+(shell/auth/profile presentation — complete and committed as `7286bea`, independently reviewed and
+approved for visual direction; see `SESSION_HANDOVER.md`'s "FE-DS.2C" sections for the full
+implementation record). **FE-DS.3** (interactive dashboard: KPI cards, a lead-distribution
+doughnut chart via Recharts 3.11.3 + a trimmed shadcn/ui Radix chart wrapper, a real open-leads
+preview table, preserved follow-ups/activity cards) went through a second independent-review
+round on 2026-12-11 (85/100, conditionally approved) with ten corrections, still not committed —
+see `SESSION_HANDOVER.md`'s "FE-DS.3 closure corrections" section. Of note architecturally: the
+dev-only `/dev/visual-harness` route is now REMOVED from `router.tsx` entirely (the reviewer's
+final safety decision on the global `fetch`/`Storage.prototype` patching approach), replaced by a
+separate, non-bundled `fixture-preview.html` entry that installs no global patch of any kind
+(seeds the query cache directly instead). A genuine, unresolved API limitation (the pipeline/
+weighted-forecast total carries no confirmed currency) is now WITHHELD from the dashboard
+entirely rather than shown as an "approximate" figure, since fixing the underlying aggregation
+needs a backend change outside this sprint's authorized scope — carried into the planned CRM
+restructuring sprint. FE-DS.4 (accessibility/performance/regression checkpoint) remains not
+started.
 
 **Preflight correction:** FE-DS.1's version summary was drawn from `package.json` ranges; this
 sprint re-verified actual resolved versions via `npm ls`. Resolved (not ranges): React/React DOM

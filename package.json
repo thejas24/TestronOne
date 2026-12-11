@@ -31,5 +31,10 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "overrides": {
+    "recharts": {
+      "react-is": "19.2.8"
+    }
   }
 }
