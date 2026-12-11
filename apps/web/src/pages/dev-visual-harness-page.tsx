@@ -4,41 +4,51 @@
  * synthetic, clearly-labeled session fixture, so their authenticated states can be captured
  * without any real test credentials, a real session, or a database change.
  *
- * Round-7-review correction: an earlier version of this file relied on the tester simply not
- * clicking "Save changes" to avoid a real `PATCH /api/auth/profile` call. That is not isolation —
- * a reviewer correctly flagged it. This version blocks every network call structurally instead,
- * regardless of what a tester clicks, via the mechanisms below.
+ * FE-DS.3-preflight correction (round 2): an independent reviewer found the previous isolation
+ * mechanism unsound in three ways, all fixed here:
+ *  1. It installed `window.fetch`/storage overrides from a `useState` lazy initializer — a
+ *     render-time side effect, which React's `<StrictMode>` (already wrapping the whole app in
+ *     main.tsx) deliberately double-invokes in development specifically to surface exactly this
+ *     class of bug. Installation now happens in `installHarnessIsolationForRoute`, called from
+ *     this route's own react-router `loader` (see router.tsx) — a loader runs once per
+ *     navigation, strictly before the route's element is ever rendered, and is plain
+ *     non-React async JS, not subject to StrictMode's render double-invocation at all.
+ *  2. The storage override captured `window.localStorage.getItem`/`setItem` **bound to
+ *     `window.localStorage`** and patched `Storage.prototype` — since `sessionStorage` is also a
+ *     `Storage` instance sharing the same prototype, any `sessionStorage.getItem/setItem` call
+ *     made while the harness was active would have been silently redirected to the
+ *     `window.localStorage`-bound original, corrupting `sessionStorage` semantics. Fixed by
+ *     keeping the original methods **unbound** and always invoking them with the real caller's
+ *     receiver (`originalGetItem.call(this, key)`), and by checking `this === window.localStorage`
+ *     before redirecting to the fixture's in-memory map — `sessionStorage` (and any other future
+ *     `Storage` instance) is untouched in every code path.
+ *  3. The fetch mock was installed from a `useEffect`, which runs after the initial render
+ *     commits — not an independently established guarantee against a request made by some future
+ *     descendant during its own mount-time render. Fixed by installing it from the same
+ *     loader-driven `installHarnessIsolationForRoute` call as the storage override, before any
+ *     component under this route ever mounts.
  *
  * Safety properties, each load-bearing and independently verifiable:
- * - Only reachable at `/dev/visual-harness/*`, added to `devOnlyRoutes` in router.tsx behind the
- *   same `import.meta.env.DEV` gate as `dev-design-system-page`/`dev-design-vision-page`, so no
- *   chunk for this file exists in a production build at all (verified by grepping a fresh
- *   `apps/web/dist/assets/` for this file's own name/banner text after `npm run build`).
- * - **No real network call can leave this page.** While mounted, `window.fetch` is replaced with
- *   `harnessFetch` (below), which never forwards to the real network for ANY request — not just
- *   the ones a tester happens to avoid clicking. A safe read (GET/HEAD) resolves with an empty
- *   `200 {}` body; `PATCH /api/auth/profile` resolves by merging the submitted fields into the
- *   in-memory fixture state (so "Save changes" visibly works for the demo) without ever touching
- *   `fetch`'s real implementation; every other mutating call is rejected with a clearly-labeled
- *   `ApiError`-shaped failure. The original `window.fetch` is restored on unmount.
- * - **Session data never comes from the real session.** `SessionContext.Provider` (exported from
- *   session-context.tsx for exactly this purpose) is supplied a fixture value directly —
- *   `SessionProvider`'s real `fetchCurrentUser` is never invoked. `login`/`logout`/`switchEntity`
- *   only update this page's own local React state.
- * - **Fixture query cache is a separate instance**, created once per mount (not recreated on
- *   every render) and never shared with the real app's root `QueryClientProvider`.
- * - **Real stored UI preferences are never touched.** `window.localStorage` is wrapped while this
- *   page is mounted so that reads/writes of exactly `THEME_STORAGE_KEY` and `SIDEBAR_STORAGE_KEY`
- *   (the two real app preference keys `Shell`/`ThemeProvider` use) are redirected to an in-memory
- *   map; every other key passes through untouched. Restored on unmount.
- * - **Switching the fixture selector actually replaces the session.** The session provider is
- *   remounted (`key={userKey}`) on selection change, so its internal state is freshly
- *   re-initialized from the newly selected fixture rather than carrying over stale state.
- * - **Navigating out of the fixture workspace is blocked**, not just discouraged. `useBlocker`
- *   (react-router's data-router navigation guard) refuses any navigation whose target path does
- *   not stay under `/dev/visual-harness`, covering both `<Link>` clicks (sidebar nav, breadcrumb)
- *   and the Shell's imperative `navigate("/profile")` / `navigate("/change-password", …)` dropdown
- *   actions alike — none of them can leave this page for a real, outer-router route.
+ * - Only reachable at `/dev/visual-harness/*`, behind the same `import.meta.env.DEV` gate as
+ *   `dev-design-system-page`/`dev-design-vision-page`, so no chunk for this file exists in a
+ *   production build at all (verified by grepping a fresh `apps/web/dist/assets/` for this
+ *   file's own name/banner text after `npm run build`).
+ * - `installHarnessIsolationForRoute` is idempotent (a module-scope `installed` flag) and is the
+ *   ONLY thing that ever assigns to `window.fetch` or `Storage.prototype.getItem`/`setItem` in
+ *   this file; `restoreHarnessIsolation` (called from this page's own unmount effect) undoes
+ *   exactly that, restoring the precise original function references.
+ * - No real network call can leave this page: `window.fetch` is replaced for the harness
+ *   lifetime; a safe read resolves with an empty `200 {}` body, `PATCH /api/auth/profile`
+ *   resolves by merging the submitted fields into the fixture's own module-scope state (so "Save
+ *   changes" still visibly works for the demo), and every other mutating call is rejected.
+ * - Session data never comes from the real session: `SessionContext.Provider` is supplied a
+ *   fixture value directly; `SessionProvider`'s real `fetchCurrentUser` is never invoked.
+ * - Real stored UI preferences (`THEME_STORAGE_KEY`, `SIDEBAR_STORAGE_KEY`) are never touched on
+ *   `window.localStorage`; every other key, and all of `sessionStorage`, pass through untouched.
+ * - Navigating out of `/dev/visual-harness` is blocked via `useBlocker`, covering both `<Link>`
+ *   clicks and the Shell's imperative `navigate(...)` calls alike.
+ * - Switching the fixture selector remounts the session provider (`key={userKey}`), so its state
+ *   is freshly re-initialized from the newly selected fixture.
  */
 import { useEffect, useMemo, useState } from "react";
 import { Route, Routes, useBlocker } from "react-router";
@@ -75,12 +85,16 @@ const FIXTURE_USERS: Record<string, SessionUser> = {
   }),
 };
 
-/**
- * Replaces `window.fetch` for the harness's lifetime. Never calls the real network: a safe read
- * resolves with an empty success body, `PATCH /api/auth/profile` resolves locally against the
- * fixture's own in-memory state via `onProfilePatch`, and anything else mutating is rejected.
- */
-function installHarnessFetch(onProfilePatch: (patch: Partial<SessionUser>) => SessionUser) {
+/** Module-scope, not component state: the fetch mock (installed once per route entry, before any
+ *  component renders) needs a place to read/write "the fixture's current user" that does not
+ *  depend on which component instance is currently mounted. `setCurrentUser` is wired up by
+ *  `HarnessSessionProvider` on mount so the UI re-renders when a PATCH "saves". */
+const harnessState: { currentUser: SessionUser | null; setCurrentUser: ((u: SessionUser) => void) | null } = {
+  currentUser: null,
+  setCurrentUser: null,
+};
+
+function installHarnessFetch() {
   const realFetch = window.fetch;
   window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = (init?.method ?? "GET").toUpperCase();
@@ -88,7 +102,15 @@ function installHarnessFetch(onProfilePatch: (patch: Partial<SessionUser>) => Se
 
     if (method === "PATCH" && url.includes("/api/auth/profile")) {
       const patch = init?.body ? (JSON.parse(String(init.body)) as Partial<SessionUser>) : {};
-      const updated = onProfilePatch(patch);
+      if (!harnessState.currentUser) {
+        return new Response(JSON.stringify({ error: "No fixture session is mounted." }), {
+          status: 409,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      const updated = { ...harnessState.currentUser, ...patch };
+      harnessState.currentUser = updated;
+      harnessState.setCurrentUser?.(updated);
       return new Response(JSON.stringify({ user: updated }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -99,8 +121,6 @@ function installHarnessFetch(onProfilePatch: (patch: Partial<SessionUser>) => Se
       return new Response(JSON.stringify({}), { status: 200, headers: { "Content-Type": "application/json" } });
     }
 
-    // Every other mutating call (login, logout, switch entity via the real endpoint, etc.) is
-    // refused outright — the harness never forwards a write to the real backend.
     return new Response(
       JSON.stringify({ error: "Blocked by the dev visual harness: fixture components never reach the real API." }),
       { status: 403, headers: { "Content-Type": "application/json" } },
@@ -112,35 +132,60 @@ function installHarnessFetch(onProfilePatch: (patch: Partial<SessionUser>) => Se
   };
 }
 
-/** Isolates exactly the two real-app localStorage keys the harness's own components read/write,
- *  so toggling theme or collapsing the sidebar here never changes the real user's stored
- *  preferences. Every other key passes through to the real localStorage untouched. */
+/** Isolates exactly `THEME_STORAGE_KEY`/`SIDEBAR_STORAGE_KEY` on `window.localStorage` to an
+ *  in-memory map. Patches `Storage.prototype` (verified via a direct jsdom probe that assigning
+ *  to the `window.localStorage` instance's own `getItem`/`setItem` is silently ineffective — the
+ *  prototype is the only interception point that actually works), but keeps the ORIGINAL
+ *  functions unbound and always delegates with the real caller's receiver
+ *  (`original.call(this, …)`), and only redirects when `this === window.localStorage` —
+ *  `sessionStorage`, and any non-isolated key on `localStorage`, behave exactly as before. */
 function installHarnessStorageIsolation() {
   const isolatedKeys = new Set([THEME_STORAGE_KEY, SIDEBAR_STORAGE_KEY]);
   const memory = new Map<string, string>();
-  // Patched on `Storage.prototype`, not the `window.localStorage` instance: both jsdom (verified
-  // directly) and most real browsers back `localStorage` with an object whose own `getItem`/
-  // `setItem` cannot be shadowed by a plain property assignment — the prototype method is the
-  // one place that actually intercepts every call, instance included.
-  const proto = Object.getPrototypeOf(window.localStorage) as Storage;
-  const realGetItem = proto.getItem.bind(window.localStorage);
-  const realSetItem = proto.setItem.bind(window.localStorage);
+  const originalGetItem = Storage.prototype.getItem;
+  const originalSetItem = Storage.prototype.setItem;
 
-  proto.getItem = function (this: Storage, key: string) {
-    return isolatedKeys.has(key) ? (memory.get(key) ?? null) : realGetItem(key);
+  Storage.prototype.getItem = function (this: Storage, key: string) {
+    if (this === window.localStorage && isolatedKeys.has(key)) {
+      return memory.get(key) ?? null;
+    }
+    return originalGetItem.call(this, key);
   };
-  proto.setItem = function (this: Storage, key: string, value: string) {
-    if (isolatedKeys.has(key)) {
+  Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
+    if (this === window.localStorage && isolatedKeys.has(key)) {
       memory.set(key, value);
       return;
     }
-    realSetItem(key, value);
+    return originalSetItem.call(this, key, value);
   };
 
   return () => {
-    proto.getItem = realGetItem;
-    proto.setItem = realSetItem;
+    Storage.prototype.getItem = originalGetItem;
+    Storage.prototype.setItem = originalSetItem;
   };
+}
+
+let activeRestore: (() => void) | null = null;
+
+/** Called from this route's react-router `loader` (router.tsx) — runs once per navigation to
+ *  `/dev/visual-harness/*`, strictly before the route's element renders, and is plain JS outside
+ *  React's render cycle, so it is immune to `<StrictMode>`'s render-function double-invocation.
+ *  Idempotent: a second call while already installed is a no-op. */
+export function installHarnessIsolationForRoute() {
+  if (activeRestore) return;
+  const restoreFetch = installHarnessFetch();
+  const restoreStorage = installHarnessStorageIsolation();
+  activeRestore = () => {
+    restoreFetch();
+    restoreStorage();
+    activeRestore = null;
+  };
+}
+
+/** Called from the harness page's own unmount effect — undoes exactly what
+ *  `installHarnessIsolationForRoute` installed. Safe to call when nothing is installed. */
+export function restoreHarnessIsolation() {
+  activeRestore?.();
 }
 
 /** Refuses any navigation that would leave `/dev/visual-harness` — covers both `<Link>` clicks
@@ -162,6 +207,19 @@ function useHarnessNavigationGuard() {
 function HarnessSessionProvider({ user, children }: { user: SessionUser; children: React.ReactNode }) {
   const [current, setCurrent] = useState(user);
 
+  useEffect(() => {
+    harnessState.currentUser = current;
+    harnessState.setCurrentUser = setCurrent;
+    return () => {
+      // Only clear if this instance is still the registered one (a remount via `key` change
+      // replaces both before this cleanup would matter).
+      if (harnessState.setCurrentUser === setCurrent) {
+        harnessState.currentUser = null;
+        harnessState.setCurrentUser = null;
+      }
+    };
+  }, [current]);
+
   const value: SessionContextValue = {
     user: current,
     isLoading: false,
@@ -179,18 +237,6 @@ function HarnessSessionProvider({ user, children }: { user: SessionUser; childre
       if (entity) setCurrent({ ...current, activeEntityId: entityId });
     },
   };
-
-  useEffect(() => {
-    return installHarnessFetch((patch) => {
-      let merged = current;
-      setCurrent((prev) => {
-        merged = { ...prev, ...patch };
-        return merged;
-      });
-      return merged;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
@@ -217,11 +263,18 @@ function HarnessRoutes() {
 export function DevVisualHarnessPage() {
   const [userKey, setUserKey] = useState<keyof typeof FIXTURE_USERS>("Super Admin (all modules)");
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
-  // Installed synchronously during the initial render (not inside a useEffect) so the override is
-  // already active before any descendant's own mount effect — e.g. ThemeProvider's — can run;
-  // effects fire child-first, so a parent-level useEffect here would install one render too late.
-  const [restoreStorage] = useState(() => installHarnessStorageIsolation());
-  useEffect(() => restoreStorage, [restoreStorage]);
+
+  // Isolation is installed by the route's loader (before this component ever rendered) — that is
+  // the primary, render-independent guarantee. This effect's own `installHarnessIsolationForRoute`
+  // call is a symmetric, idempotent no-op in the normal case (already installed), needed only so
+  // that <StrictMode>'s development-only mount→cleanup→remount simulation — which calls this
+  // effect's cleanup (tearing the override down) and then re-runs the effect — re-establishes the
+  // override rather than leaving it torn down after the simulated remount settles. No side effect
+  // is performed during render; this is a `useEffect`, not a lazy `useState` initializer.
+  useEffect(() => {
+    installHarnessIsolationForRoute();
+    return restoreHarnessIsolation;
+  }, []);
 
   const initialUser = useMemo(() => FIXTURE_USERS[userKey]!, [userKey]);
 
