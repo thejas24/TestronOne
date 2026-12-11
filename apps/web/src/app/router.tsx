@@ -2,16 +2,39 @@ import { Navigate } from "react-router";
 import { createBrowserRouter, type RouteObject } from "react-router";
 import type { ReactNode } from "react";
 import { ProtectedRoute } from "./protected-route";
-import { Shell } from "./shell";
-import { LoginPage } from "@/pages/login-page";
-import { ForgotPasswordPage } from "@/pages/forgot-password-page";
-import { ChangePasswordPage } from "@/pages/change-password-page";
-import { DashboardPage } from "@/pages/dashboard-page";
-import { ProfilePage } from "@/pages/profile-page";
-import { ComingSoonPage } from "@/pages/coming-soon-page";
 import { lazy, Suspense } from "react";
 import { NAV_ITEMS, type NavItem } from "./nav-config";
 import { usePermissions } from "@/context/use-permissions";
+import { RouteErrorBoundary, RouteFallback } from "./route-boundary";
+
+// FE-DS.2C.7: route-level code splitting. Each top-level route group is its own lazy chunk —
+// the unauthenticated auth pages (the very first thing a fresh visitor downloads) no longer
+// pull in the authenticated shell, dashboard or profile page's code, and vice versa. `Shell`
+// itself (and the small `ComingSoonPage`) are lazy too, so an authenticated session's own first
+// paint doesn't wait on every route's code, only the one it's actually navigating to.
+// `ProtectedRoute` (eager, tiny) still gates `children` BEFORE any of this ever renders, so
+// splitting introduces no risk of showing authenticated content before authorization is
+// established — the lazy import is only triggered once `ProtectedRoute` actually returns
+// `children` to render.
+const LoginPage = lazy(() => import("@/pages/login-page").then((m) => ({ default: m.LoginPage })));
+const ForgotPasswordPage = lazy(() =>
+  import("@/pages/forgot-password-page").then((m) => ({ default: m.ForgotPasswordPage })),
+);
+const ChangePasswordPage = lazy(() =>
+  import("@/pages/change-password-page").then((m) => ({ default: m.ChangePasswordPage })),
+);
+const Shell = lazy(() => import("./shell").then((m) => ({ default: m.Shell })));
+const DashboardPage = lazy(() => import("@/pages/dashboard-page").then((m) => ({ default: m.DashboardPage })));
+const ProfilePage = lazy(() => import("@/pages/profile-page").then((m) => ({ default: m.ProfilePage })));
+const ComingSoonPage = lazy(() => import("@/pages/coming-soon-page").then((m) => ({ default: m.ComingSoonPage })));
+
+function routeElement(label: string, children: ReactNode) {
+  return (
+    <RouteErrorBoundary>
+      <Suspense fallback={<RouteFallback label={label} />}>{children}</Suspense>
+    </RouteErrorBoundary>
+  );
+}
 
 /**
  * Client-side convenience only (same caveat as ProtectedRoute) — gates a placeholder route
@@ -51,6 +74,12 @@ if (import.meta.env.DEV) {
   const DevDesignVisionPage = lazy(() =>
     import("@/pages/dev-design-vision-page").then((m) => ({ default: m.DevDesignVisionPage })),
   );
+  // FE-DS.2C item 5: dev-only fixture harness for authenticated screenshots — see that file's
+  // own top comment for the full safety rationale. Same DEV-only elimination guarantee as the
+  // two routes above (verified the same way: no chunk for it in a production build).
+  const DevVisualHarnessPage = lazy(() =>
+    import("@/pages/dev-visual-harness-page").then((m) => ({ default: m.DevVisualHarnessPage })),
+  );
   devOnlyRoutes = [
     {
       path: "/dev/design-system",
@@ -68,6 +97,14 @@ if (import.meta.env.DEV) {
         </Suspense>
       ),
     },
+    {
+      path: "/dev/visual-harness/*",
+      element: (
+        <Suspense fallback={null}>
+          <DevVisualHarnessPage />
+        </Suspense>
+      ),
+    },
   ];
 }
 
@@ -77,30 +114,30 @@ if (import.meta.env.DEV) {
 // stays unreachable, by sidebar filtering and by ModuleRoute on direct URL navigation.
 export const router = createBrowserRouter([
   ...devOnlyRoutes,
-  { path: "/login", element: <LoginPage /> },
-  { path: "/forgot-password", element: <ForgotPasswordPage /> },
+  { path: "/login", element: routeElement("Loading sign-in…", <LoginPage />) },
+  { path: "/forgot-password", element: routeElement("Loading…", <ForgotPasswordPage />) },
   {
     path: "/change-password",
     element: (
       <ProtectedRoute>
-        <ChangePasswordPage />
+        {routeElement("Loading…", <ChangePasswordPage />)}
       </ProtectedRoute>
     ),
   },
   {
     element: (
       <ProtectedRoute>
-        <Shell />
+        {routeElement("Loading workspace…", <Shell />)}
       </ProtectedRoute>
     ),
     children: [
-      { path: "/", element: <DashboardPage /> },
-      { path: "/profile", element: <ProfilePage /> },
+      { path: "/", element: routeElement("Loading dashboard…", <DashboardPage />) },
+      { path: "/profile", element: routeElement("Loading profile…", <ProfilePage />) },
       ...NAV_ITEMS.filter((item) => !item.implemented).map((item) => ({
         path: item.path,
         element: (
           <ModuleRoute item={item}>
-            <ComingSoonPage title={item.label} plannedPhase={item.plannedPhase} />
+            {routeElement("Loading…", <ComingSoonPage title={item.label} plannedPhase={item.plannedPhase} icon={item.icon} />)}
           </ModuleRoute>
         ),
       })),

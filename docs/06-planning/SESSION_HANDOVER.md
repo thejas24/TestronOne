@@ -821,7 +821,288 @@ No GitHub remote configuration or push.
 Application source changes require an explicit, approved sprint/correction brief (the
 restriction above predates FE-0.2+ and is superseded by that approval model for frontend work).
 
-## Context efficiency
+## FE-DS.2C (2026-12-11) — status at this checkpoint
+
+Scope: premium authentication (2C.1), application shell/sidebar/header (2C.2), My Profile
+redesign and typography adoption (2C.3), Coming Soon pages, route-level code splitting. Not
+committed — the brief requires independent reviewer approval first; all of this remains in the
+working tree on top of commit `54aab36` (FE-DS.2B).
+
+**Done and verified this checkpoint:**
+- FE-DS.2C.1: `AuthLayout` (new) wraps Login/Forgot Password/Change Password with the owner's
+  approved split-screen composition — the real animated extruder SVG (byte-for-byte from the
+  owner's asset package), the Testron logo (enlarged 2x on the login page specifically per a
+  later correction, default size elsewhere), "Welcome" / "Engineering excellence. Connected
+  operations.", no separate "ENGINEERING" wordmark or tagline (removed per owner correction), a
+  Lucide play/pause control with an accessible label and Tooltip. No auth/form/API logic changed
+  anywhere in this item.
+- FE-DS.2C.2 (partial — see "Not done" below before treating this as the full sidebar redesign
+  the brief asks for): sidebar/header migrated from hardcoded `neutral-*` classes to the shared
+  semantic tokens and the `nav`/`label`/`supporting` typography tokens; a left accent-bar active-
+  nav indicator; always-present `aria-label`s on nav links (previously absent when collapsed —
+  a real, fixed accessibility gap) plus a Tooltip on collapsed icons; a `DropdownMenuSeparator`
+  and a `destructive` `DropdownMenuItem` variant separating "Log out" from the account-management
+  items in the user menu; token-based transition timing on the sidebar's collapse/expand.
+- **Correction to a prior claim**: an earlier report in this session said the shell "never
+  responded to dark mode." That was incorrect and is corrected here. The `--color-neutral-*`
+  palette the shell used throughout is itself redefined under `.dark` (see `styles/index.css`),
+  so `bg-neutral-50`/`border-neutral-200`/`text-neutral-800`/`text-neutral-600` already inverted
+  correctly — dark mode for the shell's structure (backgrounds, borders, body text) was already
+  functional and owner-accepted at FE-0.3A, not newly fixed here. The one actual, narrow defect
+  found and fixed: the active-nav highlight used `testron-blue-50`/`testron-blue-700`, a **fixed**
+  pair documented in `styles/index.css` as deliberately not theme-inverting — in dark mode this
+  would have rendered as a near-white chip against the dark sidebar. Replacing it with the
+  semantic `bg-accent`/`text-primary` tokens (which do invert under `.dark`) fixed that one
+  element; nothing else in the shell was dark-mode-broken before this pass.
+- FE-DS.2C.3 (partial — typography adoption only, not the full redesign structure the brief
+  separately lists as its own item): My Profile widened from a single `max-w-2xl` stacked column
+  to a two-column `lg:grid-cols-[minmax(0,1fr)_20rem]` layout (personal information as the wide
+  primary column; account information and security in a narrower secondary column), a larger
+  profile-summary avatar (new `Avatar` `lg` size), and full adoption of the `section-heading`/
+  `table`/`label`/`supporting` typography tokens throughout — the KPI token remains intentionally
+  deferred to FE-DS.3 per the original brief.
+- Coming Soon pages: `EmptyState` gained an optional `icon` prop (a Lucide icon in a tinted
+  circular badge) and `ComingSoonPage` now passes each module's own `nav-config.ts` icon through
+  it — an accurate, module-specific placeholder instead of a generic one, no new illustration
+  artwork invented and no new icon library added.
+- Route-level code splitting (carried over from the prior checkpoint, unaffected by this
+  checkpoint's changes): entry chunk 148.27 kB gzip (was 197.58 kB gzip before splitting),
+  16 chunks, confirmed via a live network trace that `/login` does not download shell/dashboard/
+  profile code.
+- Regression: 81/81 frontend tests (3 new this checkpoint: `EmptyState` icon badge,
+  `ComingSoonPage` x2), clean typecheck, clean production build, backend security 87/87 (run
+  twice, zero backend files touched), single deduped React, DB integrity `ok`, record counts
+  unchanged (Entity 2, User 2, UserEntityAccess 4, UserModuleGrant 7, Lead 16, Quotation 4), zero
+  dev/prototype code or references in any shipped chunk (2 harmless `sourcesContent` sourcemap
+  matches, same pattern as every prior checkpoint).
+- Visual verification: login (light + dark) and forgot-password confirmed live in the browser,
+  matching the approved composition. Change-password uses the identical `AuthLayout` wrapper and
+  card pattern as forgot-password (same card width, padding, heading treatment) but was not
+  separately screenshotted this checkpoint.
+
+**Not done / explicitly deferred — stated plainly, not substituted with a shallow pass:**
+- The shell/sidebar/header work above is a styling, token, and accessibility pass on the
+  *existing* structure, not the fuller "premium shadcn/ui visual composition" and "logical
+  navigation grouping" the brief separately calls for (e.g. grouping nav items under section
+  labels, a more distinctive sidebar visual treatment beyond tokens/active-bar). Treat FE-DS.2C.2
+  as partially, not fully, complete.
+- My Profile's content structure (fields, sections, read-only data) is unchanged from FE-0.3A —
+  this checkpoint changed its layout width and typography only, not its information architecture.
+- No authenticated screenshots of the shell, My Profile, or a Coming Soon page exist. No test
+  credentials exist in this environment and none were created (creating one is a database
+  change, outside this task's authorization) — this is the same, previously documented
+  limitation carried forward from every earlier checkpoint, not a new gap.
+- Full WCAG-style contrast/heading-hierarchy verification of the shell/profile/Coming-Soon pages
+  (beyond what the unit tests and token correctness establish) was not performed, for the same
+  reason — it requires an authenticated live view.
+- Documentation beyond this entry and the evidence ZIP's own notes (architecture docs, decision
+  log, backlog) was not updated this checkpoint.
+
+## FE-DS.2C round 7 (2026-12-11) — "Independent Review and Final Redesign Pass"
+
+Still not committed — on top of the checkpoint above, same uncommitted working tree.
+
+**Done and verified this round:**
+- **Auth link/status contrast (dark mode)**: the owner's dark-mode screenshot showed "Forgot your
+  password?" with low apparent contrast. Root cause: that link (and "Back to sign in") used the
+  fixed `text-testron-blue-600`, which is documented in `styles/index.css` as a deliberately
+  non-inverting palette color — not theme-aware. Replaced with the already-existing, genuinely
+  theme-aware `text-link-foreground` token (light: `testron-blue-600`; dark: `testron-blue-300`)
+  in `login-page.tsx` and `forgot-password-page.tsx`. Live-verified via `getComputedStyle` in the
+  browser under dark mode: 8.52:1 contrast against the card background (AA requires 4.5:1).
+  Investigating this surfaced a broader, previously-undetected instance of the same bug: every
+  inline error/success/warning message across `login-page.tsx`, `forgot-password-page.tsx`,
+  `change-password-page.tsx`, `profile-page.tsx`, `dashboard-page.tsx`, `entity-selector.tsx`,
+  and `error-boundary.tsx` used the fixed, non-inverting `text-status-danger`/`bg-status-danger/
+  10`/`-success`/`-warning`/`-info` classes instead of the theme-aware `*-foreground`/`*-surface`/
+  `*-border` tokens `StatusBadge` already used since FE-DS.2B. Migrated all seven files; confirmed
+  via grep that zero `status-danger`/`status-success`/`status-warning`/`status-info` references
+  remain outside `status-badge.tsx` itself. Live-verified danger-foreground text: 6.38:1 against
+  the card, 5.96:1 against its own surface — both pass AA.
+- **Sidebar navigation grouping**: `nav-config.ts` gained a `group` field and the exported
+  `NAV_GROUPS` order (Overview, Sales & CRM, Insights, Administration), matching the brief's exact
+  grouping (Dashboard; Leads/Reminders/Quotations; Reports; Masters/Users). `shell.tsx` now
+  renders a group heading (or, collapsed, a thin separator with the group name as its accessible
+  name) only for a group with at least one item that survives the existing `hasModule` filter — no
+  new route, module, or permission concept was introduced. Added a targeted test
+  (`shell.test.tsx`, "only shows a group heading when the user has at least one authorized item in
+  it") asserting an admin with `["dashboard","leads"]` sees "Overview"/"Sales & CRM" but not
+  "Insights"/"Administration".
+- **Header overflow handling**: the account-menu name/role column gained `min-w-0 max-w-[10rem]`
+  so `truncate` actually takes effect for a long name or role inside the existing flex row
+  (previously the column had no width constraint, so `truncate` was a no-op there); verified
+  visually with a synthetic long-name fixture in the new harness (see below).
+- **My Profile information architecture restructuring** (goes beyond the prior checkpoint's
+  widened-card pass): a new full-width profile-summary card (avatar, name, designation, role
+  badge, status badge) sits above the two-column body. The former single "Account information"
+  card is split into a "Workspace access" card — assigned entities listed individually, each with
+  its own `Building2` icon (not a comma-joined string), and module permissions shown separately
+  beneath — and the existing "Account security" card is unchanged in content. No field, API call,
+  validation rule, or button behavior changed: only `name` and `jobTitle` remain editable, exactly
+  as before; no profile photo, phone number, password history, or login metrics were invented, in
+  line with the restriction against fabricating unsupported account data. Added a targeted test
+  (`profile-page.test.tsx`, "lists each assigned entity individually under Workspace access")
+  asserting two separate `listitem`s rather than a joined string.
+- **Dev-only fixture-based visual test harness** (`pages/dev-visual-harness-page.tsx`, route
+  `/dev/visual-harness/*`): renders the real, unmodified `Shell` and `ProfilePage` components
+  against a synthetic session fixture reusing `test/fixtures.ts`'s existing `sessionUserFixture` —
+  the same generator the automated test suite already trusts, not new invented data. Session data
+  is supplied directly via `SessionContext.Provider` (now exported from `session-context.tsx` for
+  this purpose) rather than through `SessionProvider`'s real `fetchCurrentUser`, so no network
+  request, real session, or database row is ever created; `logout`/`switchEntity` are local-state
+  no-ops. Behind the same `import.meta.env.DEV` gate as the two existing dev-only preview routes —
+  confirmed via `grep` over a fresh production build's `dist/assets/*.js` that no trace of the
+  harness (file name, banner text) exists anywhere in the shipped output. A clearly-labeled
+  orange banner ("FIXTURE-BASED VISUAL EVIDENCE — not a real session") is always visible at the
+  top of the harness page. This unblocked real authenticated-state screenshots of the shell and
+  profile for review, captured this round: shell expanded (light + dark), shell collapsed
+  (light), My Profile (light), the account dropdown, the entity-selector dropdown, and the logout
+  confirmation dialog (opened and then cancelled — never confirmed, so no real logout path was
+  exercised).
+- **Final production build + regression**: fresh `npm run build -w @testron/web` (includes a
+  clean `tsc --noEmit`) succeeded with no dev-harness chunk present; entry `index-*.js` 466.12 kB
+  raw / 148.34 kB gzip (materially unchanged from the prior checkpoint's 465.7 kB/148.27 kB gzip —
+  this round's changes were CSS-class and component-structure only, not new always-loaded
+  imports); `shell-*.js` 57.37 kB raw / 19.07 kB gzip; `profile-page-*.js` 4.39 kB raw / 1.67 kB
+  gzip. Frontend regression: 83/83 (baseline 81/81 plus the two targeted tests above). Backend
+  security regression re-run in isolation: 87/87, zero backend files touched. DB integrity
+  (read-only `sqlite3 -readonly`): row counts unchanged at every checkpoint this round (Entity 2,
+  User 2, UserEntityAccess 4, UserModuleGrant 7, Lead 16, Quotation 4) — confirming no write path
+  was ever exercised, including by the fixture harness.
+
+**Not done / explicitly deferred this round — stated plainly:**
+- Breadcrumb "refinement" beyond what FE-DS.2B already migrated to tokens was not attempted
+  separately; the brief's instruction to "retain approved sidebar logo dimensions unless an
+  owner-approved adjustment is needed" was read as not requiring a change, so the sidebar logo
+  treatment is unchanged from the prior checkpoint.
+- The extruder-animation "verify embedded, not standalone" re-check was not independently
+  re-performed this round (it was previously verified via the standalone SVG's computed
+  `animationPlayState`, and the login page's overall composition — including the extruder — was
+  re-confirmed by direct screenshot earlier in this session, but no fresh, separate re-measurement
+  of the animation's running state specifically inside the embedded login page was taken this
+  round).
+- A second harness fixture variant ("long name/role (overflow check)") exists in the harness's own
+  selector but its screenshot was not successfully captured this round — the harness's fixture
+  dropdown did not visibly re-render on a scripted `form_input` value change in this browser tooling
+  (a tooling limitation, not a defect in the header overflow fix itself, which was verified by code
+  review of the `min-w-0 max-w-[10rem] truncate` combination). A person using the harness directly
+  can select this fixture from the dropdown to see it live.
+- The live network-trace re-measurement of authenticated-route resources (dashboard/profile
+  chunk download, confirming no over-fetching) was not re-run this round; the per-chunk production
+  build sizes above were measured from the build output directly rather than from a live browser
+  network trace.
+- Documentation beyond this entry and the evidence ZIP was not otherwise updated (no change to
+  `docs/02-architecture` or `docs/03-modules` — none of this round's work changed the
+  architecture or added a module).
+
+## FE-DS.2C closure (2026-12-11) — "Independent Review Closure and Local Git Checkpoint"
+
+ChatGPT's independent review approved the visual direction (login, shell, grouped navigation,
+header, My Profile, Coming Soon) and asked for specific technical closure corrections only — no
+further broad redesign. This entry records what those corrections actually changed.
+
+**1. Development visual harness isolation — corrected, not just documented as a limitation.**
+The reviewer correctly found that the prior harness (`pages/dev-visual-harness-page.tsx`) relied
+on a tester simply not clicking "Save changes" rather than structurally preventing a real
+`PATCH /api/auth/profile` call. Rebuilt the isolation mechanism:
+- `window.fetch` is replaced for the harness's lifetime with a local mock (`installHarnessFetch`):
+  every GET/HEAD resolves with an empty success body, `PATCH /api/auth/profile` resolves by
+  merging the submitted fields into the fixture's own in-memory state (so "Save changes" still
+  visibly works for the demo), and every other mutating call is rejected — none of these ever
+  calls the real `fetch`. Restored on unmount.
+- `window.localStorage`'s real `THEME_STORAGE_KEY` (`testron.theme`, now exported from
+  `theme-context.tsx`) and `SIDEBAR_STORAGE_KEY` (`testron-one:sidebar-collapsed`, now exported
+  from `shell.tsx`) are isolated to an in-memory map for the harness's lifetime — toggling theme
+  or collapsing the sidebar inside the harness no longer touches the real app's stored
+  preferences. Implemented by patching `Storage.prototype.getItem`/`setItem` (confirmed via a
+  direct jsdom probe that patching the `window.localStorage` instance's own properties is
+  silently ineffective — the prototype is the only interception point that actually works, in
+  jsdom and, by the same mechanism, in real browsers).
+- `useBlocker` (react-router's data-router navigation guard — available because the app already
+  uses `createBrowserRouter`/`RouterProvider`) refuses any navigation whose target does not stay
+  under `/dev/visual-harness`. This covers both `<Link>` clicks (sidebar nav, breadcrumb) and the
+  Shell's imperative `navigate("/profile")` / `navigate("/change-password", …)` dropdown actions —
+  live-verified both: clicking "Leads" in the sidebar and clicking "Change password" in the
+  account dropdown each logged `[dev harness] blocked navigation to "…"` and left the page exactly
+  where it was.
+- Switching the fixture-user selector now remounts the session provider (`key={userKey}`) so its
+  state is freshly re-initialized from the newly selected fixture rather than carrying over the
+  previous fixture's edits — live-verified across all four fixtures, including the new
+  "Restricted (Dashboard only — single nav group)" fixture (added to directly exercise the
+  permission-filtered single-group case) and the pre-existing "Long name/role" fixture (both
+  render correctly; the restricted fixture shows only the "Overview" group and one entity/module).
+- Added 5 targeted tests (`dev-visual-harness-page.test.tsx`): the real `fetch` is never called
+  even when the profile form is submitted and saved; the real `fetch` is restored on unmount; the
+  real `testron.theme` key is untouched after a harness theme toggle and unmount; navigating to a
+  sidebar nav link does not leave the harness; and the fixture selector actually replaces session
+  state (role label changes, a group disappears).
+- Query-cache isolation and the dev-only production exclusion were already structurally correct
+  (separate `QueryClient` instance per harness mount; same `import.meta.env.DEV` gate as the two
+  existing dev-only routes) — re-verified this round by grepping a fresh production build's
+  `dist/assets/*.js`/`index.html` for the harness's file name and banner text (zero matches).
+
+**2. Evidence consistency.** The ZIP's `scope-and-limitations.txt` and `SESSION_HANDOVER.md`
+excerpt are regenerated from this file directly rather than hand-copied, and the ZIP's
+`source/entity-selector.tsx` — the file the reviewer correctly flagged as still showing
+`text-status-warning`/`text-status-danger` — is replaced with the current workspace copy (which
+has used the theme-aware `warning-border`/`warning-surface`/`warning-foreground`/
+`danger-foreground` tokens since the prior round's sed migration; the live workspace file was
+never actually wrong, only the ZIP's stale copy of it was). Fresh `router.tsx` included so the
+`/dev/visual-harness/*` route is visible in the supplied source. Screenshots are explicitly
+re-labeled in the ZIP's own documentation as fixture-based, not real-session, evidence.
+
+**3. Small remaining checks.**
+- Entity-selector's `text-status-warning`/`text-status-danger` — confirmed via `grep` that the
+  live workspace file has never contained these strings since the prior round's migration (see
+  item 2 above; this was an evidence-packaging gap, not a code gap).
+- Dark-mode auth-link contrast re-verified against the **final production build** (not the dev
+  server): "Forgot your password?" resolves to `rgb(143, 184, 227)` against the dark card
+  `rgb(21, 25, 30)` — 8.52:1, unchanged from the prior round's measurement, confirming the fix
+  survived the production build pipeline.
+- Header/long-name overflow re-verified live with the harness's "Long name/role" fixture: the
+  account-menu name truncates to "Mohammed Abdul Rah…" as intended. The truncated name/role spans
+  in `shell.tsx` and the truncated entity label in `entity-selector.tsx` previously had no `title`
+  attribute, so a sighted mouse user had no way to recover the untruncated text — added `title`
+  to all three, keeping the full text reachable on hover despite the visual clip.
+- Extruder animation re-verified **embedded in the login page itself** (not the standalone SVG):
+  clicking the pause control on the live page swaps the `<img src>` from
+  `/testron-extruder-running.svg` to `/testron-extruder-static.svg` and back on resume — a
+  behavioral check inside the real page, which is more meaningful than reading
+  `getComputedStyle(...).animationPlayState` on the `<img>` element (that computed style reflects
+  the outer `<img>`, not the cross-document SVG's own internal animation, so it was never a
+  reliable signal either way).
+- Breadcrumb reviewed, not redesigned: still the FE-DS.2B token migration, no further changes made
+  per the reviewer's explicit "no further broad redesign" instruction.
+
+**4. Approved visual design preserved.** No change to the login composition, logo, heading,
+extruder, branding text, grouped sidebar, header, or My Profile structure from the prior round.
+
+**5. Final regression (this closure round).** Frontend: 88/88 (83 prior + 5 new harness-isolation
+tests). Backend security: 87/87, isolated DB, zero backend files touched. Frontend typecheck:
+clean. Production build: clean, harness confirmed absent from `dist/`. Dependencies: `npm ls react
+react-dom` shows a single deduped `react@19.2.8`/`react-dom@19.2.8`; `git diff --stat` on every
+`package.json` and `package-lock.json` is empty — no dependency was added or changed. Read-only DB:
+`PRAGMA integrity_check` → `ok`, `PRAGMA foreign_key_check` → no rows (no violations), business
+record counts unchanged from every prior checkpoint (Entity 2, User 2, UserEntityAccess 4,
+UserModuleGrant 7, Lead 16, Quotation 4).
+Measurements — **measured** (live network trace against `vite preview`'s production server at
+`/login`, confirmed via `read_network_requests`): the login page's actual request set is the
+document, `index-*.js`, `index-*.css`, `login-page-*.js`, `label-*.js` (the react-hook-form/zod
+vendor chunk), `button-*.js`, `auth-layout-*.js`, `eye-*.js`, the Manrope Latin woff2, and the two
+SVGs — no `shell`/`dashboard-page`/`profile-page`/dev-harness chunk is ever requested at login,
+confirming the code-split boundary holds in the real served build. Byte sizes below are
+**build-file estimates** (from `vite build`'s own reported gzip sizes), not independently
+re-measured from response `Content-Length` headers: entry `index-*.js` 466.12 kB raw / 148.33 kB
+gzip; `index-*.css` 43.80 kB raw / 8.58 kB gzip; `label-*.js` 94.67 kB raw / 27.04 kB gzip;
+`login-page-*.js` 2.68 kB raw / 1.23 kB gzip; `auth-layout-*.js` 3.14 kB raw / 1.42 kB gzip;
+`button-*.js` 1.80 kB raw / 0.94 kB gzip; `eye-*.js` 0.68 kB raw / 0.38 kB gzip; Manrope Latin
+woff2 24.53 kB raw (not further gzip-compressible); `testron-logo.svg` 14.26 kB;
+`testron-extruder-running.svg` 11.03 kB. `shell-*.js` 57.47 kB raw / 19.12 kB gzip and
+`profile-page-*.js` 4.39 kB raw / 1.67 kB gzip are loaded only once a session reaches those routes
+— not part of the initial login payload, consistent with the measured request set above.
+
+**6. Restrictions respected.** No new dependency, no backend/DB change, no production/GCP access,
+no Git remote/push, no Recharts/Motion, no FE-DS.3 implementation, no further broad redesign.
 
 Do not repeat completed recovery activities unless
 new evidence or integrity concerns justify it.

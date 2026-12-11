@@ -512,9 +512,14 @@ policy (`DECISION_LOG.md`'s existing entry).
 
 ## FE-DS.2A — shadcn/ui Foundation Implementation (2026-12-10)
 
-FE-DS.2 split into **FE-DS.2A** (this sprint: configuration, dependencies, design tokens),
-**FE-DS.2B** (shared component migration — not started), **FE-DS.2C** (shell/auth/profile
-presentation — not started). FE-DS.3/FE-DS.4 unchanged.
+FE-DS.2 split into **FE-DS.2A** (configuration, dependencies, design tokens — complete),
+**FE-DS.2B** (shared component migration — complete, committed as `54aab36`), **FE-DS.2C**
+(shell/auth/profile presentation — implemented 2026-12-11, independently reviewed and approved
+for visual direction, local Git checkpoint pending; see `SESSION_HANDOVER.md`'s "FE-DS.2C" and
+"FE-DS.2C round 7"/"closure" sections for the full implementation record). FE-DS.3 (dashboard
+redesign, charts, KPI typography, real lead previews, multi-currency display policy) and FE-DS.4
+(accessibility/performance/regression checkpoint) remain not started — FE-DS.2C's brief explicitly
+excluded them.
 
 **Preflight correction:** FE-DS.1's version summary was drawn from `package.json` ranges; this
 sprint re-verified actual resolved versions via `npm ls`. Resolved (not ranges): React/React DOM

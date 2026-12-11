@@ -17,13 +17,13 @@ function initials(name: string): string {
   return (first + last).toUpperCase();
 }
 
-export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md" }) {
+export function Avatar({ name, size = "md" }: { name: string; size?: "sm" | "md" | "lg" }) {
   return (
     <AvatarPrimitive.Root
       aria-hidden="true"
       className={cn(
         "flex shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground",
-        size === "sm" ? "h-6 w-6 text-[10px]" : "h-8 w-8 text-xs",
+        size === "sm" ? "h-6 w-6 text-[10px]" : size === "lg" ? "h-14 w-14 text-base" : "h-8 w-8 text-xs",
       )}
     >
       <AvatarPrimitive.Fallback>{initials(name)}</AvatarPrimitive.Fallback>

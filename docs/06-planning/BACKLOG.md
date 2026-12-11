@@ -255,9 +255,23 @@ owner approval — no dependency installed, no FE-DS.2 started.**
 - FE-DS.2B: shared component migration (Sidebar, Button, Card, Badge, Breadcrumb, Avatar,
   Dropdown Menu, Dialog, Alert Dialog, Input, Label, Tooltip, Separator, Skeleton, Chart,
   Toast) — includes migrating `StatusBadge`/`EmptyState`/`LoadingState` to the corrected contrast
-  tokens and new illustrations — not started.
-- FE-DS.2C: shell, authentication and profile presentation — not started.
-- FE-DS.3: dashboard redesign, charts, available original dashboard functionality.
+  tokens and new illustrations — **complete**, committed as `54aab36`.
+- **FE-DS.2C (2026-12-11, implemented, not committed): premium authentication, grouped
+  application shell, and restructured My Profile.** Independently reviewed and approved for
+  visual direction; a follow-up closure round fixed a real isolation gap in the dev-only visual
+  test harness (real `fetch`/localStorage/navigation are now structurally blocked, not just
+  avoided by convention — see `SESSION_HANDOVER.md`'s "FE-DS.2C closure" section), fixed a
+  dark-mode link/status-color contrast defect app-wide, added accessible `title` attributes to
+  truncated header/entity text, and reconciled the evidence package. Regression: 88/88 frontend,
+  87/87 backend. **Stopped for a local Git checkpoint — see the Decision Log for the commit.**
+- FE-DS.3: dashboard redesign, charts, available original dashboard functionality. **Not started
+  — explicitly out of scope for FE-DS.2C.** Carries forward: dashboard functional parity against
+  the recovered frontend's original dashboard (per the FE-DS.1 parity audit), KPI typography
+  (`--text-kpi` intentionally deferred through FE-DS.2A/2B/2C), real charts (Recharts was
+  evaluated and explicitly NOT installed — any chart work re-confirms that decision first), real
+  lead previews on the dashboard (currently placeholder/summary data only), and the multi-currency
+  display policy FE-DS.1's research flagged as unresolved (not a new item — restated here so it is
+  not lost between sprints).
 - FE-DS.4: accessibility, performance, visual acceptance, regression, DB integrity, docs, checkpoint.
 - FE-0.3B (Leads and Reminders) now follows FE-DS.4, using the approved design system.
 

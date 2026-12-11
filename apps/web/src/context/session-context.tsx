@@ -6,7 +6,7 @@ import { ApiError } from "@/api/errors";
 
 export const SESSION_QUERY_KEY = ["session", "me"] as const;
 
-type SessionContextValue = {
+export type SessionContextValue = {
   user: SessionUser | undefined;
   isLoading: boolean;
   isAuthenticated: boolean;
@@ -20,7 +20,15 @@ type SessionContextValue = {
   switchEntity: (entityId: number) => Promise<void>;
 };
 
-const SessionContext = createContext<SessionContextValue | undefined>(undefined);
+/**
+ * FE-DS.2C: exported (was module-private) so the dev-only visual harness
+ * (pages/dev-visual-harness-page.tsx, `/dev/visual-harness`, behind the same
+ * `import.meta.env.DEV` gate as every other dev-only route — absent from production builds)
+ * can supply a fixture `SessionContextValue` directly via `SessionContext.Provider`, bypassing
+ * `SessionProvider`'s real `fetchCurrentUser`/mutations entirely. No behavior change to the real
+ * `SessionProvider` below or to `useSession`.
+ */
+export const SessionContext = createContext<SessionContextValue | undefined>(undefined);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();

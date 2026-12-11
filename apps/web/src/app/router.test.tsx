@@ -12,7 +12,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const leadsItem: NavItem = { label: "Leads", path: "/leads", module: "leads", icon: Users, implemented: false };
+const leadsItem: NavItem = { label: "Leads", path: "/leads", module: "leads", icon: Users, group: "Sales & CRM", implemented: false };
 
 function renderModuleRoute(user: ReturnType<typeof sessionUserFixture>) {
   vi.stubGlobal(

@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 270" width="640" height="270" role="img" aria-labelledby="te-title te-desc">
+  <title id="te-title">Testron co-rotating twin-screw extruder</title>
+  <desc id="te-desc">Conceptual side elevation of a running twin-screw extrusion line, with motor, gearbox, hopper, cutaway barrel, conveying screws, die and outgoing strands. Illustrative, not an engineering drawing.</desc>
+  <defs>
+    <linearGradient id="te-metal" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7DD3FC" stop-opacity=".14"/><stop offset="1" stop-color="#38BDF8" stop-opacity=".035"/></linearGradient>
+    <linearGradient id="te-window" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#0A2034" stop-opacity=".9"/><stop offset="1" stop-color="#0B2B43" stop-opacity=".8"/></linearGradient>
+    <clipPath id="te-hopper-clip"><path d="M262 33 H330 L309 77 V110 H285 V77 Z"/></clipPath>
+    <clipPath id="te-screw-upper"><rect x="251" y="128" width="247" height="17" rx="5"/></clipPath>
+    <clipPath id="te-screw-lower"><rect x="251" y="151" width="247" height="17" rx="5"/></clipPath>
+    
+  </defs>
+  <!-- Fine technical construction lines -->
+  <g fill="none" stroke="#7DD3FC" stroke-width="1" opacity=".25" stroke-linecap="round">
+    <path d="M24 150 H603" stroke-dasharray="3 6"/><path d="M24 233 H608"/>
+    <path d="M220 87 H519 M220 82 V92 M519 82 V92" stroke-dasharray="3 5"/>
+    <path d="M224 87 l6 -3 m-6 3 l6 3 M515 87 l-6 -3 m6 3 l-6 3"/>
+    <path d="M221 94 V111 M519 94 V111"/>
+  </g>
+  <!-- Base, supports and machine bed -->
+  <g stroke="#7DD3FC" stroke-width="1.7" fill="url(#te-metal)" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M28 207 H568 L587 196 H48 Z"/><path d="M28 207 H568 V219 H28 Z M568 207 L587 196 V208 L568 219 Z"/>
+    <path d="M46 219 V233 H75 V219 M516 219 V233 H545 V219"/>
+    <path d="M98 184 L85 202 H129 L117 184 Z M174 185 L163 202 H211 L198 185 Z M287 183 L276 202 H315 L303 183 Z M463 183 L452 202 H491 L479 183 Z"/>
+    <path d="M91 197 H123 M169 197 H205 M282 197 H309 M458 197 H485" opacity=".5"/>
+  </g>
+  <!-- Electric motor: housing, cooling fins, terminal box -->
+  <g stroke="#7DD3FC" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="url(#te-metal)">
+    <path d="M46 121 Q36 128 36 150 Q36 172 46 180 H141 L154 168 V132 L141 121 Z"/>
+    <path d="M46 121 Q56 130 56 150 Q56 170 46 180" fill="none"/><path d="M41 138 H51 M40 145 H54 M40 152 H54 M41 159 H51" opacity=".65"/>
+    <rect x="62" y="115" width="74" height="71" rx="5"/>
+    <path d="M70 121 V180" opacity=".65"/><path d="M79 121 V180" opacity=".65"/><path d="M88 121 V180" opacity=".65"/><path d="M97 121 V180" opacity=".65"/><path d="M106 121 V180" opacity=".65"/><path d="M115 121 V180" opacity=".65"/><path d="M124 121 V180" opacity=".65"/><path d="M133 121 V180" opacity=".65"/>
+    <path d="M64 130 H134 M64 170 H134" opacity=".45"/>
+    <rect x="87" y="101" width="32" height="14" rx="3"/><path d="M93 108 H112" opacity=".5"/>
+    <path d="M140 138 H157 V162 H140"/>
+  </g>
+  <!-- Coupling and high torque gearbox -->
+  <g stroke="#7DD3FC" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="url(#te-metal)">
+    <rect x="153" y="131" width="14" height="38" rx="3"/>
+    <path d="M167 113 L181 104 H217 L230 113 V181 L217 190 H181 L167 181 Z"/>
+    <path d="M181 104 V190 M217 104 V190" opacity=".5"/>
+    <rect x="176" y="119" width="44" height="56" rx="4" fill="#0F2941" fill-opacity=".35"/>
+    <circle cx="198" cy="147" r="15" fill="none"/><circle cx="198" cy="147" r="6" fill="none"/>
+    <path d="M198 132 V138 M198 156 V162 M183 147 H189 M207 147 H213" opacity=".6"/>
+    <circle cx="181" cy="124" r="1.7" fill="#7DD3FC" stroke="none"/><circle cx="181" cy="170" r="1.7" fill="#7DD3FC" stroke="none"/><circle cx="215" cy="124" r="1.7" fill="#7DD3FC" stroke="none"/><circle cx="215" cy="170" r="1.7" fill="#7DD3FC" stroke="none"/>
+    <rect x="230" y="125" width="14" height="49" rx="2"/>
+  </g>
+  <!-- Modular barrel and top bevel -->
+  <g stroke="#7DD3FC" stroke-width="1.7" stroke-linejoin="round" fill="url(#te-metal)">
+    <path d="M244 116 L256 108 H516 L528 116 Z"/><rect x="244" y="116" width="284" height="64" rx="4"/>
+    <path d="M244 173 H528 V180 H244 Z" opacity=".65"/>
+    <path d="M270 109 V116 M270 116 V180" opacity=".65"/><path d="M315 109 V116 M315 116 V180" opacity=".65"/><path d="M360 109 V116 M360 116 V180" opacity=".65"/><path d="M405 109 V116 M405 116 V180" opacity=".65"/><path d="M450 109 V116 M450 116 V180" opacity=".65"/><path d="M495 109 V116 M495 116 V180" opacity=".65"/><path d="M517 109 V116 M517 116 V180" opacity=".65"/>
+    <circle cx="255" cy="120" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="255" cy="176" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="275" cy="120" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="275" cy="176" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="320" cy="120" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="320" cy="176" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="365" cy="120" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="365" cy="176" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="410" cy="120" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="410" cy="176" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="455" cy="120" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="455" cy="176" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="500" cy="120" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="500" cy="176" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="520" cy="120" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/><circle cx="520" cy="176" r="1.5" fill="#7DD3FC" stroke="none" opacity=".8"/>
+    <rect x="250" y="125" width="253" height="46" rx="5" fill="url(#te-window)" stroke="#38BDF8" stroke-opacity=".8"/>
+  </g>
+  <!-- Schematic twin parallel screw flights. Moving flight pattern suggests rotation, not mechanical simulation. -->
+  <g stroke="#7DD3FC" stroke-linecap="round" fill="none">
+    <path d="M251 136.5 H502 M251 159.5 H502" stroke-width="3" opacity=".7"/>
+    <g clip-path="url(#te-screw-upper)"><g class="te-flight" stroke="#A5E4FF" stroke-width="2.2" opacity=".94">
+      <path d="M199 128 Q206 128 212 136.5 T225 145"/><path d="M225 128 Q232 128 238 136.5 T251 145"/><path d="M251 128 Q258 128 264 136.5 T277 145"/><path d="M277 128 Q284 128 290 136.5 T303 145"/><path d="M303 128 Q310 128 316 136.5 T329 145"/><path d="M329 128 Q336 128 342 136.5 T355 145"/><path d="M355 128 Q362 128 368 136.5 T381 145"/><path d="M381 128 Q388 128 394 136.5 T407 145"/><path d="M407 128 Q414 128 420 136.5 T433 145"/><path d="M433 128 Q440 128 446 136.5 T459 145"/><path d="M459 128 Q466 128 472 136.5 T485 145"/><path d="M485 128 Q492 128 498 136.5 T511 145"/><path d="M511 128 Q518 128 524 136.5 T537 145"/>
+    </g></g>
+    <g clip-path="url(#te-screw-lower)"><g class="te-flight" stroke="#60C5F3" stroke-width="2.2" opacity=".94">
+      <path d="M212 151 Q219 151 225 159.5 T238 168"/><path d="M238 151 Q245 151 251 159.5 T264 168"/><path d="M264 151 Q271 151 277 159.5 T290 168"/><path d="M290 151 Q297 151 303 159.5 T316 168"/><path d="M316 151 Q323 151 329 159.5 T342 168"/><path d="M342 151 Q349 151 355 159.5 T368 168"/><path d="M368 151 Q375 151 381 159.5 T394 168"/><path d="M394 151 Q401 151 407 159.5 T420 168"/><path d="M420 151 Q427 151 433 159.5 T446 168"/><path d="M446 151 Q453 151 459 159.5 T472 168"/><path d="M472 151 Q479 151 485 159.5 T498 168"/><path d="M498 151 Q505 151 511 159.5 T524 168"/><path d="M524 151 Q531 151 537 159.5 T550 168"/>
+    </g></g>
+    <path d="M254 148 H499" stroke="#38BDF8" opacity=".32" stroke-width="1"/>
+  </g>
+  <!-- Hopper, feed throat and falling material -->
+  <g stroke="#7DD3FC" stroke-width="1.8" stroke-linejoin="round" fill="url(#te-metal)">
+    <path d="M255 29 L263 22 H337 L329 29 Z"/><path d="M255 29 H337 L311 78 V109 H281 V78 Z"/>
+    <path d="M263 33 H329 L305 77 V104 H287 V77 Z" fill="#0F2941" fill-opacity=".35" stroke-opacity=".35"/>
+    <path d="M255 29 H337 M281 78 H311 M281 98 H311"/>
+    <rect x="277" y="105" width="38" height="9" rx="2"/>
+  </g>
+  <g clip-path="url(#te-hopper-clip)" fill="#A5E4FF" opacity=".8">
+    <g class="te-feed"><circle cx="282" cy="41" r="2.2"/><circle cx="298" cy="35" r="2"/><circle cx="312" cy="47" r="1.7"/></g>
+    <g class="te-feed te-feed-b"><circle cx="291" cy="43" r="1.8"/><circle cx="304" cy="38" r="2.4"/></g>
+    <g class="te-feed te-feed-c"><circle cx="287" cy="36" r="1.8"/><circle cx="300" cy="49" r="2"/></g>
+  </g>
+  <!-- Vacuum vent, instrumentation and heater leads -->
+  <g stroke="#7DD3FC" stroke-width="1.5" fill="url(#te-metal)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M378 108 V91 H390 V108 M374 91 H394 V85 H374 Z"/>
+    <path d="M429 108 V96 H442 V108 M435 96 V90 H453"/>
+    <circle cx="458" cy="90" r="5"/><path d="M458 90 l2 -2"/>
+    <path d="M332 180 V190 H341 M377 180 V190 H386 M422 180 V190 H431 M467 180 V190 H476" opacity=".7"/>
+  </g>
+  <!-- Adapter, die head, outgoing strands -->
+  <g stroke="#7DD3FC" stroke-width="1.8" fill="url(#te-metal)" stroke-linejoin="round">
+    <rect x="528" y="125" width="12" height="46" rx="2"/>
+    <path d="M540 130 H552 L563 139 V157 L552 166 H540 Z"/>
+    <rect x="563" y="139" width="9" height="18" rx="2"/>
+  </g>
+  <g fill="none" stroke-linecap="round" stroke-width="2.2">
+    <path d="M572 143 H585 Q602 143 610 159 L625 180 M572 148 H583 Q598 148 606 164 L620 184 M572 153 H581 Q594 153 602 169 L615 188" stroke="#7DD3FC" opacity=".5"/>
+    <path class="te-flow" d="M572 143 H585 Q602 143 610 159 L625 180 M572 148 H583 Q598 148 606 164 L620 184 M572 153 H581 Q594 153 602 169 L615 188" stroke="#B7E8FF" stroke-dasharray="5 6" opacity=".95"/>
+  </g>
+  <!-- Small receiving tray -->
+  <g stroke="#7DD3FC" stroke-width="1.5" fill="url(#te-metal)" stroke-linejoin="round">
+    <path d="M580 190 H634 L626 207 H588 Z"/><path d="M588 207 V233 M626 207 V233 M588 224 H626" fill="none"/>
+    <path d="M587 190 l5 -4 h34 l8 4" opacity=".6"/>
+  </g>
+</svg>

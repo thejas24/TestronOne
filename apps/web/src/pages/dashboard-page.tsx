@@ -89,11 +89,11 @@ export function DashboardPage() {
         </Card>
         <Card>
           <CardHeading>Overdue follow-ups</CardHeading>
-          <p className="mt-1 text-2xl font-semibold text-status-danger">{dashboard.overdueFollowUpsCount}</p>
+          <p className="mt-1 text-2xl font-semibold text-danger-foreground">{dashboard.overdueFollowUpsCount}</p>
         </Card>
         <Card>
           <CardHeading>Due today</CardHeading>
-          <p className="mt-1 text-2xl font-semibold text-status-warning">{dashboard.dueTodayFollowUpsCount}</p>
+          <p className="mt-1 text-2xl font-semibold text-warning-foreground">{dashboard.dueTodayFollowUpsCount}</p>
         </Card>
         <Card>
           <CardHeading>Win rate this month</CardHeading>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { Users } from "lucide-react";
 import { EmptyState, LoadingState } from "./empty-state";
 
 describe("EmptyState", () => {
@@ -12,6 +13,12 @@ describe("EmptyState", () => {
   it("omits the description when none is given", () => {
     render(<EmptyState title="No leads yet" />);
     expect(screen.queryByText("Create one to get started.")).not.toBeInTheDocument();
+  });
+
+  // FE-DS.2C: the Coming Soon placeholder's module icon badge (coming-soon-page.tsx).
+  it("renders the icon badge when an icon is given", () => {
+    const { container } = render(<EmptyState title="Not available yet" icon={Users} />);
+    expect(container.querySelector("svg")).toBeInTheDocument();
   });
 });
 

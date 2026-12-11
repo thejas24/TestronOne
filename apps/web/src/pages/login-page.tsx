@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BrandHeader } from "@/components/ui/brand-header";
+import { AuthLayout } from "@/app/auth-layout";
 
 const loginSchema = z.object({
   email: z.string().trim().min(1, "Email is required").email("Enter a valid email address"),
@@ -45,16 +46,20 @@ export function LoginPage() {
     }
   }
 
+  // FE-DS.2C owner correction: 2x the branding-panel logo size (h-14 -> h-28), login page only
+  // — forgot-password and change-password keep AuthLayout's default size.
   return (
-    <main className="flex min-h-screen items-center justify-center bg-neutral-50 p-4">
-      <div className="w-full max-w-sm rounded-lg border border-neutral-200 bg-neutral-0 p-6">
+    <AuthLayout logoClassName="h-28">
+      <div className="rounded-lg border border-border bg-card p-8">
         <BrandHeader />
+        <h2 className="mt-5 text-section-heading font-section text-foreground">Welcome</h2>
+        <p className="mt-1 text-table font-table text-muted-foreground">Sign in to continue to Testron ONE.</p>
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
           <div className="space-y-1">
             <Label htmlFor="email">Email</Label>
             <Input id="email" type="email" autoComplete="username" aria-invalid={Boolean(errors.email)} {...register("email")} />
-            {errors.email ? <p className="text-xs text-status-danger">{errors.email.message}</p> : null}
+            {errors.email ? <p className="text-xs text-danger-foreground">{errors.email.message}</p> : null}
           </div>
 
           <div className="space-y-1">
@@ -78,11 +83,11 @@ export function LoginPage() {
                 {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
               </button>
             </div>
-            {errors.password ? <p className="text-xs text-status-danger">{errors.password.message}</p> : null}
+            {errors.password ? <p className="text-xs text-danger-foreground">{errors.password.message}</p> : null}
           </div>
 
           {apiError ? (
-            <p role="alert" className="rounded-md bg-status-danger/10 px-3 py-2 text-sm text-status-danger">
+            <p role="alert" className="rounded-md bg-danger-surface px-3 py-2 text-sm text-danger-foreground">
               {apiError}
             </p>
           ) : null}
@@ -92,10 +97,10 @@ export function LoginPage() {
           </Button>
         </form>
 
-        <Link to="/forgot-password" className="mt-4 block text-center text-sm text-testron-blue-600 hover:underline">
+        <Link to="/forgot-password" className="mt-4 block text-center text-sm text-link-foreground hover:underline">
           Forgot your password?
         </Link>
       </div>
-    </main>
+    </AuthLayout>
   );
 }

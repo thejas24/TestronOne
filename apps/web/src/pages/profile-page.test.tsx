@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { renderWithProviders, jsonResponse } from "@/test/render-with-providers";
@@ -61,7 +61,21 @@ describe("ProfilePage", () => {
   it("renders correctly with no active entity, without fabricating an assignment", async () => {
     renderProfile(sessionUserFixture({ activeEntityId: undefined, entities: [] }));
     await screen.findByDisplayValue("Admin");
-    expect(screen.getByText("None")).toBeInTheDocument();
+    expect(screen.getByText("None assigned")).toBeInTheDocument();
+  });
+
+  // FE-DS.2C round 7: Workspace Access must list each assigned entity individually (not a
+  // comma-joined string), each with its own building icon.
+  it("lists each assigned entity individually under Workspace access", async () => {
+    renderProfile(sessionUserFixture());
+    await screen.findByDisplayValue("Admin");
+    const workspaceHeading = screen.getByText("Workspace access");
+    const card = workspaceHeading.closest("div");
+    expect(card).not.toBeNull();
+    const entityItems = within(card as HTMLElement).getAllByRole("listitem");
+    expect(entityItems).toHaveLength(2);
+    expect(within(card as HTMLElement).getByText("Testron Engineering FZC LLC (UAE)")).toBeInTheDocument();
+    expect(within(card as HTMLElement).getByText("Testron Engineering (India)")).toBeInTheDocument();
   });
 
   it("shows 'All modules (Super Admin)' rather than an empty list for a super_admin", async () => {

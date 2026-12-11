@@ -22,6 +22,17 @@ function renderLogin() {
 }
 
 describe("LoginPage", () => {
+  // FE-DS.2C.1: the login form itself is unchanged (still wrapped by the new AuthLayout) — this
+  // only confirms the approved branding panel (logo, heading, animated/static artwork) renders
+  // alongside it, without affecting the form's own behavior (covered by every test below).
+  it("renders the approved branding panel and a welcoming heading alongside the unchanged login form", () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(401, { error: "Unauthorized" })));
+    renderLogin();
+    expect(screen.getByText(/Engineering excellence\./)).toBeInTheDocument();
+    expect(screen.getByText("Welcome")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+  });
+
   it("shows validation errors for an empty submission without calling the API", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(401, { error: "Unauthorized" })));
     renderLogin();

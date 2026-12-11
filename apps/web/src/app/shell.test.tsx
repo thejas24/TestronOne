@@ -52,6 +52,17 @@ describe("Shell navigation", () => {
     expect(screen.queryByText("Users")).not.toBeInTheDocument();
   });
 
+  // FE-DS.2C: nav-config.ts's NAV_GROUPS headings — a group heading must render only when at
+  // least one of its items survived the same module-grant filter the test above covers.
+  it("only shows a group heading when the user has at least one authorized item in it", async () => {
+    renderShell(sessionUserFixture({ role: "admin", modules: ["dashboard", "leads"] }));
+    await screen.findByText("dashboard-content");
+    expect(screen.getByText("Overview")).toBeInTheDocument();
+    expect(screen.getByText("Sales & CRM")).toBeInTheDocument();
+    expect(screen.queryByText("Insights")).not.toBeInTheDocument();
+    expect(screen.queryByText("Administration")).not.toBeInTheDocument();
+  });
+
   it("super_admin sees every module, with not-yet-implemented ones labeled but still navigable", async () => {
     renderShell(sessionUserFixture({ role: "super_admin" }));
     await screen.findByText("dashboard-content");

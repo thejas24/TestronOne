@@ -49,20 +49,36 @@ export function DropdownMenu({
   );
 }
 
+/** FE-DS.2C: groups the destructive "Log out" item apart from the account-management items
+ *  above it (My Profile, Change password) in shell.tsx's user menu. */
+export function DropdownMenuSeparator() {
+  return <DropdownMenuPrimitive.Separator className="my-1 h-px bg-border" />;
+}
+
 export function DropdownMenuItem({
   onSelect,
   children,
   disabled,
+  variant = "default",
 }: {
   onSelect: () => void;
   children: ReactNode;
   disabled?: boolean;
+  /** FE-DS.2C: "destructive" tints the item (e.g. shell.tsx's "Log out") so it reads apart from
+   *  ordinary account-management items without needing a separate component or extra prop surface
+   *  for just one color — opt-in, default unchanged. */
+  variant?: "default" | "destructive";
 }) {
   return (
     <DropdownMenuPrimitive.Item
       disabled={disabled}
       onSelect={() => onSelect()}
-      className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-table font-table outline-none transition-colors duration-[var(--motion-duration-hover)] focus:bg-accent focus:text-accent-foreground data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+      className={cn(
+        "flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-table font-table outline-none transition-colors duration-[var(--motion-duration-hover)] data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50",
+        variant === "destructive"
+          ? "text-destructive focus:bg-destructive/10 focus:text-destructive"
+          : "focus:bg-accent focus:text-accent-foreground",
+      )}
     >
       {children}
     </DropdownMenuPrimitive.Item>

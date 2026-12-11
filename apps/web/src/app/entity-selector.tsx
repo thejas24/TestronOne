@@ -21,7 +21,7 @@ export function EntitySelector() {
 
   if (session.entities.length === 0) {
     return (
-      <div role="status" className="flex items-center gap-1.5 rounded-md border border-status-warning/30 bg-status-warning/10 px-2.5 py-1 text-xs text-status-warning">
+      <div role="status" className="flex items-center gap-1.5 rounded-md border border-warning-border/30 bg-warning-surface px-2.5 py-1 text-label font-label text-warning-foreground">
         <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
         No entity access configured
       </div>
@@ -53,7 +53,7 @@ export function EntitySelector() {
 
   if (!session.canSwitchEntity && session.entities.length === 1) {
     return (
-      <div className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-neutral-600">
+      <div className="flex items-center gap-1.5 px-2.5 py-1 text-label font-label text-muted-foreground">
         <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
         {label}
       </div>
@@ -64,9 +64,13 @@ export function EntitySelector() {
     <div className="flex flex-col items-end gap-1">
       <DropdownMenu
         trigger={
-          <span className="flex max-w-[9rem] items-center gap-1.5 rounded-md border border-neutral-200 px-2.5 py-1 text-xs text-neutral-800 sm:max-w-none">
+          <span className="flex max-w-[9rem] items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-label font-label text-foreground transition-colors duration-[var(--motion-duration-hover)] hover:bg-accent/60 sm:max-w-none">
             <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span className="truncate">{switching ? "Switching…" : label}</span>
+            {/* `title` keeps the full entity name reachable when `truncate` clips it on the
+                sm:max-w-none-less (mobile-width) trigger. */}
+            <span className="truncate" title={switching ? undefined : label}>
+              {switching ? "Switching…" : label}
+            </span>
             <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </span>
         }
@@ -78,7 +82,7 @@ export function EntitySelector() {
           </DropdownMenuItem>
         ))}
       </DropdownMenu>
-      {error ? <p role="alert" className="text-xs text-status-danger">{error}</p> : null}
+      {error ? <p role="alert" className="text-label font-label text-danger-foreground">{error}</p> : null}
     </div>
   );
 }

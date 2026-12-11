@@ -18,8 +18,8 @@ export class AppErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.error) {
       return (
-        <div role="alert" className="m-6 rounded-md border border-status-danger/30 bg-status-danger/5 p-6">
-          <p className="text-sm font-medium text-status-danger">Something went wrong.</p>
+        <div role="alert" className="m-6 rounded-md border border-danger-border/30 bg-danger-surface p-6">
+          <p className="text-sm font-medium text-danger-foreground">Something went wrong.</p>
           <p className="mt-1 text-sm text-neutral-600">Reload the page and try again.</p>
         </div>
       );

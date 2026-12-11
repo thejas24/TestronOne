@@ -49,9 +49,7 @@ reusable locally-hosted SVG illustrations (empty states, engineering
 concepts) and a CSS-driven animated-success pattern were added under
 apps/web/src/components/illustrations/. These typography/motion/
 surface/icon/illustration standards are MANDATORY for all future
-frontend modules. FE-DS.2B (shared component migration),
-FE-DS.2C (shell/auth/profile presentation), FE-DS.3, FE-DS.4, and
-FE-0.3B (Leads and Reminders) have NOT started.
+frontend modules.
 A follow-up "FE-DS.2A Independent Audit Corrections and Design
 Vision Validation" (2026-12-10) is COMPLETE, implemented, NOT
 COMMITTED: corrected dark-mode contrast, motion terminology,
@@ -66,9 +64,25 @@ package delivered to the owner as
 `Testron-ONE-Design-Vision-Validation.zip`. Stopped for reviewer
 approval.
 
-Do not begin FE-DS.2B, FE-DS.2C, FE-DS.3, FE-DS.4, FE-0.3B, or any
-other new frontend sprint, without the project owner's explicit
-approval.
+FE-DS.2B (shared component migration) is COMPLETE and COMMITTED
+(`54aab36`).
+
+FE-DS.2C (premium authentication, application shell, grouped
+navigation, My Profile redesign) is COMPLETE as of a 2026-12-11
+closure round, independently reviewed and approved for visual
+direction. A follow-up closure round fixed a reviewer-identified
+isolation gap in the dev-only visual test harness (it previously
+relied on a tester not clicking Save; it now structurally blocks
+every real network call, real localStorage write, and out-of-
+workspace navigation), fixed a dark-mode contrast defect, and
+reconciled the evidence package. Regression: 88/88 frontend,
+87/87 backend. IMPLEMENTED, local Git checkpoint pending/complete
+per `docs/06-planning/DECISION_LOG.md`'s most recent entries —
+see `SESSION_HANDOVER.md` for the full record. FE-DS.3, FE-DS.4,
+and FE-0.3B (Leads and Reminders) have NOT started.
+
+Do not begin FE-DS.3, FE-DS.4, FE-0.3B, or any other new frontend
+sprint, without the project owner's explicit approval.
 
 All existing security restrictions below remain in force
 without exception.

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BrandHeader } from "@/components/ui/brand-header";
+import { AuthLayout } from "@/app/auth-layout";
 
 const schema = z.object({ email: z.string().trim().min(1, "Email is required").email("Enter a valid email address") });
 type Form = z.infer<typeof schema>;
@@ -42,13 +43,16 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-neutral-50 p-4">
-      <div className="w-full max-w-sm rounded-lg border border-neutral-200 bg-neutral-0 p-6">
+    <AuthLayout>
+      <div className="rounded-lg border border-border bg-card p-8">
         <BrandHeader />
-        <h1 className="mt-4 text-base font-semibold text-neutral-800">Reset your password</h1>
+        <h2 className="mt-5 text-section-heading font-section text-foreground">Reset your password</h2>
+        <p className="mt-1 text-table font-table text-muted-foreground">
+          Enter your email and we&apos;ll send you reset instructions.
+        </p>
 
         {result && "ok" in result ? (
-          <p role="status" className="mt-4 rounded-md bg-status-info/10 px-3 py-2 text-sm text-status-info">
+          <p role="status" className="mt-4 rounded-md bg-info-surface px-3 py-2 text-sm text-info-foreground">
             {result.message}
           </p>
         ) : (
@@ -56,10 +60,10 @@ export function ForgotPasswordPage() {
             <div className="space-y-1">
               <Label htmlFor="email">Email</Label>
               <Input id="email" type="email" autoComplete="username" {...register("email")} />
-              {errors.email ? <p className="text-xs text-status-danger">{errors.email.message}</p> : null}
+              {errors.email ? <p className="text-xs text-danger-foreground">{errors.email.message}</p> : null}
             </div>
             {result && "error" in result ? (
-              <p role="alert" className="rounded-md bg-status-danger/10 px-3 py-2 text-sm text-status-danger">
+              <p role="alert" className="rounded-md bg-danger-surface px-3 py-2 text-sm text-danger-foreground">
                 {result.error}
               </p>
             ) : null}
@@ -69,10 +73,10 @@ export function ForgotPasswordPage() {
           </form>
         )}
 
-        <Link to="/login" className="mt-4 block text-center text-sm text-testron-blue-600 hover:underline">
+        <Link to="/login" className="mt-4 block text-center text-sm text-link-foreground hover:underline">
           Back to sign in
         </Link>
       </div>
-    </main>
+    </AuthLayout>
   );
 }

@@ -1,11 +1,20 @@
 import type { AppModule } from "@testron/shared";
 import { LayoutDashboard, Users, Bell, FileText, BarChart3, Package, UserCog } from "lucide-react";
 
+/**
+ * FE-DS.2C: the sidebar's visual grouping (shell.tsx) — purely presentational, not a new
+ * authorization concept. A group heading renders only when at least one of its items survives
+ * the existing `hasModule` filter, so an unauthorized user never sees an empty group label.
+ */
+export const NAV_GROUPS = ["Overview", "Sales & CRM", "Insights", "Administration"] as const;
+export type NavGroup = (typeof NAV_GROUPS)[number];
+
 export type NavItem = {
   label: string;
   path: string;
   module: AppModule;
   icon: typeof LayoutDashboard;
+  group: NavGroup;
   /** False = page not built yet this sprint — an authorized user still reaches a Coming Soon
    *  placeholder (correction 04: unfinished is not unauthorized), shown with a "Soon" badge,
    *  never as if the module itself worked. */
@@ -22,11 +31,11 @@ export type NavItem = {
  * for a module they don't have, implemented or not.
  */
 export const NAV_ITEMS: NavItem[] = [
-  { label: "Dashboard", path: "/", module: "dashboard", icon: LayoutDashboard, implemented: true },
-  { label: "Leads", path: "/leads", module: "leads", icon: Users, implemented: false, plannedPhase: "FE-0.3B" },
-  { label: "Reminders", path: "/reminders", module: "reminders", icon: Bell, implemented: false, plannedPhase: "FE-0.3B" },
-  { label: "Quotations", path: "/quotations", module: "quotations", icon: FileText, implemented: false, plannedPhase: "FE-0.3D" },
-  { label: "Reports", path: "/reports", module: "reports", icon: BarChart3, implemented: false, plannedPhase: "FE-0.3E" },
-  { label: "Masters", path: "/masters", module: "quotation_sheets", icon: Package, implemented: false, plannedPhase: "FE-0.3C" },
-  { label: "Users", path: "/users", module: "users", icon: UserCog, implemented: false, plannedPhase: "FE-0.3C" },
+  { label: "Dashboard", path: "/", module: "dashboard", icon: LayoutDashboard, group: "Overview", implemented: true },
+  { label: "Leads", path: "/leads", module: "leads", icon: Users, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3B" },
+  { label: "Reminders", path: "/reminders", module: "reminders", icon: Bell, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3B" },
+  { label: "Quotations", path: "/quotations", module: "quotations", icon: FileText, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3D" },
+  { label: "Reports", path: "/reports", module: "reports", icon: BarChart3, group: "Insights", implemented: false, plannedPhase: "FE-0.3E" },
+  { label: "Masters", path: "/masters", module: "quotation_sheets", icon: Package, group: "Administration", implemented: false, plannedPhase: "FE-0.3C" },
+  { label: "Users", path: "/users", module: "users", icon: UserCog, group: "Administration", implemented: false, plannedPhase: "FE-0.3C" },
 ];

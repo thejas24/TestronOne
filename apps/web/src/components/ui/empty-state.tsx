@@ -7,7 +7,14 @@
  * default to absent and render nothing. Restyled with semantic tokens; `LoadingState`'s spinner
  * now uses `border-t-primary` (was the literal `testron-blue-500`) and respects the global
  * reduced-motion rule like every other `animate-*` use in this app (no separate handling needed).
+ *
+ * FE-DS.2C: adds a third, also fully optional `icon` prop — a Lucide icon rendered in a tinted
+ * circular badge, for a placeholder tied to a specific real thing (coming-soon-page.tsx's own
+ * module icon) rather than one of the three generic `illustration` variants above, none of which
+ * fit a "this module isn't built yet" message. Mutually independent of `illustration` — a caller
+ * passes one or the other, never both; nothing currently does.
  */
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { EmptyStateIllustration, type EmptyStateVariant } from "@/components/illustrations/empty-state-illustration";
 
@@ -15,16 +22,23 @@ export function EmptyState({
   title,
   description,
   illustration,
+  icon: Icon,
   action,
 }: {
   title: string;
   description?: string;
   illustration?: EmptyStateVariant;
+  icon?: LucideIcon;
   action?: ReactNode;
 }) {
   return (
     <div role="status" className="flex flex-col items-center gap-2 rounded-md border border-dashed border-border p-8 text-center">
       {illustration ? <EmptyStateIllustration variant={illustration} className="h-16 w-16 text-muted-foreground" /> : null}
+      {Icon ? (
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-accent">
+          <Icon className="h-8 w-8 text-primary" aria-hidden="true" />
+        </span>
+      ) : null}
       <p className="text-card-heading font-card-heading">{title}</p>
       {description ? <p className="text-table font-table text-muted-foreground">{description}</p> : null}
       {action ? <div className="mt-1">{action}</div> : null}

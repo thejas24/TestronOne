@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { BrandHeader } from "@/components/ui/brand-header";
+import { AuthLayout } from "@/app/auth-layout";
 import type { SessionUser } from "@testron/shared";
 
 const schema = z
@@ -63,7 +64,7 @@ function PasswordField({
           {visible ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
         </button>
       </div>
-      {error ? <p className="text-xs text-status-danger">{error}</p> : null}
+      {error ? <p className="text-xs text-danger-foreground">{error}</p> : null}
     </div>
   );
 }
@@ -117,19 +118,19 @@ export function ChangePasswordPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-neutral-50 p-4">
-      <div className="w-full max-w-sm rounded-lg border border-neutral-200 bg-neutral-0 p-6">
+    <AuthLayout>
+      <div className="rounded-lg border border-border bg-card p-8">
         <BrandHeader />
-        <h1 className="mt-4 text-base font-semibold text-neutral-800">
+        <h2 className="mt-5 text-section-heading font-section text-foreground">
           {forced ? "Choose a new password" : "Change your password"}
-        </h1>
+        </h2>
         {forced ? (
-          <p className="mt-1 text-sm text-neutral-600">You must set a new password before continuing.</p>
+          <p className="mt-1 text-table font-table text-muted-foreground">You must set a new password before continuing.</p>
         ) : null}
 
         {success ? (
           <div className="mt-4 space-y-4">
-            <p role="status" className="rounded-md bg-status-success/10 px-3 py-2 text-sm text-status-success">
+            <p role="status" className="rounded-md bg-success-surface px-3 py-2 text-sm text-success-foreground">
               Your password has been updated.
             </p>
             <Button className="w-full" onClick={() => navigate(returnTo)}>
@@ -143,7 +144,7 @@ export function ChangePasswordPage() {
             <PasswordField id="newPasswordConfirm" label="Confirm new password" autoComplete="new-password" error={errors.newPasswordConfirm?.message} register={register} />
 
             {apiError ? (
-              <p role="alert" className="rounded-md bg-status-danger/10 px-3 py-2 text-sm text-status-danger">
+              <p role="alert" className="rounded-md bg-danger-surface px-3 py-2 text-sm text-danger-foreground">
                 {apiError}
               </p>
             ) : null}
@@ -161,6 +162,6 @@ export function ChangePasswordPage() {
           </form>
         )}
       </div>
-    </main>
+    </AuthLayout>
   );
 }
