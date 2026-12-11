@@ -836,6 +836,19 @@ fonts unchanged. Backend regression not re-run this session (pre-existing test-p
 Full evidence (screenshots both themes, contrast/typography/accessibility verification detail,
 source excerpts) delivered as `Testron-ONE-Design-Vision-Validation.zip`, outside this repository.
 
+## FE-DS.4 — Final Design System and Integration Acceptance (2026-12-11)
+
+Verification-only sprint over the FE-DS.3 checkpoint (`afe1201`); no architecture change. Produced
+`docs/04-standards/FRONTEND_DESIGN_SYSTEM_STANDARD.md` as the concrete implementation reference
+this plan's design-system sections (above) were working toward — it supersedes nothing here, but
+is the document future module work should consult first. Full verification detail, performance
+measurements, and retained limitations are recorded in `SESSION_HANDOVER.md`'s FE-DS.4 sections
+rather than duplicated here. Final regression: 98/98 frontend, 87/87 backend. **Received final
+independent acceptance** (2026-12-11) for continued local development, at the application's
+existing 87/100 design score — the original 90/100 target was not independently demonstrated and
+is not claimed — and is **committed locally** (see `DECISION_LOG.md` for the hash). Stopped before
+FE-0.3B, per the acceptance brief.
+
 ## Not addressed in this document
 
 - Styling/breakpoint specifics (section 12) — require runtime inspection, not architecture planning.

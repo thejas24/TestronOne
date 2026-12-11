@@ -103,11 +103,35 @@ preview entry confirmed absent from the production bundle. The
 pipeline/forecast currency limitation itself (see
 docs/06-planning/BACKLOG.md's FE-DS.3 entry) is still carried into
 the planned CRM restructuring sprint, since fixing it needs a
-backend change outside this sprint's scope. FE-DS.4 and FE-0.3B
-(Leads and Reminders) have NOT started.
+backend change outside this sprint's scope.
 
-Do not begin FE-DS.4, FE-0.3B, or any other new frontend sprint,
-without the project owner's explicit approval.
+FE-DS.4 (final design-system and integration verification,
+2026-12-11) received FINAL INDEPENDENT ACCEPTANCE and is
+COMMITTED LOCALLY as of 2026-12-11 — see
+docs/06-planning/DECISION_LOG.md for the commit hash. A
+verification-only pass (no redesign, no application code change
+needed) covering visual consistency, accessibility (existing
+toolchain only, no new dependency), integration, dashboard-contract
+acceptance, entity isolation, and production performance, plus a
+new mandatory reference,
+docs/04-standards/FRONTEND_DESIGN_SYSTEM_STANDARD.md (itself
+corrected through two independent review rounds: a 91/100
+documentation review, then final acceptance). Final regression:
+98/98 frontend, 87/87 backend. **Current application design
+assessment: 87/100 — accepted for continued local development,
+explicitly not a production deployment readiness determination.
+The original 90/100 target for this sprint was not independently
+demonstrated and is not claimed.** Every previously documented risk
+is retained unchanged: P0-R01 (shared-session cross-tab entity
+context), P0-R05 (multi-currency reporting), no full WCAG audit, no
+live two-entity authenticated verification, no full-resolution
+visual evidence, FE-0.4 (mobile/tablet) and FE-0.3C (role-specific
+testing) still pending. A narrow-viewport KPI-card overflow was
+newly observed (not fixed) this sprint and is recorded for FE-0.4's
+review. FE-0.3B (Leads and Reminders) has NOT started.
+
+Do not begin FE-0.3B, or any other new frontend sprint, without
+the project owner's explicit approval.
 
 All existing security restrictions below remain in force
 without exception.
@@ -135,6 +159,8 @@ No production changes are authorised.
 - docs/00-discovery/RECOVERY_STATUS.md
 - docs/00-discovery/DISCOVERY_TASK.md
 - docs/04-standards/SECURITY_BOUNDARIES.md
+- docs/04-standards/FRONTEND_DESIGN_SYSTEM_STANDARD.md (mandatory
+  implementation reference for any frontend module work)
 - docs/06-planning/SESSION_HANDOVER.md
 
 Read other documentation only when relevant.

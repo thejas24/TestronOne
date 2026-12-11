@@ -298,8 +298,28 @@ owner approval — no dependency installed, no FE-DS.2 started.**
   }` selection is NOT a bug — `Quotation.leadId` is `@unique`, so a lead has at most one
   quotation row; see `P0_RISK_REGISTER.md`'s `P0-R05`.) **Committed locally — see the Decision
   Log for the commit hash. Stopped for FE-DS.4 authorization.**
-- FE-DS.4: accessibility, performance, visual acceptance, regression, DB integrity, docs, checkpoint.
-- FE-0.3B (Leads and Reminders) now follows FE-DS.4, using the approved design system.
+- **FE-DS.4 (2026-12-11, FINAL INDEPENDENT ACCEPTANCE — accepted for continued local development,
+  not production readiness — and COMMITTED LOCALLY; see the Decision Log for the commit hash):
+  final design-system and integration verification** — visual consistency audit (no genuine
+  inconsistency found, no redesign made), accessibility verification via the existing toolchain
+  only (no new dependency installed), integrated functional verification via the existing
+  automated suite, dashboard acceptance re-verified field-by-field against the backend contract,
+  entity-isolation re-confirmed (query-key scoping plus the existing passing stale-data test, with
+  a corrected, precise statement of what that scoping does and doesn't guarantee — see the design
+  standard's §18), production performance measurements (login's own gzip JS ~179.5KB, under the
+  200KB target; harness/fixture-preview confirmed excluded), and a new
+  `docs/04-standards/FRONTEND_DESIGN_SYSTEM_STANDARD.md` implementation guide for future modules,
+  through two independent review rounds (91/100 documentation review, then final acceptance at the
+  application's existing 87/100 design score — the original 90/100 target was not independently
+  demonstrated and is not claimed). Final regression: 98/98 frontend, 87/87 backend (185 total),
+  matching the stated baseline exactly — no application code change was needed this sprint, only
+  documentation. See `SESSION_HANDOVER.md`'s FE-DS.4 sections for full detail and every retained
+  limitation (multi-currency `P0-R05`, the `P0-R01` shared-session cross-tab risk, per-slice chart
+  keyboard nav, no live two-entity demonstration, no full WCAG audit, no full-resolution
+  screenshots, and a newly observed narrow-viewport KPI-card overflow recorded for FE-0.4's own
+  review) — none resolved or claimed resolved by this acceptance.
+- FE-0.3B (Leads and Reminders) now follows FE-DS.4, using the accepted design system and its new
+  implementation guide — not started, pending owner approval.
 
 **Documents Management roadmap (verified 2026-12-10, FE-0.3A closure):** no dedicated
 "Documents" navigation entry exists in `nav-config.ts`, and none is missing from FE-0.3A scope

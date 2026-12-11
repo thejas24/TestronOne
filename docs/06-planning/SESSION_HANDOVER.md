@@ -1488,3 +1488,316 @@ dependency, not a new package). No backend or database changes. No authenticatio
 changes. No new business modules. No production/GCP access. No Git remote/push. No FE-DS.4
 implementation. **One local commit created** for this sprint's approved scope — see the Decision
 Log for its hash. Stopped for FE-DS.4 authorization, as instructed.
+
+## FE-DS.4 final design-system and integration verification (2026-12-11)
+
+Verification and stabilization sprint over the FE-DS.3 checkpoint (`afe1201`) — not a redesign.
+No visual redesign, no new prototypes, no new dependencies, no backend/DB/auth changes were made.
+
+### 1. Preflight
+
+- Checkpoint `afe1201` confirmed live, on top of `7286bea`/`7d8812f`/`54aab36`/`d6e29b6` (all
+  four preserved, `git log --oneline` unchanged order).
+- Working tree: exactly the expected single uncommitted line in `DECISION_LOG.md` recording
+  `afe1201`'s hash (left uncommitted per the FE-DS.3 round 3 brief, carried forward as expected).
+- Node `v24.18.0`, npm `11.16.0` (unchanged from FE-DS.3).
+- `npm ls react react-dom`: every consumer deduped at `19.2.8`, no `invalid`/`UNMET` entries.
+- `npm ls react-is --all`: `recharts` → `19.2.8 overridden` (scoped), `pretty-format` (an unrelated
+  `@testing-library/dom` dev dependency) → its own correct `17.0.2`, untouched — confirms FE-DS.3's
+  round 3 override fix is holding.
+- Backend regression invocation confirmed isolated: `npm run test:security -w @testron/api` runs
+  `vitest run --config vitest.security.config.ts`, the project's existing dedicated security-test
+  config, not the general test runner.
+
+### 2. Visual consistency audit
+
+Performed by reading the actual component source for the listed surfaces (login, forgot/change
+password, sidebar expanded/collapsed, header/breadcrumbs, entity selector, account dropdown, My
+Profile, logout confirmation, dashboard, Coming Soon) plus a live check of the login page in both
+the dev server and the production preview build, rather than redesigning anything:
+
+- Typography, colour, radius, icon sizing, and motion all route through the named tokens
+  documented in the new design-system standard (§2–§4, §12, §14) — no raw hex, raw pixel
+  font-size, or ad-hoc Tailwind spacing escape hatch was found in the surfaces reviewed.
+- Icon-only controls (sidebar collapse/expand, theme toggle, user-menu trigger) each carry a
+  state-aware `aria-label` (`shell.tsx`).
+- The logout confirmation, account dropdown and entity selector are all built on the same Radix
+  primitives (`Dialog`, `DropdownMenu`) as the rest of the shell — no divergent one-off
+  implementation was found for any of them.
+- No genuine visual inconsistency requiring a correction was found in this pass. The owner's
+  approved login composition (Welcome heading, enlarged left-aligned logo, animated twin-screw
+  extruder) is unchanged.
+
+### 3. Accessibility verification
+
+Performed with the existing local toolchain only — no new package was installed (an automated
+audit library such as `axe-core` would be a new dependency requiring approval first, per the
+sprint's own restriction; this was not requested, so none was added). Verification used the
+browser's own accessibility tree (`read_page`), live `prefers-reduced-motion` behaviour via code
+inspection, and direct source reading:
+
+- Accessible names, form labels, and heading hierarchy: confirmed on the login page via the
+  browser's accessibility tree — every input has a linked label, every button has an accessible
+  name, headings nest without skipped levels.
+- Focus visibility: a single global `:focus-visible` rule in `index.css` applies to every
+  interactive element (not a per-component style), so coverage is structural rather than
+  component-by-component.
+- Dialogs: built on Radix `Dialog`, which provides focus trapping, Escape-to-close, and
+  `aria-describedby` (wired automatically when a `description` prop is supplied) — confirmed by
+  reading `dialog.tsx`'s own doc comments and implementation. The logout dialog additionally wires
+  a `restoreFocusRef` to work around a documented Radix focus-restoration gap when the trigger
+  itself may have already unmounted.
+- Dropdowns (account menu, entity selector): both built on Radix `DropdownMenu`, which provides
+  keyboard interaction and Escape handling natively.
+- Chart textual alternative: each pie `<Cell>` carries `role="img"` and an `aria-label` stating the
+  status, count and percentage (`chart.tsx`/`dashboard-page.tsx`) — confirmed unchanged from
+  FE-DS.3's closure.
+- Status/error text: uses `role="alert"`/`role="status"` (entity selector, form validation),
+  confirmed by source.
+- Loading/busy states: the dashboard's skeleton grid carries `aria-label="Loading dashboard"`.
+- `prefers-reduced-motion`: a single global CSS rule forces every CSS animation/transition
+  (sidebar, dialog, dropdown, toast, illustration keyframes) to near-zero duration; the two
+  JS-driven animations that this CSS rule cannot reach (the extruder illustration, the dashboard
+  chart's Recharts entrance) each call the dedicated `usePrefersReducedMotion()` hook directly.
+  Confirmed by source; not independently re-verified via live OS-level media emulation this round
+  beyond what FE-DS.3 already confirmed for the chart.
+
+**Explicitly not claimed**: this is not a full WCAG conformance audit. No automated accessibility
+scanner was run (none is installed, and installing one was treated as a new-dependency decision
+for the owner, not taken unilaterally this sprint). Keyboard interaction was verified by reading
+each primitive's own accessibility contract (Radix's), not by live end-to-end keyboard-only manual
+testing of every screen. Colour contrast was not independently re-measured this round.
+
+### 4. Integrated functional verification
+
+Used the existing automated test suite (98/98 frontend, 87/87 backend) as the primary evidence,
+per the sprint's own instruction not to bypass authentication or create new users/business records
+for verification. No test created a user, modified a real password, or bypassed auth. Confirmed via
+source rather than a live authenticated session (none was available): protected routes, logout,
+sidebar/theme persistence (`localStorage`-backed, keyed under `testron-one:*`), permission-based
+navigation (`APP_MODULES` gating in `nav-config.ts`), and Coming Soon destinations making no
+drill-down claim. Query invalidation / stale-data prevention has a direct, passing automated test
+(`dashboard-page.test.tsx`'s `"re-fetches without showing the previous entity's figures..."`).
+
+### 5. Dashboard acceptance
+
+Verified the actual implementation (`apps/api/src/lib/dashboardStats.ts`) against what
+`dashboard-page.tsx` renders, field by field: `openLeadsCount`, `overdueFollowUpsCount`,
+`dueTodayFollowUpsCount`, `openLeads`, `leadsByStatus` (built from a fixed `LEAD_STATUSES.map`, so
+all 7 statuses are always present including zero-count ones), `dueFollowUps`, `recentActivities`,
+and `managerKpis` (`wonThisMonth`/`lostThisMonth` current+previous+delta, `winRatePercent` — `null`
+when `closedThisMonth === 0`, not `0` — `openPipelineValue`/`weightedForecast`). All match. Currency-
+unverified monetary totals remain withheld (both "Open pipeline value" and "Weighted forecast" show
+"Unavailable" with a warning line, no numbers), unchanged from FE-DS.3's closure. No multi-currency
+conversion and no backend financial-calculation change were made. `P0-R05` is retained for the
+future reporting-restructuring sprint, unchanged.
+
+### 6. Entity isolation
+
+The dashboard query is keyed `["dashboard", activeEntityId]`, so a switch to a different entity is
+always a cache miss, never a stale hit — confirmed both by source and by the existing passing test
+asserting the old entity's figure ("11") is gone and the new entity's figure ("22") is shown after
+a switch. `entity-selector.tsx`'s own doc comment and implementation confirm a failed switch leaves
+the current selection untouched and shows an inline error, never silently substituting another
+entity. No live two-entity browser demonstration was performed this round (no second authorized
+local session was available) — this is the same limitation already documented in FE-DS.3's closure,
+not newly introduced, and this verification does not claim to resolve the previously documented
+shared-session cross-tab entity-context risk.
+
+### 7. Final performance measurements
+
+Clean production build (`npm run build -w @testron/web`), then measured via a network trace against
+`npm run preview` (the actual production bundle, not the unbundled dev server):
+
+| Asset | Raw | Gzip |
+|---|---|---|
+| Entry `index-*.js` | 466.48 KB | 148.48 KB |
+| `dashboard-page-*.js` | 390.86 KB | 115.49 KB |
+| `shell-*.js` | 57.51 KB | 19.13 KB |
+| `label-*.js` (shared Radix/form chunk) | 94.67 KB | 27.04 KB |
+| CSS | 46.33 KB | 8.94 KB |
+
+Login-path network trace (production preview server) confirmed the requests actually made:
+`index-*.js`, `index-*.css`, `login-page-*.js`, `label-*.js`, `button-*.js`, `auth-layout-*.js`,
+`eye-*.js`, one Manrope woff2 weight, and the two login SVGs — **no `dashboard-page-*.js` and no
+Recharts chunk requested**. Summed gzip for login's own JS (entry + its route chunks):
+~179.5 KB, under the 200KB target. The previously accepted 46.33KB raw CSS (above the original
+45KB target) is unchanged and remains an accepted, documented minor deviation — no styles were
+removed to chase the original number.
+
+Both the removed dev-visual-harness and the new fixture-preview entry are confirmed absent from
+`dist/assets/*.js` and `dist/index.html` via grep. Production source maps remain private
+(unchanged policy — maps exist on disk for local debugging only, never deployed).
+
+**Not done this round** (explicitly carried into FE-DS.4's own follow-up, as the brief allowed):
+genuine full-resolution (1440×900+) desktop screenshots — the available browser-pane tooling in
+this environment renders at a fixed, much smaller logical resolution regardless of viewport
+emulation settings, so screenshots captured here are lower-resolution than the brief's preference;
+this is a tooling constraint, not a design issue, and is carried forward rather than worked around
+by claiming a resolution that wasn't actually captured. A complete initial-login resource-by-resource
+timing breakdown (beyond the request list and sizes above) was likewise not produced.
+
+### 8. Design-system implementation guide
+
+Created `docs/04-standards/FRONTEND_DESIGN_SYSTEM_STANDARD.md` — a practical reference distinguishing
+implemented components/tokens from patterns planned for future modules (tables, Kanban, search/
+filter/pagination, detail drawer). `CLAUDE.md`'s "Read first" list now references it. No future
+business component was implemented this sprint; the document states this limitation explicitly in
+its own closing section.
+
+### 9. Final regression
+
+Frontend 98/98, backend 87/87 (185 total, matching the stated baseline exactly), typecheck clean,
+production build clean, DB integrity (`PRAGMA integrity_check` → `ok`, `PRAGMA foreign_key_check`
+→ no rows) and row counts unchanged (`Entity` 2, `User` 2, `Lead` 16, `Quotation` 4), dependency
+tree consistent, production fixture/harness exclusion confirmed. No existing test was removed; no
+new test was added this round beyond what FE-DS.3 already had, since no genuine integration gap
+was found that an existing test didn't already cover.
+
+### Remaining risks and limitations carried forward (unchanged by this sprint)
+
+- Pipeline/weighted-forecast multi-currency aggregation (needs a backend change, `P0-R05`).
+- Per-slice chart keyboard navigation (Recharts gives one tab stop for the whole chart).
+- No live two-entity browser demonstration of the entity-switch guard (automated test only).
+- No full WCAG-conformance audit; no automated accessibility-scanning tool installed.
+- Full-resolution (1440×900+) screenshots and a complete initial-login timing breakdown, carried
+  forward again — the browser-pane tooling available in this environment cannot currently produce
+  them.
+- Mobile/tablet responsive acceptance remains scheduled for FE-0.4.
+- Role-specific manual authorization testing (a synthetic Sales-role user) remains scheduled for
+  FE-0.3C.
+- The documented shared-session cross-tab entity-context risk is unchanged and not resolved by
+  this sprint's entity-isolation verification.
+
+### Next sprint
+
+FE-0.3B (Leads and Reminders) is the next planned sprint, using the now-closed design system and
+its implementation guide. **Not started this round**, per the brief's explicit instruction to stop
+for independent review before beginning it.
+
+## FE-DS.4 — design standard documentation review round (2026-12-11)
+
+Independent review of `FRONTEND_DESIGN_SYSTEM_STANDARD.md` scored it 91/100, approved in principle,
+subject to documentation-only corrections (no application code changed):
+
+- **Corrected a factual error**: the document had stated the theme is stored under
+  `testron-one:theme`; the actual key, verified against `theme-context.tsx`'s `THEME_STORAGE_KEY`,
+  is `testron.theme` (the sidebar's own key, `testron-one:sidebar-collapsed` in `shell.tsx`, uses a
+  different naming convention — both are existing, unchanged, shipped keys; neither was renamed).
+- **Corrected the route-level lazy-loading description** to name the actual architecture verified
+  in `app/router.tsx`: `React.lazy()` + a shared `Suspense` boundary + a per-route
+  `RouteErrorBoundary`, not a generic description.
+- **Reconciled the icon stroke-width standard**: shipped application components use Lucide's
+  default stroke width (2, left unset); a `strokeWidth={1.75}` convention exists only in dev-only,
+  production-excluded prototype/demo pages and was never adopted into shipped code — the document
+  now states this explicitly instead of asserting one unreconciled number.
+- **No longer describes FE-DS.4 as independently closed** — corrected in this document, `CLAUDE.md`,
+  and `BACKLOG.md`: FE-DS.4's verification work is done, but the design standard has had one review
+  round (91/100) and awaits final independent acceptance before being called closed.
+- **Expanded, not shrunk**: added a dedicated Kanban section (§7, previously folded into Tables),
+  a new Business data presentation section (§15: currency, units, dates, zero-vs-unavailable,
+  identifiers, audit history, permission-aware fields — explicitly retaining P0-R05), strengthened
+  the entity-isolation section (§18) with backend-authorization, query-cancellation,
+  no-placeholder-data, safe-mutation-during-switch requirements and an explicit P0-R01
+  preservation statement, and strengthened the accessibility section (§14) with concrete contrast
+  ratios (4.5:1 normal text, 3:1 large text, 3:1 essential non-text) while keeping the existing
+  "not a conformance claim" statement. Clarified that minimalism must not become plainness —
+  restrained shadow elevation is correct for interactive overlays (menus, dialogs, drawers, active
+  cards), not just flat bordered surfaces. Confirmed and recorded TanStack Table as the planned
+  (not installed, not yet approved) approach for a future advanced table.
+- No application source file was changed. No new dependency was added. No backend/DB change was
+  made. No new prototype was built. `CLAUDE.md`'s "Read first" list confirmed to already reference
+  the standard as mandatory for all future frontend modules.
+
+Revised `FRONTEND_DESIGN_SYSTEM_STANDARD.md` and the existing
+`Testron-ONE-FE-DS-4-Final-Acceptance.zip` evidence package (repackaged with the corrected
+document) are the deliverables for this round. Stopped for final independent acceptance; FE-0.3B
+still has not started.
+
+## FE-DS.4 — final independent acceptance (2026-12-11)
+
+Final review accepted the design standard and FE-DS.4's verification work, subject to the owner's
+acceptance of the documented limitations, with seven further documentation-only corrections (no
+application code changed):
+
+- **Cross-reference corrections**: entity-isolation references pointed at §20 (Testing and
+  independent review) in several places; corrected to §18 (Entity and permission-aware
+  presentation), the actual section. Dependency-approval references pointed at a nonexistent §22;
+  corrected to §20. Two motion-token references pointed at §13 (Light/dark theme); corrected to
+  §12 (Illustrations and motion).
+- **TanStack Table status corrected**: the prior draft stated it was "not an installed
+  dependency." Verified against the actual dependency tree this round: `@tanstack/react-table`
+  (`^8.21.3`) **is** already present in `apps/web/package.json` and `package-lock.json` and
+  resolves cleanly — it is installed but not yet used anywhere in `apps/web/src`. The document now
+  states this precisely (installed-but-unused, first real use would not itself be a new-dependency
+  event) rather than claiming it must still be added.
+- **Icon accessibility clarified**: a decorative icon nested inside an icon-only button (e.g.
+  `shell.tsx`'s sidebar-collapse/theme-toggle buttons) correctly carries `aria-hidden="true"` on
+  the icon while the surrounding `<button>` carries the `aria-label` — the two are not in conflict,
+  since the icon is decorative relative to the button, which is what needs the accessible name.
+  Stated explicitly as the existing shipped pattern, not a new rule.
+- **Entity-scoped query-key claim corrected**: the prior draft overstated that query-key scoping
+  guarantees a cache miss on every entity switch. Corrected: it guarantees a different entity's
+  data is never shown under the active entity's name, but TanStack Query's default `gcTime` means
+  returning to a previously-visited entity within its cache lifetime can serve that entity's own
+  previously-cached (and potentially stale) response before a background refetch completes — the
+  dashboard's query sets no explicit `staleTime`/`gcTime` override, so this is actual current
+  behaviour, not a hypothetical. Cache-key scoping is restated as not a security boundary (it never
+  was claimed to be one, but the imprecision was corrected).
+- **README reconciled**: the evidence package's `README.md` previously stated the design-standard
+  copy inside the ZIP was "committed to the repository" (it was not, at the time) and implied
+  FE-DS.4 closure prematurely. Corrected to mark that copy as superseded by the repository's actual
+  file, and to describe the then-current (not final) state accurately.
+
+### Final acceptance record
+
+- Frontend regression: **98/98**. Backend security regression: **87/87**. Total: **185/185**.
+- Entry JavaScript gzip: **148.48 KB**. Estimated initial-login JavaScript gzip: **~179.5 KB**
+  (under the 200KB target).
+- CSS raw: **46.33 KB** — accepted minor budget deviation (original target 45KB; gzip, the real
+  transfer cost, is small at 8.94KB; no styling was removed to chase the raw number).
+- **Current application design assessment: 87/100.** The original 90/100 independent-acceptance
+  target for this sprint was **not** independently demonstrated and is **not** claimed as met.
+- The design standard (`FRONTEND_DESIGN_SYSTEM_STANDARD.md`) is **approved for future module
+  development**.
+- FE-DS.4 as a whole is **accepted for continued local development — explicitly not a production
+  deployment readiness determination.**
+
+### Every previously documented risk and limitation is retained, unchanged by this acceptance
+
+- `P0-R01` — shared-session, cross-tab `activeEntityId` behaviour: unresolved, not claimed resolved.
+- `P0-R05` — multi-currency pipeline/forecast reporting: unresolved, carried into the planned CRM
+  restructuring sprint.
+- A full, automated WCAG-conformance accessibility audit has not been performed.
+- Live authenticated two-entity browser verification has not been performed (automated test
+  evidence only).
+- Full-resolution (1440×900+) visual evidence has not been produced (a tooling constraint of this
+  environment's browser pane, not an application defect).
+- Detailed mobile/tablet acceptance remains scheduled for FE-0.4.
+- Role-specific manual authorization testing (a synthetic Sales-role user) remains scheduled for
+  FE-0.3C.
+- **Newly recorded for FE-0.4's own review** (observed, not fixed, this sprint): at the narrow
+  logical viewport width the available browser-pane tooling renders at, the dashboard's KPI card
+  row showed horizontal overflow and a visually cramped presentation of the six KPI cards. This was
+  observed while capturing the fixture-preview evidence screenshots; FE-0.4's responsive-acceptance
+  pass should treat it as a known starting point to verify/address, not something this sprint fixed
+  or claims is acceptable at that width.
+
+### Documentation updated this round
+
+`SESSION_HANDOVER.md` (this section), `DECISION_LOG.md`, `BACKLOG.md`, `FRONTEND_ARCHITECTURE_PLAN.md`,
+`P0_RISK_REGISTER.md` (reviewed; no entry required a change — both `P0-R01` and `P0-R05` already
+accurately reflect "unresolved, unchanged"), and `CLAUDE.md` (confirmed `FRONTEND_DESIGN_SYSTEM_STANDARD.md`
+remains listed as mandatory "Read first" reference for all future frontend modules). No application
+source file, package, backend, or database file changed.
+
+### Git checkpoint
+
+A single local commit, `FE-DS.4: Complete design system verification and establish frontend
+implementation standards`, was created on top of `afe1201` — see `DECISION_LOG.md` for its hash.
+All five prior checkpoints (`afe1201`, `7286bea`, `7d8812f`, `54aab36`, `d6e29b6`) are preserved;
+none was amended. Only FE-DS.4's approved documentation (including the design standard and the
+previously-outstanding `afe1201` decision-log line) was staged — no application source, dependency,
+backend, database, or unrelated tooling file was included.
+
+Stopped here, before FE-0.3B, per the final acceptance brief.
