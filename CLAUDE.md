@@ -142,17 +142,117 @@ explicitly approves it.
 
 Still deferred or on hold:
 - Detailed automated test-suite review (deferred until required).
-- Company-centric CRM changes (remain planned, not approved scope).
 - Additional business requirements (still being gathered).
-- Quotation module enhancements (remain on hold).
+- Quotation module enhancements (remain on hold, except as designed,
+  not implemented, under CRM-01 below).
 - GitHub and cloud development (remain deferred).
 - FE-0.3B and beyond (Leads, Reminders, Masters, Quotations,
-  Reports, Users) — not started, pending owner approval.
+  Reports, Users) — not started, pending owner approval. CRM-01's
+  CRM-P3 phase (see below) is FE-0.3B's eventual expanded scope, not
+  a separate sprint.
 - Mobile/tablet responsive acceptance (FE-0.4).
 - Role-specific manual authorization testing, including a
   synthetic Sales-role user (FE-0.3C).
 
 No production changes are authorised.
+
+## CRM-01 — Master Requirements Consolidation and CRM Architecture
+## Discovery (authorized 2026-12-12)
+
+The project owner explicitly authorized a new discovery-and-
+documentation phase, CRM-01, superseding the standing restriction
+against opening a new discovery phase. **This authorization does not
+authorize implementation.** Company-centric CRM changes remain planned,
+not approved scope, until a specific CRM-P phase below is separately
+approved for implementation. Scope: both combined briefs ("Customer-
+Centric CRM Business Requirements and Architecture Discovery" and
+"Master Project Governance, Requirements Traceability and Phase-Wise
+Implementation"), executed in seven stages (A–G), discovery/
+documentation only.
+
+Authoritative CRM-01 documents (read these, not a restatement here):
+- docs/06-planning/DOCUMENTATION_INDEX.md — master-document-to-existing-
+  file mapping (Stage A).
+- docs/06-planning/IMPLEMENTATION_STATUS_REGISTER.md — current
+  implementation assessment, including the confirmed finding that every
+  backend-confirmed business module (Leads, Quotations, Products, Users,
+  Permissions, Reminders, Reports) has zero frontend today (Stage B).
+- docs/02-architecture/CRM_TARGET_ARCHITECTURE.md — Company/Branch/
+  Contact/Enquiry-Inbox design on top of the unchanged Entity/Lead/
+  Quotation foundation, with four open decisions not yet resolved
+  (Stage C).
+- docs/06-planning/REQUIREMENTS_TRACEABILITY_MATRIX.md — unified
+  requirement-ID scheme (REQ-FOUND-*, REQ-ENT-* unchanged, REQ-CRM-*,
+  REQ-ERP-*) (Stage D).
+- docs/06-planning/MASTER_DEVELOPMENT_ROADMAP.md — six dependency-
+  ordered CRM phases (CRM-P1..P6); CRM-P5 (independent quotations per
+  lead) is explicitly BLOCKED pending an owner decision on a breaking
+  schema change, not routinely scheduled (Stage E).
+- docs/06-planning/PHASE_ACCEPTANCE_MATRIX.md — the 26-point phase-
+  acceptance gate, retroactively validated against FE-DS.4, required
+  before any future CRM-P phase may be marked ACCEPTED (Stage E).
+
+CRM-01 restrictions (unchanged from the owner's authorization): discovery
+and documentation only; no application source, Prisma schema, or
+database change; no new dependency; no production or GCP access; no git
+commit before independent review; no implementation sprint beyond this
+discovery phase. Checkpoint `2524e9c` and all earlier checkpoints are
+preserved.
+
+**CRM-01 is now at: Stages A–G complete, one independent-review
+correction round applied (2026-12-12).** See
+docs/06-planning/REVIEW_RESPONSE_MATRIX.md for the finding-by-finding
+response. Stopped for a further independent review before any CRM-P
+phase (CRM-P0-SEC through CRM-P10, see
+docs/06-planning/MASTER_DEVELOPMENT_ROADMAP.md) may begin.
+
+## Mandatory session-start protocol
+
+Any new session resuming this project must, before taking any action:
+
+1. Read this file (CLAUDE.md) in full.
+2. Read docs/06-planning/DOCUMENTATION_INDEX.md (the documentation map).
+3. Read docs/06-planning/SESSION_HANDOVER.md's most recent entries (the
+   current state, not the whole 1800+-line history).
+4. Read docs/06-planning/MASTER_DEVELOPMENT_ROADMAP.md to identify which
+   phase (if any) is the next authorized task.
+5. Read docs/06-planning/P0_RISK_REGISTER.md for the current risk list.
+6. Confirm the git working tree and HEAD checkpoint match what
+   SESSION_HANDOVER.md's most recent entry states, before assuming any
+   prior session's work is actually present.
+7. Confirm no previous phase is being silently bypassed: a phase not
+   marked ACCEPTED in docs/06-planning/PHASE_ACCEPTANCE_MATRIX.md and
+   docs/06-planning/IMPLEMENTATION_STATUS_REGISTER.md may not be treated
+   as a dependency satisfied for a later phase.
+8. Do not rely on chat memory alone; do not assume every historical plan
+   remains current — always check the latest recorded owner decision in
+   docs/06-planning/DECISION_LOG.md.
+
+## Active-phase requirement checklist (how to start any future CRM-P phase)
+
+Before beginning implementation of any CRM-P0-SEC..P10 phase from
+docs/06-planning/MASTER_DEVELOPMENT_ROADMAP.md:
+
+1. Confirm the project owner has explicitly authorized that specific
+   phase for implementation (CRM-01's authorization covers discovery
+   only, not implementation of any CRM-P phase).
+2. Confirm every requirement row assigned to that phase in
+   docs/06-planning/REQUIREMENTS_TRACEABILITY_MATRIX.md is still at a
+   status consistent with starting work (not BLOCKED pending a decision
+   this phase itself does not resolve).
+3. Confirm the phase's own prerequisite phases are ACCEPTED, per
+   docs/06-planning/PHASE_ACCEPTANCE_MATRIX.md — not merely "discussed"
+   or "designed."
+4. Produce that phase's own filled 26-point acceptance-gate table
+   (docs/06-planning/PHASE_ACCEPTANCE_MATRIX.md's template) before
+   marking it ACCEPTED, including the mandatory unresolved-risk
+   assessment.
+5. Update docs/06-planning/REQUIREMENTS_TRACEABILITY_MATRIX.md,
+   docs/06-planning/IMPLEMENTATION_STATUS_REGISTER.md,
+   docs/06-planning/BACKLOG.md, docs/06-planning/P0_RISK_REGISTER.md,
+   docs/06-planning/DECISION_LOG.md, and
+   docs/06-planning/SESSION_HANDOVER.md as part of closing that phase,
+   not as an afterthought.
 
 ## Read first
 
@@ -162,6 +262,7 @@ No production changes are authorised.
 - docs/04-standards/FRONTEND_DESIGN_SYSTEM_STANDARD.md (mandatory
   implementation reference for any frontend module work)
 - docs/06-planning/SESSION_HANDOVER.md
+- docs/06-planning/DOCUMENTATION_INDEX.md (if resuming CRM-01 work)
 
 Read other documentation only when relevant.
 

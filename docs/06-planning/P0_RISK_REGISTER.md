@@ -485,3 +485,19 @@ matching account. Business-record counts unchanged and intact: 16 leads, 16 prod
 quotations, 2 revision snapshots, 2 lead documents. Automated regression re-confirmed 87/87
 (twice); backend and shared builds clean. `apps/api/uploads-local/` found missing from
 `.gitignore` and added before any staging. No application source, schema, or account changed.
+
+## CRM-01 Correction Round — P0-R01/P0-R04 Scheduling (2026-12-12)
+
+Per the independent review's correction: P0-R01 and P0-R04 are no longer
+recorded as merely "outstanding, unscheduled." They are now a **mandatory
+prerequisite** to any Company Master write operation, with a proposed
+design in [ENTITY_SECURITY_FOUNDATION.md](../04-standards/ENTITY_SECURITY_FOUNDATION.md)
+and a dedicated roadmap phase, CRM-P0-SEC, scheduled ahead of CRM-P1's
+write path in [MASTER_DEVELOPMENT_ROADMAP.md](MASTER_DEVELOPMENT_ROADMAP.md).
+Tracked as REQ-SEC-01..03 in [REQUIREMENTS_TRACEABILITY_MATRIX.md](REQUIREMENTS_TRACEABILITY_MATRIX.md).
+
+**Explicitly not resolved by this scheduling change:** no application
+source was modified; `requireEntity`/`sessionStore`/`activeEntityId`
+remain exactly as previously documented. The existing fresh-query
+read-path pattern remains safe and unaffected (ENTITY_SECURITY_FOUNDATION.md
+§1); only the write-path gap is newly scheduled for a fix, not fixed.

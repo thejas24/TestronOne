@@ -2,6 +2,18 @@
 
 Status: PLANNED. None of the items below exist in the current schema or code (see [DATABASE_SCHEMA.md](../02-architecture/DATABASE_SCHEMA.md), [MODULES.md](../03-modules/MODULES.md)). Recorded as future direction per the discovery brief; this list is not final scope and will grow.
 
+**CRM-01 note (2026-12-12):** the "Company-centric CRM transition" items
+below have since been decomposed into granular, independently testable
+child requirements (REQ-CRM-01.x through REQ-CRM-15.x) in
+[REQUIREMENTS_TRACEABILITY_MATRIX.md](REQUIREMENTS_TRACEABILITY_MATRIX.md),
+with a full target architecture in
+[CRM_TARGET_ARCHITECTURE.md](../02-architecture/CRM_TARGET_ARCHITECTURE.md).
+This register's own list below is preserved unchanged, per the "preserve
+previous decision history" rule — the traceability matrix is now the
+authoritative, more granular source for implementation status on these
+items; this register remains the record of the original, less granular
+owner-approved direction.
+
 ## Company-centric CRM transition
 
 - Shift from lead-centric to company-centric CRM.

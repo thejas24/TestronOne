@@ -1801,3 +1801,226 @@ previously-outstanding `afe1201` decision-log line) was staged — no applicatio
 backend, database, or unrelated tooling file was included.
 
 Stopped here, before FE-0.3B, per the final acceptance brief.
+
+## CRM-01 — Master Requirements Consolidation and CRM Architecture Discovery (2026-12-12, Stage A in progress)
+
+Project owner explicitly authorized a new discovery-and-documentation
+phase, **CRM-01**, superseding the previous restriction against opening a
+new discovery phase (this authorization does not authorize any
+implementation). FE-0.3B legacy Leads reconstruction remains suspended.
+Scope: the two combined briefs ("Customer-Centric CRM Business
+Requirements and Architecture Discovery" and "Master Project Governance,
+Requirements Traceability and Phase-Wise Implementation"), executed in
+seven stages (A–G), discovery/documentation only — no application source,
+schema, dependency, or database change; no commit before independent
+review; checkpoint `2524e9c` (and all earlier checkpoints) preserved
+unchanged.
+
+**Stage A (repository and historical requirements inventory) — started.**
+Produced [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md): maps every
+master document the brief requests to the existing authoritative file
+that already serves that purpose (most of them — DECISION_LOG.md,
+BACKLOG.md, SESSION_HANDOVER.md, P0_RISK_REGISTER.md, REQUIREMENTS_REGISTER.md
+— already exist and are current), and records genuine gaps: no
+MASTER_DEVELOPMENT_ROADMAP.md unifying CRM/Quotation/Inventory/
+Manufacturing/Quality/Finance/Service/Reporting exists yet; no
+REQUIREMENTS_TRACEABILITY_MATRIX.md exists; no unified requirement-ID
+scheme exists outside REQ-ENT-01..09/REQ-AUTH-01; no formal BRD/PRD/SRS/
+System-Architecture-Design/API-Specification/Development-Workflow
+documents were located anywhere in this workspace (recorded as source
+gaps, not invented).
+
+**Stage B (current implementation assessment) — complete.** Produced
+[IMPLEMENTATION_STATUS_REGISTER.md](IMPLEMENTATION_STATUS_REGISTER.md):
+reconciles MODULES.md/BUSINESS_RULES.md/ENTITY_SECURITY_MODEL.md findings
+with a fresh `apps/web/src` and `apps/api` directory check (no test
+execution, no source edit). Key findings: (1) every backend-confirmed
+business module (Leads, Quotations, Products, Users, Permissions,
+Reminders, Reports) has **zero frontend today** except Dashboard, Login,
+Profile and the shell; (2) `forgot-password-page.tsx` has no matching
+test file, a small previously-unflagged gap; (3) a possible inconsistency
+between CLAUDE.md's "87/87 backend" (the security-test suite) and
+BACKLOG.md's separate "70+ backend test files... not reviewed" reference
+— not resolved, flagged for the project owner or a dedicated follow-up.
+No risk was resolved; all carried forward unchanged (P0-R01, P0-R04,
+P0-R05, WCAG audit, FE-0.4, FE-0.3C, KPI overflow).
+
+**Stage C (revised CRM architecture) — complete.** Produced
+[CRM_TARGET_ARCHITECTURE.md](../02-architecture/CRM_TARGET_ARCHITECTURE.md):
+designs Company/Branch/Address/Contact/Enquiry-Inbox/structured-requirements
+on top of the unchanged `Entity`/`Lead`/`Quotation` foundation, applying
+every latest owner-approved CRM policy (separate company masters per
+entity, archive-only, Leads renamed to Orders in UI only, no historical
+migration, Won-status-sufficient confirmation, PO evidence optional,
+multiple independent quotations, upload-sufficient document gate).
+Identified that "multiple independent quotations per lead" conflicts with
+today's `Quotation` 1:1-with-`Lead` schema constraint and needs a real
+schema change not attempted in CRM-01. Recorded four open decisions
+(public-enquiry-route fate, independent-quotations schema change,
+released-PDF immutability unverified, new Company-ID format) for
+Stage D/E rather than resolving them here.
+
+**Stage D (requirements traceability matrix) — complete.** Produced
+[REQUIREMENTS_TRACEABILITY_MATRIX.md](REQUIREMENTS_TRACEABILITY_MATRIX.md):
+unified ID scheme (REQ-FOUND-*, REQ-ENT-* kept unchanged, REQ-CRM-*,
+REQ-ERP-*), reconciling REQUIREMENTS_REGISTER.md/DEFERRED_REQUIREMENTS.md/
+FUTURE_MODULES.md/CRM_TARGET_ARCHITECTURE.md. Explicitly not exhaustive
+below module granularity for the P1/P2 future-ERP tier, stated as such
+rather than fabricating sub-requirements never approved at that detail.
+REQ-CRM-11 (multiple independent quotations) and REQ-CRM-12 (immutable
+PDFs) marked BLOCKED, not merely PLANNED, since they need an owner
+schema-change approval and a verification gap closed, respectively.
+
+**Stage E (phase-wise roadmap + acceptance gates) — complete.** Produced
+[MASTER_DEVELOPMENT_ROADMAP.md](MASTER_DEVELOPMENT_ROADMAP.md) (six CRM
+phases, CRM-P1..P6, dependency-ordered; future ERP tier sequencing
+unchanged from the existing FUTURE_MODULES.md backbone) and
+[PHASE_ACCEPTANCE_MATRIX.md](PHASE_ACCEPTANCE_MATRIX.md) (the governance
+brief's 26-point gate as a reusable template, retroactively applied to
+FE-DS.4 to confirm it matches real past practice — two items, #11 WCAG
+audit and #13 live two-entity verification, correctly came back PARTIAL,
+matching what was already documented at the time). CRM-P5 (independent
+quotations) is marked BLOCKED in the roadmap pending an explicit owner
+decision on the required schema change, not silently sequenced as if
+routine.
+
+**Stage F (permanent project governance) — complete.** Updated
+[CLAUDE.md](../../CLAUDE.md): added a "CRM-01" section pointing to the
+six Stage A–E documents (not restating their content, per the brief's
+own documentation-efficiency instruction), removed the now-superseded
+"Company-centric CRM changes (remain planned, not approved scope)"
+blanket deferred-item line (CRM-01 itself now covers that explicitly,
+with its own narrower restriction that implementation is still not
+authorized), and added DOCUMENTATION_INDEX.md to "Read first." No
+existing security restriction was removed.
+
+**Stage G (reconciliation and consolidated review package) — complete.
+CRM-01 discovery closed, stopped for independent review.**
+
+**Reconciliation check performed:** cross-read CLAUDE.md's updated
+deferred-items list against DEFERRED_REQUIREMENTS.md and
+REQUIREMENTS_REGISTER.md — no contradiction found; "Company-centric CRM
+changes (remain planned, not approved scope)" was removed from CLAUDE.md
+only because CRM-01's own new section now states that more precisely
+(designed, not approved for implementation), not because the policy
+changed. No duplicate or conflicting requirement ID found across
+REQUIREMENTS_TRACEABILITY_MATRIX.md, REQUIREMENTS_REGISTER.md,
+DEFERRED_REQUIREMENTS.md, and FUTURE_MODULES.md.
+
+**Consolidated archive produced:**
+`Testron-ONE-CRM-Architecture-Final-Discovery.zip` (outside the git
+working tree, in the session scratchpad — not committed, not containing
+credentials, customer records, database files, or production backups).
+Contains: DOCUMENTATION_INDEX.md, IMPLEMENTATION_STATUS_REGISTER.md,
+CRM_TARGET_ARCHITECTURE.md, REQUIREMENTS_TRACEABILITY_MATRIX.md,
+MASTER_DEVELOPMENT_ROADMAP.md, PHASE_ACCEPTANCE_MATRIX.md, and the
+updated SESSION_HANDOVER.md, DECISION_LOG.md, CLAUDE.md, plus the
+pre-existing BACKLOG.md, P0_RISK_REGISTER.md, REQUIREMENTS_REGISTER.md,
+DEFERRED_REQUIREMENTS.md, FUTURE_MODULES.md for completeness.
+
+**CRM-01 closure summary:**
+- Files created: `docs/06-planning/DOCUMENTATION_INDEX.md`,
+  `IMPLEMENTATION_STATUS_REGISTER.md`,
+  `REQUIREMENTS_TRACEABILITY_MATRIX.md`, `MASTER_DEVELOPMENT_ROADMAP.md`,
+  `PHASE_ACCEPTANCE_MATRIX.md`;
+  `docs/02-architecture/CRM_TARGET_ARCHITECTURE.md`.
+- Files modified: `CLAUDE.md`, `docs/06-planning/SESSION_HANDOVER.md`,
+  `docs/06-planning/DECISION_LOG.md`.
+- No application source, schema, dependency, or database file touched.
+  No test suite executed. **No git commit made** — per CRM-01's explicit
+  restriction, nothing is committed before independent review.
+- Git working tree: 3 modified + 6 new files, all documentation;
+  `git log -1` confirms HEAD is still `2524e9c`, unchanged.
+- Outstanding risks: unchanged from before CRM-01 (P0-R01, P0-R04,
+  P0-R05, no full WCAG audit, no live two-entity evidence, FE-0.4/FE-0.3C
+  pending, narrow-viewport KPI overflow) — none resolved or worsened by
+  this discovery phase.
+- Outstanding owner decisions (new, from Stage C): (1) fate of today's
+  direct-to-lead public-enquiry route vs. the new Enquiry Inbox; (2)
+  approval for the breaking schema change REQ-CRM-11 (independent
+  quotations) requires, currently BLOCKED; (3) verification of whether
+  released quotation PDFs are already retained as static files
+  (unconfirmed, not yet investigated); (4) the new permanent Company-ID
+  format.
+- Known register gap (from Stage B, unresolved): possible inconsistency
+  between CLAUDE.md's "87/87 backend" (security-test suite) and
+  BACKLOG.md's separate "70+ backend test files... not reviewed"
+  reference — recorded, not resolved.
+
+**Stopped here, per the CRM-01 authorization's §8, for independent
+review and explicit implementation authorization before any CRM-P phase
+or further ERP-tier work begins.**
+
+## CRM-01 Independent Review Correction Round (2026-12-12)
+
+Independent (ChatGPT) review of the Stage A–G closure package found
+useful progress but did not accept the architecture for implementation,
+raising 15 findings. Project owner authorized **one consolidated
+correction round** (not a restart of Stages A–G). Full finding-by-
+finding response: [REVIEW_RESPONSE_MATRIX.md](REVIEW_RESPONSE_MATRIX.md).
+
+**Summary of what changed:**
+- Clean-business-data interpretation corrected (no nullable/legacy
+  compatibility fields needed; `Lead` retain+extend decision recorded).
+- New [ENTITY_SECURITY_FOUNDATION.md](../04-standards/ENTITY_SECURITY_FOUNDATION.md):
+  P0-R01/P0-R04 explicitly NOT treated as resolved by existing tests;
+  request-bound entity-context design proposed and scheduled as a
+  mandatory prerequisite (new roadmap phase CRM-P0-SEC) ahead of any
+  Company Master write.
+- [CRM_TARGET_ARCHITECTURE.md](../02-architecture/CRM_TARGET_ARCHITECTURE.md)
+  substantially expanded: full Company Master model (tax registrations
+  no longer a single field), resolved Enquiry Inbox routing direction
+  (no bypass retained), complete mandatory-document architecture with
+  TE-QF-001..005 mappings, full REQ-CRM-11 impact analysis (routes,
+  numbering, PDF, dashboard, reporting), resolved immutable-PDF
+  verification (released PDFs ARE persisted, via `LeadDocument` — source-
+  confirmed in `submitQuotation.ts`), a new `SalesOrder`/Confirmed-Order
+  design, a logical ER diagram, and a current→target API impact table.
+- **New gap found during this round** (not previously documented): the
+  generic document-delete route has no guard preventing deletion of a
+  released quotation's PDF — recorded as REQ-CRM-12.1, added to
+  BACKLOG.md, not fixed.
+- New [DATABASE_INITIALIZATION_STRATEGY.md](../05-operations/DATABASE_INITIALIZATION_STRATEGY.md).
+- [REQUIREMENTS_TRACEABILITY_MATRIX.md](REQUIREMENTS_TRACEABILITY_MATRIX.md):
+  added granular REQ-CRM-01.x..REQ-CRM-15.x child requirements and new
+  REQ-SEC-01..03; REQ-CRM-11/12 now explicitly distinguish approved
+  requirement vs. proposed design vs. pending implementation
+  authorization.
+- [MASTER_DEVELOPMENT_ROADMAP.md](MASTER_DEVELOPMENT_ROADMAP.md):
+  revised to an 11-phase sequence (CRM-P0-SEC through CRM-P10) with the
+  security prerequisite, document-gate-before-workspace ordering, and
+  administrative/master dependencies made explicit.
+- [PHASE_ACCEPTANCE_MATRIX.md](PHASE_ACCEPTANCE_MATRIX.md): six-value
+  result vocabulary (Passed/Failed/Partial/Not applicable/Historical
+  evidence carried forward/Not verified) replacing the looser PASS/
+  PARTIAL wording, plus a mandatory per-phase unresolved-risk assessment.
+- [DOCUMENTATION_INDEX.md](DOCUMENTATION_INDEX.md) and
+  [IMPLEMENTATION_STATUS_REGISTER.md](IMPLEMENTATION_STATUS_REGISTER.md):
+  stale "does not exist" claims removed; public-enquiry route path
+  corrected (`/api/public`, not `/api/public-enquiries`); backend
+  test-case count verified by static grep at exactly 87 (matches
+  CLAUDE.md's "87/87"); frontend count verified at 93 (close to but not
+  exactly CLAUDE.md's "98" — recorded as an open, unresolved minor
+  discrepancy, not forced to match); BACKLOG.md's "70+ backend test
+  files" line corrected (no such files exist in this workspace; most
+  likely a pre-recovery-codebase reference).
+- CLAUDE.md: added a mandatory session-start protocol (8 steps) and an
+  active-phase requirement checklist (5 steps) for any future CRM-P
+  phase.
+
+**Verification performed this round (static inspection only, no test
+execution, no database query):** `apps/api/src/app.ts` route-mount
+lines; `generateQuotationPdf.ts`/`submitQuotation.ts` source (resolves
+item 7); `routes/leadWorkspace.ts`'s document-delete route (finds the
+new gap); `grep -c "it("` against both test suites (resolves item 13's
+count claims); `find` for any non-security `apps/api` test file
+(confirms none exist, correcting BACKLOG.md).
+
+**Explicitly not done:** no application source, schema, or database
+change; no test executed; no git commit. HEAD confirmed still `2524e9c`.
+A revised consolidated archive (file list below) was produced and this
+document does not self-declare final independent acceptance — see
+REVIEW_RESPONSE_MATRIX.md's closing section.
+
+**Stopped here for a further independent review before any CRM-P phase
+begins.**
