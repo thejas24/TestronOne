@@ -202,8 +202,35 @@ preserved.
 **CRM-01 is now at: Stages A–G complete, one independent-review
 correction round applied (2026-12-12).** See
 docs/06-planning/REVIEW_RESPONSE_MATRIX.md for the finding-by-finding
-response. Stopped for a further independent review before any CRM-P
-phase (CRM-P0-SEC through CRM-P10, see
+response.
+
+**CRM-P0-SEC (Entity Security Foundation) is ACCEPTED for a local
+development checkpoint (2026-12-12)** — NOT production deployment
+approval, NOT unrestricted security certification, and NOT a 26-point
+ACCEPTED determination under PHASE_ACCEPTANCE_MATRIX.md's own template
+(see that document's CRM-P0-SEC checkpoint note). Committed to a
+single local Git checkpoint on top of `9235cf4`, after three
+independent-review rounds (initial implementation, then two further
+correction rounds). Final regression: 136/136 backend security,
+100/100 frontend. P0-R01 and P0-R04 in
+docs/06-planning/P0_RISK_REGISTER.md are explicitly NOT marked
+resolved — see that document's round-3 entry for what is mitigated vs.
+still open. docs/04-standards/ENTITY_SECURITY_FOUNDATION.md's
+"Mandatory security standard for future CRM and ERP modules" section
+is now a required reference for every CRM-P1..P10 phase's own
+implementation and acceptance review, not only CRM-P0-SEC's own scope.
+
+CRM-P0-DB (Entity Configuration and Clean Database Foundation) has a
+read-only phase-start plan prepared (2026-12-12) — see
+docs/06-planning/SESSION_HANDOVER.md's matching entry and
+docs/06-planning/MASTER_DEVELOPMENT_ROADMAP.md's CRM-P0-DB section.
+**CRM-P0-DB implementation (schema changes, migrations, database
+initialization/reset/reseed, Company Master implementation) is NOT
+authorized** — only its own further explicit owner authorization, as a
+separate step from this phase-start plan, would authorize it.
+
+Stopped for explicit owner authorization before any CRM-P phase
+(CRM-P0-DB implementation through CRM-P10, see
 docs/06-planning/MASTER_DEVELOPMENT_ROADMAP.md) may begin.
 
 ## Mandatory session-start protocol

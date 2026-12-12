@@ -1,6 +1,8 @@
-import type { Prisma, QuotationLineItem } from "@prisma/client";
+import type { Prisma, PrismaClient, QuotationLineItem } from "@prisma/client";
 import { resolveMoney, toMinor, toMinorBigInt } from "@testron/shared";
 import { prisma } from "./prisma.js";
+
+type SnapshotClient = Pick<PrismaClient, "quotation" | "quotationRevisionSnapshot"> | Prisma.TransactionClient;
 
 const SNAPSHOT_LINE_LIMIT = 100;
 
@@ -55,15 +57,24 @@ export async function quotationRevisionSnapshotExists(leadId: number, revision: 
   return row != null;
 }
 
-export async function deleteQuotationRevisionSnapshot(leadId: number, revision: number) {
-  await prisma.quotationRevisionSnapshot.deleteMany({
+export async function deleteQuotationRevisionSnapshot(
+  leadId: number,
+  revision: number,
+  client: SnapshotClient = prisma,
+) {
+  await client.quotationRevisionSnapshot.deleteMany({
     where: { leadId, revision },
   });
 }
 
-/** Freeze commercial fields for this quotation's current revision. Upserts unique (leadId, revision). */
-export async function freezeQuotationRevisionSnapshot(quotationId: number) {
-  const quotation = await prisma.quotation.findUnique({
+/**
+ * Freeze commercial fields for this quotation's current revision. Upserts unique (leadId,
+ * revision). Accepts an optional transaction client (final-verification-correction item 1) so
+ * `submitQuotation.ts`'s `finalizeSubmitRelease` can run this inside the same authorized
+ * transaction as the release itself, rather than as a separate, earlier, unguarded step.
+ */
+export async function freezeQuotationRevisionSnapshot(quotationId: number, client: SnapshotClient = prisma) {
+  const quotation = await client.quotation.findUnique({
     where: { id: quotationId },
     include: { lineItems: { orderBy: { sortOrder: "asc" } } },
   });
@@ -92,7 +103,7 @@ export async function freezeQuotationRevisionSnapshot(quotationId: number) {
   };
 
   try {
-    await prisma.quotationRevisionSnapshot.upsert({
+    await client.quotationRevisionSnapshot.upsert({
       where: { leadId_revision: { leadId: quotation.leadId, revision: quotation.revision } },
       create: {
         leadId: quotation.leadId,

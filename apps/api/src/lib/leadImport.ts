@@ -11,6 +11,7 @@ import { countryEntityMismatchMessage } from "./countryEntityMismatch.js";
 import { resolveEntityIdFromCountry } from "./entityRouting.js";
 import { findLeadDuplicates } from "./leadDuplicates.js";
 import { normalizeLeadWebsite } from "./leadWebsite.js";
+import { authorizeMutation } from "./mutationAuthorization.js";
 import { reserveLeadNumbers } from "./numberSequence.js";
 import { prisma } from "./prisma.js";
 
@@ -105,6 +106,7 @@ export async function importLeadsFromCsv(
   file: Express.Multer.File,
   ownerId: number,
   activeEntityId: number,
+  actorId: number,
 ): Promise<LeadImportResult> {
   assertCsvFile(file);
 
@@ -219,9 +221,21 @@ export async function importLeadsFromCsv(
   }
 
   if (toInsert.length > 0) {
+    // SEC-B: CSV parsing, per-row validation and duplicate-checking above can take a
+    // meaningful amount of wall-clock time for a large file — the single middleware-time
+    // authorization check at the start of this request could otherwise be stale by the time
+    // this bulk write actually runs. Re-check the actor's grant on `activeEntityId`, through
+    // `tx`, immediately before the insert, and perform the insert itself inside that same
+    // transaction, closing that TOCTOU window the same way the single-record routes do.
+    // Partial-failure policy for this bulk operation: it is all-or-nothing — either every row
+    // that passed per-row validation above is inserted, or (if the fresh authorization check
+    // fails) none of them are; there is no partial commit of some but not all `toInsert` rows.
     const numbers = await reserveLeadNumbers(toInsert.length);
-    await prisma.lead.createMany({
-      data: toInsert.map((lead, index) => ({ ...lead, leadNumber: numbers[index] })),
+    await prisma.$transaction(async (tx) => {
+      await authorizeMutation(tx, { actorId, explicitEntityId: activeEntityId, requiredModule: "leads" });
+      await tx.lead.createMany({
+        data: toInsert.map((lead, index) => ({ ...lead, leadNumber: numbers[index] })),
+      });
     });
   }
 

@@ -153,39 +153,52 @@ entitiesRouter.post("/", requireRole("super_admin"), async (req, res) => {
     return;
   }
 
-  const created = await prisma.$transaction(async (tx) => {
-    if (parsed.data.isFallback) {
-      await tx.entity.updateMany({ data: { isFallback: false } });
-    }
-    const fallbackCount = await tx.entity.count({ where: { isFallback: true } });
-    const isFallback = parsed.data.isFallback === true || fallbackCount === 0;
-    if (isFallback) {
-      await tx.entity.updateMany({ data: { isFallback: false } });
-    }
-    return tx.entity.create({
-      data: {
-        code: parsed.data.code,
-        name: parsed.data.name,
-        active: parsed.data.active ?? true,
-        legalName: parsed.data.legalName ?? "",
-        address: parsed.data.address ?? "",
-        tradeLicense: parsed.data.tradeLicense ?? "",
-        trn: parsed.data.trn ?? "",
-        trnLabel: parsed.data.trnLabel ?? "TRN",
-        website: parsed.data.website ?? "",
-        email: parsed.data.email ?? "",
-        phone: parsed.data.phone ?? "",
-        standardTermsText: parsed.data.standardTermsText ?? "",
-        bankDetailsText: parsed.data.bankDetailsText ?? "",
-        isFallback,
-        countries: { create: countries.map((country) => ({ country })) },
-      },
-      include: { countries: true },
+  const actor = res.locals.user as { id: number };
+  try {
+    const created = await prisma.$transaction(async (tx) => {
+      // SEC-D: entity creation had no fresh re-check inside its transaction (unlike PATCH
+      // /:id's existing Sprint 0.2E.3 fix) — a super_admin demoted between this request's
+      // initial requireRole check and this write would otherwise still have the entity created.
+      await assertActorStillAuthorized(tx, actor.id, ["super_admin"]);
+      if (parsed.data.isFallback) {
+        await tx.entity.updateMany({ data: { isFallback: false } });
+      }
+      const fallbackCount = await tx.entity.count({ where: { isFallback: true } });
+      const isFallback = parsed.data.isFallback === true || fallbackCount === 0;
+      if (isFallback) {
+        await tx.entity.updateMany({ data: { isFallback: false } });
+      }
+      return tx.entity.create({
+        data: {
+          code: parsed.data.code,
+          name: parsed.data.name,
+          active: parsed.data.active ?? true,
+          legalName: parsed.data.legalName ?? "",
+          address: parsed.data.address ?? "",
+          tradeLicense: parsed.data.tradeLicense ?? "",
+          trn: parsed.data.trn ?? "",
+          trnLabel: parsed.data.trnLabel ?? "TRN",
+          website: parsed.data.website ?? "",
+          email: parsed.data.email ?? "",
+          phone: parsed.data.phone ?? "",
+          standardTermsText: parsed.data.standardTermsText ?? "",
+          bankDetailsText: parsed.data.bankDetailsText ?? "",
+          isFallback,
+          countries: { create: countries.map((country) => ({ country })) },
+        },
+        include: { countries: true },
+      });
     });
-  });
 
-  await refreshEntityCache();
-  res.status(201).json({ entity: toAdminEntity(created) });
+    await refreshEntityCache();
+    res.status(201).json({ entity: toAdminEntity(created) });
+  } catch (cause) {
+    if (cause instanceof StaleActorAuthorizationError) {
+      res.status(403).json({ error: "Your access changed while this action was in progress. Refresh and try again." });
+      return;
+    }
+    throw cause;
+  }
 });
 
 entitiesRouter.patch("/:id", requireRole("super_admin"), async (req, res) => {

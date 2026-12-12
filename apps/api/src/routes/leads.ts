@@ -8,7 +8,7 @@ import {
 import multer from "multer";
 import { z } from "zod";
 import { toCsv } from "../lib/csvSanitize.js";
-import { deleteLeadFiles } from "../lib/documents.js";
+import { unlinkStoredFiles } from "../lib/documents.js";
 import { fieldError } from "../lib/http.js";
 import {
   findOwnerCandidate,
@@ -39,7 +39,13 @@ import { requireModule } from "../middleware/requireModule.js";
 import { requireFreshPassword } from "../middleware/requireFreshPassword.js";
 import { requireRole } from "../middleware/requireRole.js";
 import { LIST_PAGE_SIZE, listPaginationMeta, parseListPage } from "../lib/listPagination.js";
-import { assertActorStillAuthorized, StaleActorAuthorizationError } from "../lib/staleActorAuthorization.js";
+import { StaleActorAuthorizationError } from "../lib/staleActorAuthorization.js";
+import {
+  authorizeLeadTarget,
+  authorizeMutation,
+  authorizeOwnerCandidate,
+  MutationAuthorizationError,
+} from "../lib/mutationAuthorization.js";
 import { registerLeadWorkspace } from "./leadWorkspace.js";
 
 export const leadsRouter = Router();
@@ -250,11 +256,15 @@ leadsRouter.post("/import", (req, res, next) => {
     }
 
     try {
-      const result = await importLeadsFromCsv(req.file, ownerId, activeEntityId(res));
+      const result = await importLeadsFromCsv(req.file, ownerId, activeEntityId(res), user.id);
       res.json(result);
     } catch (cause) {
       if (cause instanceof ImportFileError) {
         fieldError(res, cause.field, cause.message);
+        return;
+      }
+      if (cause instanceof MutationAuthorizationError) {
+        res.status(cause.status).json({ error: cause.message });
         return;
       }
       throw cause;
@@ -387,18 +397,10 @@ leadsRouter.post("/", async (req, res) => {
   }
 
   const user = actor(res);
-  let ownerId = user.id;
-  if (isAdminRole(user.role)) {
-    if (!parsed.data.ownerId) {
-      fieldError(res, "ownerId", "Owner is required");
-      return;
-    }
-    const owner = await findOwnerCandidate(parsed.data.ownerId, activeEntityId(res));
-    if (!owner) {
-      fieldError(res, "ownerId", "Owner must be an active Admin or Sales user");
-      return;
-    }
-    ownerId = owner.id;
+  const requestedOwnerId = isAdminRole(user.role) ? parsed.data.ownerId : undefined;
+  if (isAdminRole(user.role) && !requestedOwnerId) {
+    fieldError(res, "ownerId", "Owner is required");
+    return;
   }
 
   const resolvedEntityId = await resolveEntityIdFromCountry(parsed.data.country);
@@ -407,24 +409,70 @@ leadsRouter.post("/", async (req, res) => {
     return;
   }
 
-  const lead = await prisma.lead.create({
-    data: {
-      leadNumber: await reserveLeadNumber(),
-      entityId: resolvedEntityId,
-      ...captureData(parsed.data),
-      status: "new",
-      ownerId,
-      ...followUpDataForCreate(parsed.data),
-    },
-    include: leadListInclude(user.id),
-  });
+  // REQ-SEC-03 (P0-R04) / SEC-A: every check needed to authorize this write — actor still
+  // active, actor still holds a live grant on the target entity, and (admin-assigned case) the
+  // candidate owner is still an eligible active Admin/Sales user on that same entity — is
+  // re-read here, inside the SAME transaction as the insert, through the transaction client
+  // `tx`. None of these three re-reads uses the global `prisma` singleton or a value captured
+  // before the transaction started: a concurrent revocation of the actor's grant, the actor's
+  // own deactivation, or the candidate owner's own deactivation/entity-removal is forced by
+  // SQLite's single-writer transaction serialization to commit strictly before or after this
+  // transaction — never interleaved with it. See lib/mutationAuthorization.ts for the shared
+  // helper and its documented ordering semantics.
+  let lead;
+  try {
+    const leadNumber = await reserveLeadNumber();
+    lead = await prisma.$transaction(async (tx) => {
+      const authorized = await authorizeMutation(tx, {
+        actorId: user.id,
+        explicitEntityId: resolvedEntityId,
+        requiredModule: "leads",
+      });
 
-  await recordActivity({
-    leadId: lead.id,
-    type: "note",
-    summary: "Lead created.",
-    actorId: user.id,
-  });
+      let ownerId = authorized.actor.id;
+      if (isAdminRole(authorized.actor.role)) {
+        const owner = await authorizeOwnerCandidate(tx, requestedOwnerId!, authorized.entityId);
+        if (!owner) {
+          throw new MutationAuthorizationError("Owner must be an active Admin or Sales user", 400, "ownerId");
+        }
+        ownerId = owner.id;
+      }
+
+      const created = await tx.lead.create({
+        data: {
+          leadNumber,
+          entityId: authorized.entityId,
+          ...captureData(parsed.data),
+          status: "new",
+          ownerId,
+          ...followUpDataForCreate(parsed.data),
+        },
+        include: leadListInclude(user.id),
+      });
+
+      // Independent review finding: creation activity was previously recorded AFTER the
+      // transaction committed — an unauthorized create that was rejected could never reach
+      // here, but a create that DID commit and then failed to record its activity (process
+      // crash between the two statements) would leave a lead with no creation note. Moving the
+      // activity write inside the same transaction makes the two atomic together.
+      await recordActivity(
+        { leadId: created.id, type: "note", summary: "Lead created.", actorId: user.id },
+        tx,
+      );
+
+      return created;
+    });
+  } catch (error) {
+    if (error instanceof MutationAuthorizationError) {
+      res.status(error.status).json(error.field ? { error: error.message, field: error.field } : { error: error.message });
+      return;
+    }
+    if (error instanceof StaleActorAuthorizationError) {
+      res.status(403).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
 
   res.status(201).json({ lead: toLead(lead) });
 });
@@ -437,6 +485,16 @@ leadsRouter.get("/:id", async (req, res) => {
     res.status(400).json({ error: "Invalid lead" });
     return;
   }
+  // SEC-B assessment of this GET's write side effect: `leadOpen.upsert` below only records
+  // "this user has viewed this lead" (an own-record, viewer-scoped marker with no
+  // cross-entity/cross-owner effect and no sensitive data of its own) and runs only after
+  // `loadAccessibleLead` has already performed the same object-level + entity check this route
+  // would need for a read anyway. It is not a business mutation (it creates no lead, document,
+  // quotation, or activity record, and grants no access), so it is intentionally NOT wrapped in
+  // its own authorization transaction — doing so would add transaction overhead to every lead
+  // page view for a marker whose worst-case misuse (recording an "opened" timestamp the viewer
+  // was not, in fact, entitled to view) is already prevented by the preceding
+  // `loadAccessibleLead` check, run fresh on this same request.
   let lead = await loadAccessibleLead(res, id, true);
   if (!lead) {
     return;
@@ -468,22 +526,16 @@ leadsRouter.patch("/:id", async (req, res) => {
     return;
   }
 
-  const existing = await loadVisibleLead(res, id);
-  if (!existing) {
+  // Initial-feedback-only read (not authoritative — the authoritative re-check happens inside
+  // the transaction below via authorizeLeadTarget, through `tx`): gives a fast 404/403 for the
+  // common case before doing any further work, same as before this round's correction.
+  const initialCheck = await loadVisibleLead(res, id);
+  if (!initialCheck) {
     return;
   }
 
   const user = actor(res);
-  let ownerId = existing.ownerId;
-  const isReassignment = isAdminRole(user.role) && !!parsed.data.ownerId;
-  if (isReassignment) {
-    const owner = await findOwnerCandidate(parsed.data.ownerId!, activeEntityId(res));
-    if (!owner) {
-      fieldError(res, "ownerId", "Owner must be an active Admin or Sales user");
-      return;
-    }
-    ownerId = owner.id;
-  }
+  const requestedOwnerId = isAdminRole(user.role) ? parsed.data.ownerId : undefined;
 
   const resolvedEntityId = await resolveEntityIdFromCountry(parsed.data.country);
   if (resolvedEntityId !== activeEntityId(res)) {
@@ -491,21 +543,38 @@ leadsRouter.patch("/:id", async (req, res) => {
     return;
   }
 
+  // SEC-A: every authorization input this write depends on — actor active/role, actor's grant
+  // on the entity, the TARGET LEAD's current entity/ownership (not a pre-transaction read), and
+  // (reassignment case) the candidate owner's current eligibility — is re-read here, through
+  // `tx`, immediately before the update. `authorizeLeadTarget` re-loads the lead by id+entityId
+  // inside this transaction rather than trusting `initialCheck`, which could be stale by the
+  // time this transaction starts (concurrent reassignment, entity change, or deactivation).
   let lead;
   try {
     lead = await prisma.$transaction(async (tx) => {
-      // Sprint 0.2E.3: owner reassignment is admin-only — re-validate the acting user is still
-      // an admin/super_admin immediately before the write, since isAdminRole(user.role) above
-      // used the single read from the start of the request. Only applies when a reassignment is
-      // actually being made; an ordinary field edit by the lead's own owner needs no such check.
+      const isReassignment = !!requestedOwnerId;
+      const authorized = await authorizeMutation(tx, {
+        actorId: user.id,
+        explicitEntityId: resolvedEntityId,
+        allowedRoles: isReassignment ? ["admin", "super_admin"] : undefined,
+        requiredModule: "leads",
+      });
+
+      const existing = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+
+      let ownerId = existing.ownerId;
       if (isReassignment) {
-        await assertActorStillAuthorized(tx, user.id, ["admin", "super_admin"]);
+        const owner = await authorizeOwnerCandidate(tx, requestedOwnerId!, authorized.entityId);
+        if (!owner) {
+          throw new MutationAuthorizationError("Owner must be an active Admin or Sales user", 400, "ownerId");
+        }
+        ownerId = owner.id;
       }
 
       const updated = await tx.lead.update({
         where: { id },
         data: {
-          entityId: resolvedEntityId,
+          entityId: authorized.entityId,
           ...captureData(parsed.data),
           ownerId,
           ...followUpDataForUpdate(parsed.data),
@@ -530,6 +599,10 @@ leadsRouter.patch("/:id", async (req, res) => {
       return updated;
     });
   } catch (cause) {
+    if (cause instanceof MutationAuthorizationError) {
+      res.status(cause.status).json(cause.field ? { error: cause.message, field: cause.field } : { error: cause.message });
+      return;
+    }
     if (cause instanceof StaleActorAuthorizationError) {
       res.status(403).json({ error: "Your access changed while this action was in progress. Refresh and try again." });
       return;
@@ -546,11 +619,55 @@ leadsRouter.delete("/:id", async (req, res) => {
     res.status(400).json({ error: "Invalid lead" });
     return;
   }
-  const existing = await loadVisibleLead(res, id);
-  if (!existing) {
+
+  // Initial-feedback-only read; the authoritative check is the fresh one inside the
+  // transaction below.
+  const initialCheck = await loadVisibleLead(res, id);
+  if (!initialCheck) {
     return;
   }
-  await deleteLeadFiles(id);
-  await prisma.lead.delete({ where: { id } });
+
+  const user = actor(res);
+  const explicitEntityId = activeEntityId(res);
+
+  // SEC-C ordering fix, corrected (final-verification-correction item 3): the DB row is deleted
+  // FIRST, inside the authorization transaction — if the actor's grant was revoked or the lead
+  // was reassigned since the request started, the transaction throws and rolls back, and the
+  // filesystem cleanup below is never reached, so a rejected delete cannot still remove the
+  // lead's uploaded files. The filesystem delete runs only AFTER the DB transaction has actually
+  // committed, so a rolled-back/unauthorized attempt never touches disk.
+  //
+  // The document paths are read INSIDE this transaction, BEFORE `tx.lead.delete` runs — not
+  // queried afterward by leadId, which was the actual bug this correction fixes:
+  // `LeadDocument.leadId` has `onDelete: Cascade` on its relation to `Lead` (see
+  // prisma/schema.prisma), so a post-commit query for "this lead's documents" always found zero
+  // rows, and every lead deletion with attached files silently orphaned them on disk. Capturing
+  // the paths first, then deleting (letting the cascade remove the now-already-read
+  // `LeadDocument` rows), then committing, then cleaning up disk with the captured paths, closes
+  // that gap.
+  //
+  // (The inverse ordering risk — DB commits but the process dies before the filesystem delete
+  // runs, leaving orphaned files on disk with no DB row pointing at them — is a real but
+  // different failure mode: an orphaned file is not a security exposure the way an unauthorized
+  // delete would be, so it is noted here as a known limitation rather than solved by this phase;
+  // see ENTITY_SECURITY_FOUNDATION.md's route coverage matrix.)
+  let documentPaths: string[];
+  try {
+    documentPaths = await prisma.$transaction(async (tx) => {
+      const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId, requiredModule: "leads" });
+      await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+      const documents = await tx.leadDocument.findMany({ where: { leadId: id }, select: { path: true } });
+      await tx.lead.delete({ where: { id } });
+      return documents.map((document) => document.path);
+    });
+  } catch (cause) {
+    if (cause instanceof MutationAuthorizationError) {
+      res.status(cause.status).json({ error: cause.message });
+      return;
+    }
+    throw cause;
+  }
+
+  await unlinkStoredFiles(documentPaths);
   res.json({ ok: true });
 });

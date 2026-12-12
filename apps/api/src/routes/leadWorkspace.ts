@@ -15,6 +15,11 @@ import { isDueOrOverdue, rescheduleFollowUp } from "../lib/followUp.js";
 import { fieldError } from "../lib/http.js";
 import { loadAccessibleLead, parseLeadId } from "../lib/leadAccess.js";
 import { transitionStatus } from "../lib/leadStatus.js";
+import {
+  authorizeLeadTarget,
+  authorizeMutation,
+  MutationAuthorizationError,
+} from "../lib/mutationAuthorization.js";
 import { prisma } from "../lib/prisma.js";
 import { isActivityEditable, toWorkspace, workspaceInclude } from "../lib/toLead.js";
 import { absoluteUploadPath } from "../lib/uploads.js";
@@ -49,6 +54,14 @@ function actor(res: import("express").Response): PublicUser {
   return res.locals.user;
 }
 
+function activeEntityId(res: import("express").Response): number {
+  return res.locals.entityId as number;
+}
+
+function sendAuthorizationError(res: import("express").Response, error: MutationAuthorizationError) {
+  res.status(error.status).json(error.field ? { error: error.message, field: error.field } : { error: error.message });
+}
+
 async function reloadWorkspace(id: number, userId: number) {
   const lead = await prisma.lead.findUniqueOrThrow({
     where: { id },
@@ -72,8 +85,8 @@ export function registerLeadWorkspace(router: Router) {
       res.status(400).json({ error: "Invalid lead" });
       return;
     }
-    const lead = await loadAccessibleLead(res, id);
-    if (!lead) {
+    const initialCheck = await loadAccessibleLead(res, id);
+    if (!initialCheck) {
       return;
     }
 
@@ -87,64 +100,75 @@ export function registerLeadWorkspace(router: Router) {
     const reasonRaw = typeof req.body.reason === "string" ? req.body.reason.trim() : "";
     const lostReasonRaw = typeof req.body.lostReason === "string" ? req.body.lostReason.trim() : "";
     const lostNotesRaw = typeof req.body.lostReasonNotes === "string" ? req.body.lostReasonNotes.trim() : "";
+
+    if (file) {
+      fieldError(res, "quoteDocument", "Upload quotation documents from the quotation wizard, not when changing status.");
+      return;
+    }
+
+    const user = actor(res);
     try {
-      if (lead.status !== nextRaw) {
-        const fromStatus = isLeadStatus(lead.status) ? lead.status : null;
-        if (!fromStatus || !allowedTransitions(fromStatus).includes(nextRaw)) {
-          fieldError(
-            res,
-            "status",
-            `Cannot change status from ${fromStatus ? LEAD_STATUS_LABELS[fromStatus] : lead.status} to ${LEAD_STATUS_LABELS[nextRaw]}.`,
-          );
-          return;
-        }
+      // SEC-B: the actor/entity re-check, the target lead's fresh re-load, AND the status-
+      // transition legality check (allowedTransitions against the FRESH status, not the
+      // pre-transaction read) all happen inside the same transaction as the write — a
+      // concurrent status change landing between the initial read and this commit can no
+      // longer be raced past a stale `fromStatus` value.
+      await prisma.$transaction(async (tx) => {
+        const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
+        const freshLead = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
 
-        if (nextRaw === "quotation_released") {
-          fieldError(
-            res,
-            "status",
-            "Release quotations from the quotation wizard using Create quotation on the review step.",
-          );
-          return;
-        }
-
-        if (nextRaw === "lost") {
-          if (!isLostReason(lostReasonRaw)) {
-            fieldError(res, "lostReason", "Select a reason for marking this lead as lost.");
-            return;
+        if (freshLead.status !== nextRaw) {
+          const fromStatus = isLeadStatus(freshLead.status) ? freshLead.status : null;
+          if (!fromStatus || !allowedTransitions(fromStatus).includes(nextRaw)) {
+            throw new MutationAuthorizationError(
+              `Cannot change status from ${fromStatus ? LEAD_STATUS_LABELS[fromStatus] : freshLead.status} to ${LEAD_STATUS_LABELS[nextRaw]}.`,
+              400,
+              "status",
+            );
           }
-          if (lostNotesRaw.length > 2000) {
-            fieldError(res, "lostReasonNotes", "Notes must be 2000 characters or fewer.");
-            return;
+
+          if (nextRaw === "quotation_released") {
+            throw new MutationAuthorizationError(
+              "Release quotations from the quotation wizard using Create quotation on the review step.",
+              400,
+              "status",
+            );
+          }
+
+          if (nextRaw === "lost") {
+            if (!isLostReason(lostReasonRaw)) {
+              throw new MutationAuthorizationError("Select a reason for marking this lead as lost.", 400, "lostReason");
+            }
+            if (lostNotesRaw.length > 2000) {
+              throw new MutationAuthorizationError("Notes must be 2000 characters or fewer.", 400, "lostReasonNotes");
+            }
+          }
+
+          if (isBackwardTransition(fromStatus, nextRaw) && !reasonRaw) {
+            throw new MutationAuthorizationError("Enter a reason for moving this lead back.", 400, "reason");
+          }
+          if (reasonRaw.length > 2000) {
+            throw new MutationAuthorizationError("Reason must be 2000 characters or fewer.", 400, "reason");
           }
         }
 
-        if (isBackwardTransition(fromStatus, nextRaw) && !reasonRaw) {
-          fieldError(res, "reason", "Enter a reason for moving this lead back.");
-          return;
-        }
-        if (reasonRaw.length > 2000) {
-          fieldError(res, "reason", "Reason must be 2000 characters or fewer.");
-          return;
-        }
-      }
-
-      if (file) {
-        fieldError(res, "quoteDocument", "Upload quotation documents from the quotation wizard, not when changing status.");
+        await transitionStatus(
+          freshLead,
+          nextRaw,
+          authorized.actor,
+          reasonRaw || null,
+          nextRaw === "lost" && isLostReason(lostReasonRaw)
+            ? { reason: lostReasonRaw, notes: lostNotesRaw || null }
+            : null,
+          tx,
+        );
+      });
+      res.json({ lead: await reloadWorkspace(id, user.id) });
+    } catch (error) {
+      if (error instanceof MutationAuthorizationError) {
+        sendAuthorizationError(res, error);
         return;
       }
-
-      await transitionStatus(
-        lead,
-        nextRaw,
-        actor(res),
-        reasonRaw || null,
-        nextRaw === "lost" && isLostReason(lostReasonRaw)
-          ? { reason: lostReasonRaw, notes: lostNotesRaw || null }
-          : null,
-      );
-      res.json({ lead: await reloadWorkspace(id, actor(res).id) });
-    } catch (error) {
       if (error instanceof UploadError) {
         fieldError(res, error.field, error.message);
         return;
@@ -164,8 +188,9 @@ export function registerLeadWorkspace(router: Router) {
       fieldError(res, "nextFollowUpAt", parsed.error.issues[0]?.message ?? "Invalid follow-up");
       return;
     }
-    const lead = await loadAccessibleLead(res, id);
-    if (!lead) {
+    // Initial-feedback-only read; the authoritative re-check is inside the transaction below.
+    const initialCheck = await loadAccessibleLead(res, id);
+    if (!initialCheck) {
       return;
     }
 
@@ -175,19 +200,34 @@ export function registerLeadWorkspace(router: Router) {
       fieldError(res, "nextFollowUpAt", "Provide a follow-up date or select clear scheduled follow-up.");
       return;
     }
-
     const nextAt = clear || !iso ? null : new Date(iso);
-    const updated = await rescheduleFollowUp({
-      lead,
-      nextAt,
-      nextTz: parsed.data.followUpTimezone?.trim() || null,
-      actorId: actor(res).id,
-    });
+    const user = actor(res);
+
+    // SEC-B: actor/entity re-check and the target lead's fresh re-load both happen inside the
+    // same transaction as the follow-up write and its activity/audit records — mirrors the
+    // SEC-A pattern already applied to leads.ts's create/update/delete.
+    let updated: Awaited<ReturnType<typeof rescheduleFollowUp>>;
+    try {
+      updated = await prisma.$transaction(async (tx) => {
+        const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
+        const freshLead = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+        return rescheduleFollowUp(
+          { lead: freshLead, nextAt, nextTz: parsed.data.followUpTimezone?.trim() || null, actorId: user.id },
+          tx,
+        );
+      });
+    } catch (cause) {
+      if (cause instanceof MutationAuthorizationError) {
+        sendAuthorizationError(res, cause);
+        return;
+      }
+      throw cause;
+    }
     if (!updated) {
       fieldError(res, "nextFollowUpAt", "No changes were made to the follow-up date.");
       return;
     }
-    res.json({ lead: await reloadWorkspace(id, actor(res).id) });
+    res.json({ lead: await reloadWorkspace(id, user.id) });
   });
 
   router.post("/:id/activities", async (req, res) => {
@@ -202,46 +242,48 @@ export function registerLeadWorkspace(router: Router) {
       fieldError(res, String(issue?.path[0] ?? "summary"), issue?.message ?? "Invalid input");
       return;
     }
-    const lead = await loadAccessibleLead(res, id);
-    if (!lead) {
+    const initialCheck = await loadAccessibleLead(res, id);
+    if (!initialCheck) {
       return;
     }
+    const user = actor(res);
 
-    await prisma.activity.create({
-      data: {
-        leadId: lead.id,
-        type: parsed.data.type,
-        summary: parsed.data.summary,
-        createdBy: actor(res).id,
-      },
-    });
+    try {
+      await prisma.$transaction(async (tx) => {
+        const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
+        const freshLead = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
 
-    const clear = Boolean(parsed.data.clearNextFollowUp);
-    const iso = parsed.data.nextFollowUpAt;
-    if (clear) {
-      await rescheduleFollowUp({
-        lead,
-        nextAt: null,
-        nextTz: null,
-        actorId: actor(res).id,
+        await tx.activity.create({
+          data: {
+            leadId: freshLead.id,
+            type: parsed.data.type,
+            summary: parsed.data.summary,
+            createdBy: user.id,
+          },
+        });
+
+        const clear = Boolean(parsed.data.clearNextFollowUp);
+        const iso = parsed.data.nextFollowUpAt;
+        if (clear) {
+          await rescheduleFollowUp({ lead: freshLead, nextAt: null, nextTz: null, actorId: user.id }, tx);
+        } else if (iso) {
+          await rescheduleFollowUp(
+            { lead: freshLead, nextAt: new Date(iso), nextTz: parsed.data.followUpTimezone?.trim() || null, actorId: user.id },
+            tx,
+          );
+        } else if (parsed.data.summary.trim() && isDueOrOverdue(freshLead)) {
+          await rescheduleFollowUp({ lead: freshLead, nextAt: null, nextTz: null, actorId: user.id }, tx);
+        }
       });
-    } else if (iso) {
-      await rescheduleFollowUp({
-        lead,
-        nextAt: new Date(iso),
-        nextTz: parsed.data.followUpTimezone?.trim() || null,
-        actorId: actor(res).id,
-      });
-    } else if (parsed.data.summary.trim() && isDueOrOverdue(lead)) {
-      await rescheduleFollowUp({
-        lead,
-        nextAt: null,
-        nextTz: null,
-        actorId: actor(res).id,
-      });
+    } catch (cause) {
+      if (cause instanceof MutationAuthorizationError) {
+        sendAuthorizationError(res, cause);
+        return;
+      }
+      throw cause;
     }
 
-    res.status(201).json({ lead: await reloadWorkspace(id, actor(res).id) });
+    res.status(201).json({ lead: await reloadWorkspace(id, user.id) });
   });
 
   router.patch("/:id/activities/:activityId", async (req, res) => {
@@ -257,54 +299,64 @@ export function registerLeadWorkspace(router: Router) {
       fieldError(res, String(issue?.path[0] ?? "summary"), issue?.message ?? "Invalid input");
       return;
     }
-    const lead = await loadAccessibleLead(res, id);
-    if (!lead) {
+    const initialCheck = await loadAccessibleLead(res, id);
+    if (!initialCheck) {
       return;
     }
-    const activity = await prisma.activity.findFirst({
-      where: { id: activityId, leadId: id },
-    });
-    if (!activity) {
-      res.status(404).json({ error: "Activity not found" });
-      return;
-    }
-    if (!isActivityEditable(activity.type, activity.summary)) {
-      fieldError(res, "activity", "This activity cannot be edited.");
-      return;
+    const user = actor(res);
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
+        const freshLead = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+
+        const activity = await tx.activity.findFirst({ where: { id: activityId, leadId: freshLead.id } });
+        if (!activity) {
+          throw new MutationAuthorizationError("Activity not found", 404);
+        }
+        if (!isActivityEditable(activity.type, activity.summary)) {
+          throw new MutationAuthorizationError("This activity cannot be edited.", 400, "activity");
+        }
+
+        const changes: Record<string, { from: string; to: string }> = {};
+        if (activity.type !== parsed.data.type) {
+          changes.type = { from: activity.type, to: parsed.data.type };
+        }
+        if (activity.summary !== parsed.data.summary) {
+          changes.summary = { from: activity.summary, to: parsed.data.summary };
+        }
+        if (Object.keys(changes).length === 0) {
+          throw new MutationAuthorizationError("No changes were made to this activity.", 400, "summary");
+        }
+
+        await tx.editAuditLog.create({
+          data: {
+            leadId: freshLead.id,
+            activityId: activity.id,
+            editedBy: user.id,
+            editKind: "activity",
+            changes,
+          },
+        });
+        await tx.activity.update({
+          where: { id: activity.id },
+          data: {
+            type: parsed.data.type,
+            summary: parsed.data.summary,
+            editedAt: new Date(),
+            editedBy: user.id,
+          },
+        });
+      });
+    } catch (cause) {
+      if (cause instanceof MutationAuthorizationError) {
+        sendAuthorizationError(res, cause);
+        return;
+      }
+      throw cause;
     }
 
-    const changes: Record<string, { from: string; to: string }> = {};
-    if (activity.type !== parsed.data.type) {
-      changes.type = { from: activity.type, to: parsed.data.type };
-    }
-    if (activity.summary !== parsed.data.summary) {
-      changes.summary = { from: activity.summary, to: parsed.data.summary };
-    }
-    if (Object.keys(changes).length === 0) {
-      fieldError(res, "summary", "No changes were made to this activity.");
-      return;
-    }
-
-    await prisma.editAuditLog.create({
-      data: {
-        leadId: lead.id,
-        activityId: activity.id,
-        editedBy: actor(res).id,
-        editKind: "activity",
-        changes,
-      },
-    });
-    await prisma.activity.update({
-      where: { id: activity.id },
-      data: {
-        type: parsed.data.type,
-        summary: parsed.data.summary,
-        editedAt: new Date(),
-        editedBy: actor(res).id,
-      },
-    });
-
-    res.json({ lead: await reloadWorkspace(id, actor(res).id) });
+    res.json({ lead: await reloadWorkspace(id, user.id) });
   });
 
   router.post("/:id/documents", optionalQuoteFile, async (req, res, next) => {
@@ -323,15 +375,34 @@ export function registerLeadWorkspace(router: Router) {
       return;
     }
     try {
-      await storeQuoteDocument({
-        lead,
-        actor: actor(res),
-        originalName: file.originalname,
-        mimeType: file.mimetype,
-        buffer: file.buffer,
-      });
+      // storeQuoteDocument writes the file first (inert bytes under a random filename, not yet
+      // referenced by any row), then runs `authorize` and the DB create inside ONE transaction —
+      // fresh authorization and the metadata that grants the document's existence commit
+      // atomically together, not in a separate, earlier transaction. On rejection or failure,
+      // storeQuoteDocument itself deletes the just-written file; no orphaned artifact remains.
+      await storeQuoteDocument(
+        {
+          lead,
+          actor: actor(res),
+          originalName: file.originalname,
+          mimeType: file.mimetype,
+          buffer: file.buffer,
+        },
+        async (tx) => {
+          const authorized = await authorizeMutation(tx, {
+            actorId: actor(res).id,
+            explicitEntityId: activeEntityId(res),
+            requiredModule: "leads",
+          });
+          await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+        },
+      );
       res.status(201).json({ lead: await reloadWorkspace(id, actor(res).id) });
     } catch (error) {
+      if (error instanceof MutationAuthorizationError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
       if (error instanceof UploadError) {
         fieldError(res, error.field, error.message);
         return;
@@ -355,15 +426,36 @@ export function registerLeadWorkspace(router: Router) {
       res.status(400).json({ error: "Invalid document" });
       return;
     }
-    const lead = await loadAccessibleLead(res, id);
-    if (!lead) {
+    // Initial, feedback-only check: not authoritative — the fresh re-check inside
+    // deleteLeadDocument's own transaction, below, is.
+    const initialCheck = await loadAccessibleLead(res, id);
+    if (!initialCheck) {
       return;
     }
-    const document = await deleteLeadDocument({
-      leadId: id,
-      documentId,
-      actor: actor(res),
-    });
+    let document;
+    try {
+      document = await deleteLeadDocument(
+        {
+          leadId: id,
+          documentId,
+          actor: actor(res),
+        },
+        async (tx) => {
+          const authorized = await authorizeMutation(tx, {
+            actorId: actor(res).id,
+            explicitEntityId: activeEntityId(res),
+            requiredModule: "leads",
+          });
+          await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+        },
+      );
+    } catch (error) {
+      if (error instanceof MutationAuthorizationError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
     if (!document) {
       res.status(404).json({ error: "Document not found" });
       return;

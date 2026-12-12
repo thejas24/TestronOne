@@ -15,6 +15,7 @@ import {
   QuotationWizardLayoutError,
   saveWizardHeadingModes,
 } from "../lib/quotationWizardLayout.js";
+import { authorizeGlobalMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireFreshPassword } from "../middleware/requireFreshPassword.js";
 import { requireModule } from "../middleware/requireModule.js";
@@ -109,10 +110,27 @@ quotationSheetsRouter.put(
       return;
     }
 
+    const actor = res.locals.user as PublicUser;
     try {
-      const layout = await saveWizardHeadingModes(parsed.data.headings);
+      // final-verification-correction item 2: role + module were previously only checked at
+      // request entry (by this router's own requireRole and this route's requireModule). This
+      // re-checks both fresh, through the transaction, immediately before the write — no entity
+      // check, because QuotationWizardLayout is a genuine global singleton with no entity
+      // dimension (see CRM_P0_SEC_FINAL_VERIFICATION_REPORT.md item 3's disposition).
+      const layout = await prisma.$transaction(async (tx) => {
+        await authorizeGlobalMutation(tx, {
+          actorId: actor.id,
+          allowedRoles: ["admin", "sales", "super_admin"],
+          requiredModule: "quotation_sheets",
+        });
+        return saveWizardHeadingModes(parsed.data.headings, tx);
+      });
       res.json({ layout });
     } catch (error) {
+      if (error instanceof MutationAuthorizationError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
       if (error instanceof QuotationWizardLayoutError) {
         fieldError(res, error.field ?? "headings", error.message, error.status);
         return;

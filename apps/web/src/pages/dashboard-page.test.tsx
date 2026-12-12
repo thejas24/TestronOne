@@ -348,4 +348,74 @@ describe("DashboardPage", () => {
     expect(await screen.findByText("22")).toBeInTheDocument();
     expect(screen.queryByText("11")).not.toBeInTheDocument();
   });
+
+  it("attaches the session's own captured activeEntityId as an explicit query parameter on every dashboard request — never omitted, never a different value than what the caller holds", async () => {
+    const requestedEntityIds: string[] = [];
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ activeEntityId: 2 }) });
+      if (url.startsWith("/api/dashboard")) {
+        requestedEntityIds.push(new URL(url, "http://localhost").searchParams.get("entityId") ?? "");
+        return jsonResponse(200, { dashboard: dashboardFixture() });
+      }
+      return jsonResponse(404, { error: "not found" });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(renderWithProviders(<DashboardPage />).tree);
+    await waitFor(() => expect(requestedEntityIds.length).toBeGreaterThan(0));
+    expect(requestedEntityIds.every((id) => id === "2")).toBe(true);
+  });
+
+  it("a stale in-flight request for the PREVIOUS entity, resolving only after the switch to a new entity has already completed, never overwrites the new entity's displayed figures (stale-response isolation via entity-tagged query keys)", async () => {
+    const user = sessionUserFixture();
+    let releaseStaleUaeResponse!: (value: Response) => void;
+    let sawIndiaRequest = false;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (url: string) => {
+        if (url === "/api/auth/me") return jsonResponse(200, { user });
+        if (url === "/api/auth/entity") return jsonResponse(200, { user: { ...user, activeEntityId: 2 } });
+        if (url.startsWith("/api/dashboard")) {
+          const entityId = new URL(url, "http://localhost").searchParams.get("entityId");
+          if (entityId === "2") {
+            sawIndiaRequest = true;
+            return jsonResponse(200, { dashboard: dashboardFixture({ openLeadsCount: 22 }) });
+          }
+          // The UAE (entityId=1) request never resolves until releaseStaleUaeResponse is called
+          // below — simulating a slow response that only comes back after the switch to India
+          // has already completed and its own, newer request has already resolved.
+          return new Promise<Response>((resolve) => {
+            releaseStaleUaeResponse = resolve;
+          });
+        }
+        return jsonResponse(404, { error: "not found" });
+      }),
+    );
+
+    function Harness() {
+      const session = useSession();
+      return (
+        <div>
+          <button onClick={() => session.switchEntity(2)}>Switch</button>
+          <DashboardPage />
+        </div>
+      );
+    }
+
+    render(renderWithProviders(<Harness />).tree);
+    await screen.findByLabelText("Loading dashboard");
+
+    screen.getByRole("button", { name: "Switch" }).click();
+    await waitFor(() => expect(sawIndiaRequest).toBe(true));
+    expect(await screen.findByText("22")).toBeInTheDocument();
+
+    // Only now does the stale UAE request resolve — long after the switch. Its data must never
+    // appear: the dashboard is displayed under a query key tagged with the NEW activeEntityId,
+    // so a late response for the OLD entityId lands in a cache entry nothing on screen reads.
+    releaseStaleUaeResponse(jsonResponse(200, { dashboard: dashboardFixture({ openLeadsCount: 999 }) }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText("999")).not.toBeInTheDocument();
+    expect(screen.getByText("22")).toBeInTheDocument();
+  });
 });

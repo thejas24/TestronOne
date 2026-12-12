@@ -14,6 +14,11 @@ import { canAccessLead } from "./leadAccess.js";
 import { transitionStatus } from "./leadStatus.js";
 import { prisma } from "./prisma.js";
 import {
+  authorizeMutation,
+  authorizeQuotationTarget,
+  MutationAuthorizationError,
+} from "./mutationAuthorization.js";
+import {
   documentSectionSchema,
   quotationDetailInclude,
   quotationDetailToDraftInput,
@@ -104,17 +109,20 @@ export async function startQuotation(options: {
   actor: PublicUser;
   activeEntityId: number;
 }): Promise<QuotationWizardDetail> {
-  const lead = await prisma.lead.findUnique({
+  // Initial, feedback-only check: lets an unauthorized caller get a clean 403/404 without
+  // paying for a transaction. Not authoritative — the authoritative re-check runs fresh,
+  // inside the same transaction as the write, below.
+  const initialCheck = await prisma.lead.findUnique({
     where: { id: options.leadId },
     include: { owner: { select: { id: true, name: true } } },
   });
-  if (!lead) {
+  if (!initialCheck) {
     throw new QuotationWizardError("Quotation not found", { status: 404 });
   }
-  assertLeadAccess(options.actor, lead, options.activeEntityId);
+  assertLeadAccess(options.actor, initialCheck, options.activeEntityId);
 
-  const existing = await prisma.quotation.findUnique({ where: { leadId: lead.id } });
-  const code = options.input.issuingEntityCode ?? storedIssuingEntityCode(existing, lead);
+  const existing = await prisma.quotation.findUnique({ where: { leadId: initialCheck.id } });
+  const code = options.input.issuingEntityCode ?? storedIssuingEntityCode(existing, initialCheck);
 
   if (!(await userMayIssueFromEntity(options.actor, code))) {
     throw new QuotationWizardError("You cannot issue quotations from that entity.", {
@@ -123,19 +131,48 @@ export async function startQuotation(options: {
     });
   }
 
-  let working: Lead = lead;
-  if (working.status !== "quotation") {
-    if (!isLeadStatus(working.status) || !allowedTransitions(working.status).includes("quotation")) {
-      throw new QuotationWizardError(
-        `Cannot start a quotation from ${isLeadStatus(working.status) ? LEAD_STATUS_LABELS[working.status] : working.status}.`,
-        { field: "status" },
-      );
+  const draftId = await prisma.$transaction(async (tx) => {
+    const authorized = await authorizeMutation(tx, {
+          actorId: options.actor.id,
+          explicitEntityId: options.activeEntityId,
+          requiredModule: "quotations",
+        });
+    const lead = await tx.lead.findFirst({ where: { id: options.leadId, entityId: authorized.entityId } });
+    if (!lead) {
+      throw new MutationAuthorizationError("Quotation not found", 404);
     }
-    working = await transitionStatus(working, "quotation", options.actor);
-  }
+    if (!canAccessLead(authorized.actor, lead, authorized.entityId)) {
+      throw new MutationAuthorizationError("Forbidden", 403);
+    }
+    // final-verification-correction item 6: issuing-entity eligibility is re-checked here, fresh
+    // through `tx`, not trusted from the pre-transaction check above — a grant revoked between
+    // that check and this write must not slip through.
+    if (!(await userMayIssueFromEntity(authorized.actor, code, tx))) {
+      throw new MutationAuthorizationError("You cannot issue quotations from that entity.", 403, "issuingEntityCode");
+    }
 
-  const draft = await ensureDraftQuotation(working, options.actor.id, code);
-  return toWizardDetail(draft.id, options.actor);
+    let working: Lead = lead;
+    if (working.status !== "quotation") {
+      if (!isLeadStatus(working.status) || !allowedTransitions(working.status).includes("quotation")) {
+        throw new MutationAuthorizationError(
+          `Cannot start a quotation from ${isLeadStatus(working.status) ? LEAD_STATUS_LABELS[working.status] : working.status}.`,
+          400,
+          "status",
+        );
+      }
+      working = await transitionStatus(working, "quotation", authorized.actor, null, undefined, tx);
+    }
+
+    const draft = await ensureDraftQuotation(working, authorized.actor.id, code, tx);
+    return draft.id;
+  }).catch((cause) => {
+    if (cause instanceof MutationAuthorizationError) {
+      throw new QuotationWizardError(cause.message, { field: cause.field, status: cause.status });
+    }
+    throw cause;
+  });
+
+  return toWizardDetail(draftId, options.actor);
 }
 
 function parseWizardStepIndex(raw: string, maxSavableIndex: number): number {
@@ -167,27 +204,23 @@ export async function saveQuotationWizardStep(options: {
     throw new QuotationWizardError("Review is not saved as a wizard step", { field: "step" });
   }
 
-  const quotation = await prisma.quotation.findFirst({
+  // Initial, feedback-only check: not authoritative — see startQuotation's identical note.
+  const initialCheck = await prisma.quotation.findFirst({
     where: { leadId: options.leadId },
     include: quotationDetailInclude(),
   });
-  if (!quotation) {
+  if (!initialCheck) {
     throw new QuotationWizardError("Quotation not found", { status: 404 });
   }
-  assertLeadAccess(options.actor, quotation.lead, options.activeEntityId);
+  assertLeadAccess(options.actor, initialCheck.lead, options.activeEntityId);
 
-  if (quotation.lead.status !== "quotation") {
-    throw new QuotationWizardError(
-      "Quotations can only be edited while the lead is in Quotation status.",
-      { field: "status" },
-    );
-  }
-  if (quotation.status !== "draft") {
-    throw new QuotationWizardError("Only draft quotations can be saved.", { field: "status" });
-  }
-
-  const nextWizardStep = Math.max(quotation.wizardStep, stepIndex + 1);
-
+  // Entity-step and business-rule validation happen outside the transaction (they only parse
+  // the request body against the layout/entity-issuance rules, with no state mutation), but the
+  // actual write — along with a fresh re-check of the lead/quotation's own state — runs inside
+  // one transaction below, re-loaded fresh via authorizeQuotationTarget rather than trusting the
+  // `initialCheck` read above.
+  let entityStepData: { issuingEntityCode: string } | null = null;
+  let sheetStepParsed: unknown = null;
   if (stepDef.kind === "entity") {
     const parsed = wizardStep0Schema.safeParse(options.body);
     if (!parsed.success) {
@@ -196,49 +229,85 @@ export async function saveQuotationWizardStep(options: {
         field: issue?.path.join(".") || "issuingEntityCode",
       });
     }
-    const data = parsed.data;
-    if (!(await userMayIssueFromEntity(options.actor, data.issuingEntityCode))) {
+    if (!(await userMayIssueFromEntity(options.actor, parsed.data.issuingEntityCode))) {
       throw new QuotationWizardError("You cannot issue quotations from that entity.", {
         field: "issuingEntityCode",
         status: 403,
       });
     }
-    const reseed = issuingEntityNeedsReseed(
-      quotation.issuingEntityCode,
-      data.issuingEntityCode,
-      quotation.lead,
+    entityStepData = parsed.data;
+  } else {
+    const sheetId = stepDef.sheetId ?? null;
+    if (!sheetId) {
+      throw new QuotationWizardError("Invalid wizard step", { field: "step" });
+    }
+    const schema = buildSheetStepSaveSchema(sheetId, layout);
+    const parsed = schema.safeParse(options.body ?? {});
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      throw new QuotationWizardError(issue?.message ?? "Invalid input", {
+        field: issue?.path.join(".") || "quotation",
+      });
+    }
+    sheetStepParsed = parsed.data;
+  }
+
+  const quotationId = await prisma.$transaction(async (tx) => {
+    const authorized = await authorizeMutation(tx, {
+          actorId: options.actor.id,
+          explicitEntityId: options.activeEntityId,
+          requiredModule: "quotations",
+        });
+    const { lead, quotation } = await authorizeQuotationTarget(tx, options.leadId, authorized.actor, authorized.entityId);
+
+    if (lead.status !== "quotation") {
+      throw new MutationAuthorizationError(
+        "Quotations can only be edited while the lead is in Quotation status.",
+        400,
+        "status",
+      );
+    }
+    if (quotation.status !== "draft") {
+      throw new MutationAuthorizationError("Only draft quotations can be saved.", 400, "status");
+    }
+
+    const nextWizardStep = Math.max(quotation.wizardStep, stepIndex + 1);
+
+    if (entityStepData) {
+      // final-verification-correction item 6: re-checked fresh through `tx`, not trusted from
+      // the pre-transaction check earlier in this function.
+      if (!(await userMayIssueFromEntity(authorized.actor, entityStepData.issuingEntityCode, tx))) {
+        throw new MutationAuthorizationError("You cannot issue quotations from that entity.", 403, "issuingEntityCode");
+      }
+      const reseed = issuingEntityNeedsReseed(quotation.issuingEntityCode, entityStepData.issuingEntityCode, lead);
+      await tx.quotation.update({
+        where: { id: quotation.id },
+        data: reseed
+          ? { ...quotationEntityReseedData(entityStepData.issuingEntityCode), wizardStep: nextWizardStep }
+          : { issuingEntityCode: entityStepData.issuingEntityCode, wizardStep: nextWizardStep },
+      });
+      return quotation.id;
+    }
+
+    const existingDocumentContent = documentSectionSchema.parse(quotation.documentContent);
+    await applySheetStepSave(
+      {
+        quotationId: quotation.id,
+        existingDocumentContent,
+        data: sheetStepParsed as Parameters<typeof applySheetStepSave>[0]["data"],
+        nextWizardStep,
+      },
+      tx,
     );
-    await prisma.quotation.update({
-      where: { id: quotation.id },
-      data: reseed
-        ? { ...quotationEntityReseedData(data.issuingEntityCode), wizardStep: nextWizardStep }
-        : { issuingEntityCode: data.issuingEntityCode, wizardStep: nextWizardStep },
-    });
-    return toWizardDetail(quotation.id, options.actor);
-  }
-
-  const sheetId = stepDef.sheetId;
-  if (!sheetId) {
-    throw new QuotationWizardError("Invalid wizard step", { field: "step" });
-  }
-
-  const schema = buildSheetStepSaveSchema(sheetId, layout);
-  const parsed = schema.safeParse(options.body ?? {});
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    throw new QuotationWizardError(issue?.message ?? "Invalid input", {
-      field: issue?.path.join(".") || "quotation",
-    });
-  }
-
-  const existingDocumentContent = documentSectionSchema.parse(quotation.documentContent);
-  await applySheetStepSave({
-    quotationId: quotation.id,
-    existingDocumentContent,
-    data: parsed.data,
-    nextWizardStep,
+    return quotation.id;
+  }).catch((cause) => {
+    if (cause instanceof MutationAuthorizationError) {
+      throw new QuotationWizardError(cause.message, { field: cause.field, status: cause.status });
+    }
+    throw cause;
   });
-  return toWizardDetail(quotation.id, options.actor);
+
+  return toWizardDetail(quotationId, options.actor);
 }
 
 function mergeAutosaveDraft(
@@ -266,24 +335,15 @@ export async function autosaveQuotationDraft(options: {
   actor: PublicUser;
   activeEntityId: number;
 }): Promise<QuotationWizardDetail> {
-  const quotation = await prisma.quotation.findFirst({
+  // Initial, feedback-only check: not authoritative — see startQuotation's identical note.
+  const initialCheck = await prisma.quotation.findFirst({
     where: { leadId: options.leadId },
     include: quotationDetailInclude(),
   });
-  if (!quotation) {
+  if (!initialCheck) {
     throw new QuotationWizardError("Quotation not found", { status: 404 });
   }
-  assertLeadAccess(options.actor, quotation.lead, options.activeEntityId);
-
-  if (quotation.lead.status !== "quotation") {
-    throw new QuotationWizardError(
-      "Quotations can only be edited while the lead is in Quotation status.",
-      { field: "status" },
-    );
-  }
-  if (quotation.status !== "draft") {
-    throw new QuotationWizardError("Only draft quotations can be saved.", { field: "status" });
-  }
+  assertLeadAccess(options.actor, initialCheck.lead, options.activeEntityId);
 
   const parsed = autosaveQuotationDraftBodySchema.safeParse(options.body);
   if (!parsed.success) {
@@ -294,24 +354,47 @@ export async function autosaveQuotationDraft(options: {
   }
 
   const { wizardStep, ...draftFields } = parsed.data;
-  const existingDetail = await toQuotationDetail(quotation);
+  const existingDetail = await toQuotationDetail(initialCheck);
   const existingInput = quotationDetailToDraftInput(existingDetail);
   const merged = mergeAutosaveDraft(
     autosaveQuotationDraftSchema.parse(existingInput),
     draftFields,
   );
-  const nextWizardStep =
-    wizardStep != null
-      ? Math.max(quotation.wizardStep, wizardStep + 1)
-      : quotation.wizardStep;
 
-  await prisma.$transaction(async (tx) => {
+  const quotationId = await prisma.$transaction(async (tx) => {
+    const authorized = await authorizeMutation(tx, {
+          actorId: options.actor.id,
+          explicitEntityId: options.activeEntityId,
+          requiredModule: "quotations",
+        });
+    const { lead, quotation } = await authorizeQuotationTarget(tx, options.leadId, authorized.actor, authorized.entityId);
+
+    if (lead.status !== "quotation") {
+      throw new MutationAuthorizationError(
+        "Quotations can only be edited while the lead is in Quotation status.",
+        400,
+        "status",
+      );
+    }
+    if (quotation.status !== "draft") {
+      throw new MutationAuthorizationError("Only draft quotations can be saved.", 400, "status");
+    }
+
+    const nextWizardStep =
+      wizardStep != null ? Math.max(quotation.wizardStep, wizardStep + 1) : quotation.wizardStep;
+
     await saveQuotationDraftData(tx, quotation.id, merged);
     await tx.quotation.update({
       where: { id: quotation.id },
       data: { wizardStep: nextWizardStep },
     });
+    return quotation.id;
+  }).catch((cause) => {
+    if (cause instanceof MutationAuthorizationError) {
+      throw new QuotationWizardError(cause.message, { field: cause.field, status: cause.status });
+    }
+    throw cause;
   });
 
-  return toWizardDetail(quotation.id, options.actor);
+  return toWizardDetail(quotationId, options.actor);
 }

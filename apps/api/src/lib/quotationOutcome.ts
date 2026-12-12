@@ -16,6 +16,11 @@ import { canAccessLead } from "./leadAccess.js";
 import { createQuotationRevision, QuotationRevisionError } from "./createQuotationRevision.js";
 import { transitionStatus } from "./leadStatus.js";
 import { prisma } from "./prisma.js";
+import {
+  authorizeMutation,
+  authorizeQuotationTarget,
+  MutationAuthorizationError,
+} from "./mutationAuthorization.js";
 import { quotationDetailInclude, toQuotationDetail } from "./quotation.js";
 import { attachWizardFields } from "./quotationWizard.js";
 
@@ -131,7 +136,7 @@ export async function recordQuotationOutcome(options: {
       : "Re-Quote";
     const fullLead = await prisma.lead.findUniqueOrThrow({ where: { id: lead.id } });
     try {
-      await createQuotationRevision(fullLead, options.actor, reason);
+      await createQuotationRevision(fullLead, options.actor, reason, options.activeEntityId);
     } catch (cause) {
       if (cause instanceof QuotationRevisionError) {
         throw new QuotationOutcomeError(cause.message, { field: cause.field, status: cause.status });
@@ -149,25 +154,38 @@ export async function recordQuotationOutcome(options: {
         sentAt: quotation.sentAt,
         releasedAt: quotation.releasedAt,
       }) === "expired";
-    await prisma.$transaction(async (tx) => {
-      await tx.lead.update({
-        where: { id: lead.id },
-        data: {
-          nextFollowUpAt: when,
-          followUpTimezone: followUpTimezone?.trim() || "UTC",
-        },
+    await prisma
+      .$transaction(async (tx) => {
+        const authorized = await authorizeMutation(tx, {
+          actorId: options.actor.id,
+          explicitEntityId: options.activeEntityId,
+          requiredModule: "quotations",
+        });
+        await authorizeQuotationTarget(tx, lead.id, authorized.actor, authorized.entityId);
+        await tx.lead.update({
+          where: { id: lead.id },
+          data: {
+            nextFollowUpAt: when,
+            followUpTimezone: followUpTimezone?.trim() || "UTC",
+          },
+        });
+        await tx.activity.create({
+          data: {
+            leadId: lead.id,
+            type: "follow_up_change",
+            summary: expired
+              ? "Follow-up scheduled after quotation validity ended."
+              : "Follow-up scheduled to chase the quotation.",
+            createdBy: options.actor.id,
+          },
+        });
+      })
+      .catch((cause) => {
+        if (cause instanceof MutationAuthorizationError) {
+          throw new QuotationOutcomeError(cause.message, { field: cause.field, status: cause.status });
+        }
+        throw cause;
       });
-      await tx.activity.create({
-        data: {
-          leadId: lead.id,
-          type: "follow_up_change",
-          summary: expired
-            ? "Follow-up scheduled after quotation validity ended."
-            : "Follow-up scheduled to chase the quotation.",
-          createdBy: options.actor.id,
-        },
-      });
-    });
     return wizardForLead(options.leadId, options.actor, quotation.issuingEntityCode);
   }
 
@@ -192,25 +210,38 @@ export async function recordQuotationOutcome(options: {
       : null;
   const action: Extract<QuotationOutcomeAction, "accepted" | "rejected"> = status;
 
-  await prisma.$transaction(async (tx) => {
-    await tx.quotation.update({
-      where: { id: quotation.id },
-      data: {
-        status: action,
-        outcomeAt: now,
-        outcomeReason: reasonCode,
-      },
-    });
+  await prisma
+    .$transaction(async (tx) => {
+      const authorized = await authorizeMutation(tx, {
+          actorId: options.actor.id,
+          explicitEntityId: options.activeEntityId,
+          requiredModule: "quotations",
+        });
+      await authorizeQuotationTarget(tx, lead.id, authorized.actor, authorized.entityId);
+      await tx.quotation.update({
+        where: { id: quotation.id },
+        data: {
+          status: action,
+          outcomeAt: now,
+          outcomeReason: reasonCode,
+        },
+      });
 
-    await tx.activity.create({
-      data: {
-        leadId: lead.id,
-        type: "note",
-        summary: outcomeSummary(action, reasonCode),
-        createdBy: options.actor.id,
-      },
+      await tx.activity.create({
+        data: {
+          leadId: lead.id,
+          type: "note",
+          summary: outcomeSummary(action, reasonCode),
+          createdBy: options.actor.id,
+        },
+      });
+    })
+    .catch((cause) => {
+      if (cause instanceof MutationAuthorizationError) {
+        throw new QuotationOutcomeError(cause.message, { field: cause.field, status: cause.status });
+      }
+      throw cause;
     });
-  });
 
   const current = await prisma.lead.findUniqueOrThrow({ where: { id: lead.id } });
   if (action === "accepted") {

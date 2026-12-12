@@ -54,13 +54,14 @@ export async function loadWizardHeadingModes(): Promise<Record<string, Quotation
 
 export async function saveWizardHeadingModes(
   modes: Record<string, QuotationHeadingMode>,
+  client: Pick<typeof prisma, "quotationWizardLayout"> | Prisma.TransactionClient = prisma,
 ): Promise<Record<string, QuotationHeadingMode>> {
   const errors = validateHeadingModeMap(modes);
   if (errors.length > 0) {
     throw new QuotationWizardLayoutError(errors[0], { field: "headings" });
   }
 
-  await prisma.quotationWizardLayout.upsert({
+  await client.quotationWizardLayout.upsert({
     where: { id: WIZARD_LAYOUT_ROW_ID },
     create: { id: WIZARD_LAYOUT_ROW_ID, headings: modes },
     update: { headings: modes },

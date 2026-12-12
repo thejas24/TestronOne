@@ -23,6 +23,18 @@ reordering.
 in production use are unaffected and continue unchanged.
 **Blocks:** CRM-P1's write path (not its schema/read-path groundwork).
 
+**Status (2026-12-12): ACCEPTED for a local development checkpoint** — not production
+deployment approval, not unrestricted security certification, and not a 26-point ACCEPTED
+determination under PHASE_ACCEPTANCE_MATRIX.md's own template (see that document's CRM-P0-SEC
+checkpoint note for the distinction). Committed to `master` as a single local checkpoint on
+`9235cf4`. REQ-SEC-01/02 remain PLANNED (unchanged — this phase's accepted scope was REQ-SEC-03's
+transaction-scoped re-check pattern, not the request-bound explicit-entity architecture or
+object-level authorization requirements, which were separately addressed in earlier sprints,
+not by this phase); REQ-SEC-03 itself is PARTIALLY ADDRESSED, not ACCEPTED (see
+REQUIREMENTS_TRACEABILITY_MATRIX.md). CRM-P0-DB below may now proceed to read-only phase-start
+planning on this basis, but CRM-P1's write path remains blocked on CRM-P0-SEC's full
+REQ-SEC-01..03 acceptance, not merely this checkpoint.
+
 ## Phase CRM-P0-DB — Entity Configuration and Database Prerequisite (NEW, second correction round)
 
 **Requirements:** target schema relationships for Company/Order/

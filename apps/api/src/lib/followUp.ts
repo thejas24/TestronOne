@@ -1,7 +1,9 @@
-import type { Lead } from "@prisma/client";
+import type { Lead, Prisma } from "@prisma/client";
 import { prisma } from "./prisma.js";
 import { recordActivity } from "./leadStatus.js";
 import { isDueOrOverdueAt, processTimezone } from "./reminderBuckets.js";
+
+type FollowUpClient = typeof prisma | Prisma.TransactionClient;
 
 export type FollowUpChange = {
   from: string | null;
@@ -75,8 +77,13 @@ export function isDueOrOverdue(lead: Pick<Lead, "status" | "nextFollowUpAt">) {
   return isDueOrOverdueAt(lead.nextFollowUpAt, new Date(), processTimezone());
 }
 
-async function setFollowUp(lead: Lead, nextAt: Date | null, nextTz: string | null) {
-  return prisma.lead.update({
+async function setFollowUp(
+  lead: Lead,
+  nextAt: Date | null,
+  nextTz: string | null,
+  client: FollowUpClient,
+) {
+  return client.lead.update({
     where: { id: lead.id },
     data: {
       nextFollowUpAt: nextAt,
@@ -85,12 +92,15 @@ async function setFollowUp(lead: Lead, nextAt: Date | null, nextTz: string | nul
   });
 }
 
-export async function rescheduleFollowUp(options: {
-  lead: Lead;
-  nextAt: Date | null;
-  nextTz: string | null;
-  actorId: number;
-}) {
+export async function rescheduleFollowUp(
+  options: {
+    lead: Lead;
+    nextAt: Date | null;
+    nextTz: string | null;
+    actorId: number;
+  },
+  client: FollowUpClient = prisma,
+) {
   const changes = diffFollowUp(
     options.lead.nextFollowUpAt,
     options.lead.followUpTimezone,
@@ -101,8 +111,8 @@ export async function rescheduleFollowUp(options: {
     return null;
   }
 
-  const updated = await setFollowUp(options.lead, options.nextAt, options.nextAt ? options.nextTz : null);
-  await prisma.editAuditLog.create({
+  const updated = await setFollowUp(options.lead, options.nextAt, options.nextAt ? options.nextTz : null, client);
+  await client.editAuditLog.create({
     data: {
       leadId: options.lead.id,
       editedBy: options.actorId,
@@ -110,16 +120,19 @@ export async function rescheduleFollowUp(options: {
       changes,
     },
   });
-  await recordActivity({
-    leadId: options.lead.id,
-    type: "follow_up_change",
-    summary: followUpChangeSummary(
-      options.lead.nextFollowUpAt,
-      options.lead.followUpTimezone,
-      options.nextAt,
-      options.nextAt ? options.nextTz : null,
-    ),
-    actorId: options.actorId,
-  });
+  await recordActivity(
+    {
+      leadId: options.lead.id,
+      type: "follow_up_change",
+      summary: followUpChangeSummary(
+        options.lead.nextFollowUpAt,
+        options.lead.followUpTimezone,
+        options.nextAt,
+        options.nextAt ? options.nextTz : null,
+      ),
+      actorId: options.actorId,
+    },
+    client,
+  );
   return updated;
 }

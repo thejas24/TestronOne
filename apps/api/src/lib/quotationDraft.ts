@@ -1,4 +1,4 @@
-import type { Lead } from "@prisma/client";
+import type { Lead, Prisma, PrismaClient } from "@prisma/client";
 import type { EntityCode } from "@testron/shared";
 import { isEntityCode } from "@testron/shared";
 import { buildQuotationNumber } from "./leadNumber.js";
@@ -8,6 +8,8 @@ import {
   quotationDefaultsForEntity,
   quotationDraftSnapshot,
 } from "./quotationDefaults.js";
+
+type QuotationDraftClient = Pick<PrismaClient, "quotation"> | Prisma.TransactionClient;
 
 function resolvedIssuingCode(
   lead: Pick<Lead, "id" | "entityId">,
@@ -49,6 +51,7 @@ export async function ensureDraftQuotation(
   lead: Pick<Lead, "id" | "leadNumber" | "entityId">,
   preparedById: number,
   issuingEntityCode?: EntityCode,
+  client: QuotationDraftClient = prisma,
 ) {
   if (!lead.leadNumber) {
     throw new Error(`Lead ${lead.id} has no lead number`);
@@ -60,9 +63,9 @@ export async function ensureDraftQuotation(
   const code = resolvedIssuingCode(lead, issuingEntityCode);
   const snapshot = quotationEntityReseedData(code);
 
-  const existing = await prisma.quotation.findUnique({ where: { leadId: lead.id } });
+  const existing = await client.quotation.findUnique({ where: { leadId: lead.id } });
   if (!existing) {
-    return prisma.quotation.create({
+    return client.quotation.create({
       data: {
         leadId: lead.id,
         quotationNumber: buildQuotationNumber(lead.leadNumber, 1),
@@ -79,13 +82,13 @@ export async function ensureDraftQuotation(
 
   if (existing.status === "draft") {
     if (issuingEntityNeedsReseed(existing.issuingEntityCode, code, lead)) {
-      return prisma.quotation.update({
+      return client.quotation.update({
         where: { id: existing.id },
         data: snapshot,
       });
     }
     if (existing.issuingEntityCode !== code) {
-      return prisma.quotation.update({
+      return client.quotation.update({
         where: { id: existing.id },
         data: { issuingEntityCode: code },
       });

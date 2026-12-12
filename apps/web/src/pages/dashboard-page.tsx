@@ -266,7 +266,11 @@ export function DashboardPage() {
     // never briefly shows the previous entity's figures, since react-query shows its loading
     // skeleton (isLoading) rather than stale data while the new entity's request is in flight.
     queryKey: ["dashboard", session.activeEntityId],
-    queryFn: ({ signal }) => fetchDashboard(timezone(), signal),
+    // The query key above and this request's own `entityId` are the SAME captured value
+    // (`session.activeEntityId` read once, here, when this queryFn closure is built for this
+    // query-key instance) — not two independent reads that could drift if the session's
+    // active entity changes while this request is in flight (CRM-P0-SEC REQ-SEC-01).
+    queryFn: ({ signal }) => fetchDashboard(timezone(), session.activeEntityId as number, signal),
     enabled: Boolean(session.activeEntityId),
   });
 

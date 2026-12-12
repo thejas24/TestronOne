@@ -2,20 +2,24 @@ import {
   allowedTransitions,
   isLeadStatus,
   LEAD_STATUS_LABELS,
-  ROLES,
   type PublicUser,
   type QuotationReleaseEmailStatus,
 } from "@testron/shared";
-import { assertActorStillAuthorized, StaleActorAuthorizationError } from "./staleActorAuthorization.js";
+import { StaleActorAuthorizationError } from "./staleActorAuthorization.js";
 import { canAccessLead } from "./leadAccess.js";
 import { deleteLeadDocument, storeQuoteDocument } from "./documents.js";
 import {
-  deleteQuotationRevisionSnapshot,
   freezeQuotationRevisionSnapshot,
   QuotationSnapshotError,
 } from "./quotationRevisionSnapshot.js";
 import { generateQuotationPdf, QuotationPdfError } from "./generateQuotationPdf.js";
 import { prisma } from "./prisma.js";
+import {
+  authorizeMutation,
+  authorizeQuotationTarget,
+  MutationAuthorizationError,
+} from "./mutationAuthorization.js";
+import { userMayIssueFromEntity } from "./userPermissions.js";
 import {
   quotationDetailInclude,
   saveQuotationDraftData,
@@ -45,25 +49,38 @@ export class SubmitQuotationError extends Error {
   }
 }
 
+/**
+ * final-verification-correction item 1: upgraded from the narrower `assertActorStillAuthorized`
+ * (active + role only) to the same `authorizeMutation` + `authorizeQuotationTarget` pair every
+ * other quotation mutation in this codebase uses — this also re-checks the quotations module
+ * grant and the actor's current entity grant, not just active/role, matching the rest of the
+ * authorization chain. Also re-checks issuing-entity eligibility (item 6) fresh, and now expects
+ * `expectedUpdatedAt`: an optimistic-concurrency guard against the quotation having changed
+ * between `submitQuotation`'s earlier document-content save and this release commit (e.g. during
+ * the slow PDF-generation step in between, which deliberately runs outside any transaction).
+ * The revision snapshot freeze (item 1: "revision snapshot creation occurs separately before
+ * final release") now runs inside this SAME transaction, immediately before the release itself
+ * commits, rather than as a separate, earlier, unguarded step.
+ */
 async function finalizeSubmitRelease(options: {
   leadId: number;
   quotationId: number;
   actor: PublicUser;
   activeEntityId: number;
+  expectedUpdatedAt: Date;
 }) {
   const reason = "Quotation submitted from wizard";
 
   await prisma.$transaction(async (tx) => {
-    const lead = await tx.lead.findUniqueOrThrow({ where: { id: options.leadId } });
+    const authorized = await authorizeMutation(tx, {
+      actorId: options.actor.id,
+      explicitEntityId: options.activeEntityId,
+      requiredModule: "quotations",
+    });
+    const { lead, quotation } = await authorizeQuotationTarget(tx, options.leadId, authorized.actor, authorized.entityId);
 
-    // Sprint 0.2E.3: re-validate the acting user's own access to this lead, immediately before
-    // the release commits — the initial canAccessLead() check (above, in submitQuotation) ran
-    // before a genuinely long pipeline (draft save, PDF generation, document storage), so the
-    // actor's role or entity grant could have changed in the meantime. Uses a fresh read of the
-    // actor, not the PublicUser captured at the start of the request.
-    const freshActor = await assertActorStillAuthorized(tx, options.actor.id, ROLES);
-    if (!canAccessLead(freshActor, lead, options.activeEntityId)) {
-      throw new StaleActorAuthorizationError();
+    if (!(await userMayIssueFromEntity(authorized.actor, quotation.issuingEntityCode, tx))) {
+      throw new MutationAuthorizationError("You cannot issue quotations from that entity.", 403, "issuingEntityCode");
     }
 
     if (!isLeadStatus(lead.status)) {
@@ -80,11 +97,21 @@ async function finalizeSubmitRelease(options: {
     }
 
     const quotationUpdate = await tx.quotation.updateMany({
-      where: { id: options.quotationId, leadId: options.leadId, status: "draft" },
+      where: {
+        id: options.quotationId,
+        leadId: options.leadId,
+        status: "draft",
+        updatedAt: options.expectedUpdatedAt,
+      },
       data: { status: "released", releasedAt: new Date(), sentAt: new Date() },
     });
     if (quotationUpdate.count === 0) {
-      throw new SubmitQuotationError("Only draft quotations can be submitted.", "status");
+      // Covers both "no longer a draft" and "changed since the PDF was generated from it" —
+      // the optimistic-concurrency case the independent review asked this to detect.
+      throw new SubmitQuotationError(
+        "This quotation changed while it was being submitted. Refresh and try again.",
+        "quotation",
+      );
     }
 
     const leadUpdate = await tx.lead.updateMany({
@@ -106,6 +133,8 @@ async function finalizeSubmitRelease(options: {
         createdBy: options.actor.id,
       },
     });
+
+    await freezeQuotationRevisionSnapshot(options.quotationId, tx);
   });
 }
 
@@ -144,8 +173,44 @@ export async function submitQuotation(options: {
     throw new SubmitQuotationError("Add at least one line item before submitting.", "lineItems");
   }
 
+  // STEP 1: fresh-authorized draft save. authorizeMutation (actor/role/module/entity) +
+  // authorizeQuotationTarget (lead/quotation ownership) + a fresh issuing-entity re-check all
+  // run inside this one transaction, immediately before the draft write — not trusted from the
+  // pre-checks above, which remain only as a cheap, non-authoritative early rejection.
   const savedDraft = await prisma.$transaction(async (tx) => {
-    return saveQuotationDraftData(tx, quotation.id, options.input);
+    const authorized = await authorizeMutation(tx, {
+      actorId: options.actor.id,
+      explicitEntityId: options.activeEntityId,
+      requiredModule: "quotations",
+    });
+    const { lead: freshLead, quotation: freshQuotation } = await authorizeQuotationTarget(
+      tx,
+      options.leadId,
+      authorized.actor,
+      authorized.entityId,
+    );
+    if (!(await userMayIssueFromEntity(authorized.actor, freshQuotation.issuingEntityCode, tx))) {
+      throw new MutationAuthorizationError("You cannot issue quotations from that entity.", 403, "issuingEntityCode");
+    }
+    if (freshLead.status !== "quotation") {
+      throw new MutationAuthorizationError(
+        "Quotations can only be submitted while the lead is in Quotation status.",
+        400,
+        "status",
+      );
+    }
+    if (freshQuotation.status !== "draft") {
+      throw new MutationAuthorizationError("Only draft quotations can be submitted.", 400, "status");
+    }
+    return saveQuotationDraftData(tx, freshQuotation.id, options.input);
+  }).catch((cause) => {
+    if (cause instanceof MutationAuthorizationError) {
+      throw new SubmitQuotationError(
+      cause.status === 403 && !cause.field ? "Forbidden" : cause.status === 404 && !cause.field ? "Quotation not found" : cause.message,
+      cause.field,
+    );
+    }
+    throw cause;
   });
 
   const documentContent = (savedDraft.documentContent ?? {}) as DocumentSectionContent;
@@ -161,12 +226,46 @@ export async function submitQuotation(options: {
       entity?.standardTermsText?.trim() ||
       DEFAULT_STANDARD_TERMS_TEXT,
   };
-  const saved = await prisma.quotation.update({
-    where: { id: savedDraft.id },
-    data: { documentContent: snapshotted },
-    include: quotationDetailInclude(),
+
+  // STEP 2: fresh-authorized documentContent save, with optimistic concurrency against
+  // `savedDraft.updatedAt` — detects a change landing between step 1 committing and this step,
+  // rather than blindly overwriting it.
+  const saved = await prisma.$transaction(async (tx) => {
+    const authorized = await authorizeMutation(tx, {
+      actorId: options.actor.id,
+      explicitEntityId: options.activeEntityId,
+      requiredModule: "quotations",
+    });
+    const { quotation: freshQuotation } = await authorizeQuotationTarget(tx, options.leadId, authorized.actor, authorized.entityId);
+    if (!(await userMayIssueFromEntity(authorized.actor, freshQuotation.issuingEntityCode, tx))) {
+      throw new MutationAuthorizationError("You cannot issue quotations from that entity.", 403, "issuingEntityCode");
+    }
+    const updateResult = await tx.quotation.updateMany({
+      where: { id: savedDraft.id, updatedAt: savedDraft.updatedAt },
+      data: { documentContent: snapshotted },
+    });
+    if (updateResult.count === 0) {
+      throw new MutationAuthorizationError(
+        "This quotation changed while it was being prepared. Refresh and try again.",
+        409,
+        "quotation",
+      );
+    }
+    return tx.quotation.findUniqueOrThrow({ where: { id: savedDraft.id }, include: quotationDetailInclude() });
+  }).catch((cause) => {
+    if (cause instanceof MutationAuthorizationError) {
+      throw new SubmitQuotationError(
+      cause.status === 403 && !cause.field ? "Forbidden" : cause.status === 404 && !cause.field ? "Quotation not found" : cause.message,
+      cause.field,
+    );
+    }
+    throw cause;
   });
 
+  // Slow PDF rendering intentionally runs outside any transaction — it must not hold a SQLite
+  // write lock for the duration of the render. `finalizeSubmitRelease` below re-checks the
+  // quotation hasn't changed since `saved` was read, via `expectedUpdatedAt`, so nothing rendered
+  // from stale data can be silently released.
   const preparer = await prisma.user.findUniqueOrThrow({ where: { id: options.actor.id } });
 
   const pdfBuffer = await generateQuotationPdf(saved.lead, saved, {
@@ -175,32 +274,90 @@ export async function submitQuotation(options: {
   });
   const pdfName = `${saved.quotationNumber}.pdf`;
 
-  const document = await storeQuoteDocument({
-    lead: saved.lead,
-    actor: options.actor,
-    originalName: pdfName,
-    mimeType: "application/pdf",
-    buffer: pdfBuffer,
-    quotationRevision: saved.revision,
-  });
+  // STEP 3: storeQuoteDocument's authorize callback now performs the same real,
+  // fresh-through-the-transaction check as every other call site — previously a no-op that
+  // relied on the (incorrect) claim that the later release step retroactively protected this
+  // write.
+  const document = await storeQuoteDocument(
+    {
+      lead: saved.lead,
+      actor: options.actor,
+      originalName: pdfName,
+      mimeType: "application/pdf",
+      buffer: pdfBuffer,
+      quotationRevision: saved.revision,
+    },
+    async (tx) => {
+      const authorized = await authorizeMutation(tx, {
+        actorId: options.actor.id,
+        explicitEntityId: options.activeEntityId,
+        requiredModule: "quotations",
+      });
+      const { quotation: freshQuotation } = await authorizeQuotationTarget(tx, options.leadId, authorized.actor, authorized.entityId);
+      if (!(await userMayIssueFromEntity(authorized.actor, freshQuotation.issuingEntityCode, tx))) {
+        throw new MutationAuthorizationError("You cannot issue quotations from that entity.", 403, "issuingEntityCode");
+      }
+    },
+  );
 
+  // STEP 4: the revision snapshot freeze now happens INSIDE finalizeSubmitRelease's own
+  // transaction (see that function), at the controlled final boundary, rather than as a
+  // separate, earlier, unguarded step. On failure here, only the document (created in step 3,
+  // after the snapshot/release transaction had not yet run) needs explicit rollback — the
+  // snapshot and release themselves roll back automatically with their transaction.
   try {
-    await freezeQuotationRevisionSnapshot(saved.id);
     await finalizeSubmitRelease({
       leadId: options.leadId,
       quotationId: quotation.id,
       actor: options.actor,
       activeEntityId: options.activeEntityId,
+      expectedUpdatedAt: saved.updatedAt,
     });
   } catch (cause) {
-    await deleteQuotationRevisionSnapshot(saved.leadId, saved.revision);
-    await deleteLeadDocument({
-      leadId: options.leadId,
-      documentId: document.id,
-      actor: options.actor,
-    });
+    // Honest, named limitation (final-verification-correction item 1, "failure cleanup does not
+    // restore previously committed draft changes"): steps 1 and 2 above (the draft save and the
+    // documentContent save) are NOT rolled back here — they already committed as legitimate,
+    // individually-authorized writes to the quotation's DRAFT state, which is exactly what they
+    // are: the user's own saved draft edits, which remain valid and visible whether or not this
+    // particular submission attempt goes on to release. Reverting them on a later-step failure
+    // would discard real draft content the user asked to save, for no authorization-correctness
+    // reason — each earlier step was itself fully authorized when it committed.
+    //
+    // final-verification-correction (round 2, item 1): the revision snapshot is NOT explicitly
+    // deleted here, and must never be. `freezeQuotationRevisionSnapshot` now runs INSIDE
+    // `finalizeSubmitRelease`'s own transaction (step 4 above) — if that transaction fails for
+    // any reason, Prisma rolls back everything it did, snapshot write included; there is
+    // nothing left to clean up. An earlier version of this catch block called
+    // `deleteQuotationRevisionSnapshot(saved.leadId, saved.revision)` here anyway, scoped only
+    // by (leadId, revision) — which is unsafe: it is not a key that identifies THIS submission
+    // attempt's own snapshot, only this quotation's current revision's snapshot, whoever wrote
+    // it. Two concurrent submission attempts of the same quotation revision are possible (e.g.
+    // a retried request racing the original); if one succeeds and commits its snapshot, a
+    // second, failing attempt's cleanup calling that delete would remove the FIRST, successful
+    // submission's own just-committed snapshot — deleting another successful submission's
+    // artifact, not this failed one's. There is no snapshot row this specific failed attempt
+    // itself ever committed (it rolled back with the transaction), so there is nothing for this
+    // catch block to safely delete by scope alone — only the document below, which IS uniquely
+    // identified by its own row id.
+    await deleteLeadDocument(
+      {
+        leadId: options.leadId,
+        documentId: document.id,
+        actor: options.actor,
+      },
+      // No fresh re-check needed here: this is an internal rollback of a document this same
+      // request's own, already-authorized submitQuotation flow just created — it is not a
+      // caller-facing mutation route.
+      async () => {},
+    );
     if (cause instanceof QuotationSnapshotError) {
       throw new SubmitQuotationError(cause.message, "quotation");
+    }
+    if (cause instanceof MutationAuthorizationError) {
+      throw new SubmitQuotationError(
+      cause.status === 403 && !cause.field ? "Forbidden" : cause.status === 404 && !cause.field ? "Quotation not found" : cause.message,
+      cause.field,
+    );
     }
     if (cause instanceof StaleActorAuthorizationError) {
       // Reuses the route's existing "Forbidden" → 403 mapping (see quotations.ts), consistent

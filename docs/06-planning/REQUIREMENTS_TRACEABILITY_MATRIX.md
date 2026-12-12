@@ -45,9 +45,60 @@ these rows this round.
 |---|---|---|---|---|---|
 | REQ-SEC-01 | Request-bound, server-validated intended-entity architecture, applied uniformly to every entity-scoped operation (reads, lists, searches, reports, previews, downloads, uploads, mutations — not mutations alone) | Every entity-scoped request (not only state-changing ones) carries and re-validates an explicit `entityId` against fresh grant + active-status checks, independent of session `activeEntityId`; frontend form capture/query-key/request-context consistency audited | **Required, not optional:** actual concurrent-request test (two tabs, switch in one, submit/read from the other, assert the first tab's entity is honored) — a sequential approximation is not acceptable evidence | **PLANNED (mandatory prerequisite)** | CRM-P1's write path AND read path (scope widened) |
 | REQ-SEC-02 | Object-level authorization for existing-object reads and writes | An operation referencing an existing object ID is rejected if the object's stored `entityId` differs from the request's validated entity — applies to reads/downloads/previews, not writes alone | New: cross-entity Company-Lead link attempt, and a cross-entity document-download attempt, expect 403/404 | PLANNED | REQ-CRM-01, REQ-CRM-14 |
-| REQ-SEC-03 | Atomic conditional write OR transaction-scoped re-read for entity/role-grant checks (P0-R04 mitigation — specific mechanism, not generic "re-validate") | Each CRM write uses either an atomic conditional `UPDATE` (single-row, P0-003 pattern) or a `prisma.$transaction`-scoped re-read (multi-table, Sprint 0.2C.1 pattern) — a fresh check alone, not atomic with the write, is explicitly insufficient | **Required:** actual concurrent-request test (grant revoked mid-request), methodology matching the proven P0-003 test design — not a design claim alone | PLANNED | All CRM-P* write paths |
+| REQ-SEC-03 | Atomic conditional write OR transaction-scoped re-read for entity/role-grant checks (P0-R04 mitigation — specific mechanism, not generic "re-validate") | Each CRM write uses either an atomic conditional `UPDATE` (single-row, P0-003 pattern) or a `prisma.$transaction`-scoped re-read (multi-table, Sprint 0.2C.1 pattern) — a fresh check alone, not atomic with the write, is explicitly insufficient | **Required:** actual concurrent-request test (grant revoked mid-request), methodology matching the proven P0-003 test design — not a design claim alone | **PARTIALLY ADDRESSED — CRM-P0-SEC accepted for local development checkpoint (2026-12-12)**: the transaction-scoped re-read pattern (via `authorizeMutation`/`authorizeGlobalMutation`) is now applied across lead create/update, document upload, the quotation-submission pipeline, the quotation-sheet layout, and Users administration — not yet uniformly to every CRM write path in the codebase. Deterministic concurrency evidence (SQLite single-writer serialization, not synthetic delay) exists for module-revocation, entity-grant-revocation, and the quotation-submission race; genuine concurrent-HTTP evidence is still not attempted anywhere (documented, unchanged limitation). | All CRM-P* write paths |
+| REQ-SEC-03.1 | Strengthen the CRM-P0-SEC round-3 concurrent-submission regression test (`entityIsolation.test.ts`, "a failed/losing concurrent submission attempt cannot delete another, successful submission's own revision snapshot") with step-level instrumentation proving the losing call specifically reached `finalizeSubmitRelease`'s failure-cleanup handler, not merely that the overall outcome (one fulfilled, one rejected, no cross-contamination) is correct | The losing `submitQuotation()` call's rejection is traceable to the `finalizeSubmitRelease` optimistic-concurrency branch specifically, not just asserted indirectly via final DB state | Not yet written — new test or added instrumentation (e.g. an injected spy/counter) scheduled for CRM-P6 | **PLANNED (CRM-P6)** — named as an accepted test-evidence limitation, not a defect, by the third independent review of CRM-P0-SEC | CRM-P6 |
 
-**Explicit acceptance scenarios (required, see ENTITY_SECURITY_FOUNDATION.md §3.10):** missing entity context, mismatched entity context, unauthorized entity, inactive entity, revoked permission mid-request (concurrent), cross-tab stale entity (concurrent). None of REQ-SEC-01..03 may be marked ACCEPTED without evidence against all six.
+**Explicit acceptance scenarios (required, see ENTITY_SECURITY_FOUNDATION.md §3.10):** missing entity context, mismatched entity context, unauthorized entity, inactive entity, revoked permission mid-request (concurrent), cross-tab stale entity (concurrent). None of REQ-SEC-01..03 may be marked ACCEPTED without evidence against all six — REQ-SEC-03 above remains PARTIALLY ADDRESSED, not ACCEPTED, pending full write-path coverage and REQ-SEC-03.1.
+
+**CRM-P0-SEC implementation status (2026-12-12, completion round applied after independent
+review): REVIEW_PENDING, not self-declared accepted.**
+
+The first implementation pass was independently reviewed and found NOT to satisfy the
+authorized phase requirements. The specific corrections below have been applied; see
+ENTITY_SECURITY_FOUNDATION.md's route coverage matrix for full per-route detail and
+SESSION_HANDOVER.md's completion entry for the finding-by-finding closure report.
+
+- **Session fallback removed entirely for business operations.** `requireEntity` (middleware/
+  requireEntity.ts) now REQUIRES an explicit `?entityId=` query parameter on every
+  entity-scoped business route, strictly validated (one canonical positive safe-integer
+  string; rejects missing/empty/whitespace/negative/decimal/exponential/leading-zero/
+  duplicated/array/out-of-range input). There is no session-default path for a business
+  operation; `req.session.activeEntityId` is used only by `PATCH /api/auth/entity` and
+  `GET /api/auth/me` (initial/UI selection, not a business operation).
+- **Critical transaction-client defect fixed.** The first pass's `resolveEntityContext`
+  queried the global Prisma client even when called inside a `$transaction` callback — NOT
+  actually transaction-scoped, contrary to what it claimed. `resolveEntityContext` now takes
+  an explicit `client` parameter; `routes/leads.ts` passes the transaction's own `tx` client,
+  so the grant re-read and the protected write are genuinely the same transaction.
+- **Frontend migration completed for the one existing entity-scoped consumer.**
+  `apps/web/src/api/dashboard.ts` and `apps/web/src/pages/dashboard-page.tsx` now capture
+  `session.activeEntityId` once (the same value already used in the query key) and send it
+  explicitly — this was not deferred as "out of scope"; per `IMPLEMENTATION_STATUS_REGISTER.md`
+  Section C, the dashboard is the ONLY business-data frontend consumer that exists in the
+  editable application today, so this is complete migration of every applicable consumer, not
+  a partial one.
+- **Deterministic concurrency evidence added**, replacing the first pass's weak
+  `Promise.all`-only test: scenario A (revocation committed before the write — rejected, no
+  row), scenario B (write committed before a later revocation — preserved), scenario C (two
+  genuinely concurrent authorized writes — both complete safely, non-colliding), plus actor
+  deactivation via the real `PATCH /api/users/:id/active` endpoint and entity deactivation
+  (documented: no dedicated HTTP endpoint exists for entity-grant revocation specifically).
+  The original racy test is retained as an additional stress case.
+- **95/95 → 111/111 backend security tests** (87 pre-existing + 8 first-pass + 16 further
+  corrections/strengthened assertions this round), including real object-level mismatch
+  coverage (a dual-entity-granted actor explicitly requesting the wrong entity against a
+  specific record) and genuine data-content assertions (not status-code-only checks).
+- 98/98 frontend unchanged.
+
+**Explicitly still NOT done, and not claimed as resolved:** the transaction-scoped re-check
+(P0-R04) was extended to `POST`/`PATCH /api/leads/:id` only; every other listed mutation
+(lead delete/status/activities/documents, products, quotations, document upload) still has
+only the middleware-level (request-start) check — see ENTITY_SECURITY_FOUNDATION.md's route
+coverage matrix for the complete, row-by-row list of what remains. A full fresh-mutation
+authorization audit (actor activation/role/module permission/entity activation/membership/
+target-record/ownership/linked-record/assigned-owner eligibility, per the independent
+review's item 6) was performed for the two routes actually changed, not for every listed
+route.
 
 ## Company Master (REQ-CRM-01, decomposed)
 

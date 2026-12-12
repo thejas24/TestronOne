@@ -2,6 +2,7 @@ import type { PublicUser } from "@testron/shared";
 import type { Prisma } from "@prisma/client";
 import { canAccessLead, visibleLeadWhere } from "./leadAccess.js";
 import { prisma } from "./prisma.js";
+import { authorizeMutation, MutationAuthorizationError } from "./mutationAuthorization.js";
 import { computeLineTotal, quotationDetailInclude, toQuotationDetail } from "./quotation.js";
 import { roundMoney, toMinorBigInt } from "@testron/shared";
 
@@ -113,36 +114,75 @@ export async function copyQuotationLineItems(options: {
     lineTotal: computeLineTotal(row.qty, row.unitPrice),
   }));
 
-  await prisma.$transaction(async (tx) => {
-    if (options.replace) {
-      await tx.quotationLineItem.deleteMany({ where: { quotationId: target.id } });
-    }
-    const startOrder = options.replace ? 0 : target.lineItems.length;
-    await tx.quotationLineItem.createMany({
-      data: copied.map((row, offset) => ({
-        quotationId: target.id,
-        sortOrder: startOrder + offset,
-        ...row,
-        unitPriceMinor: toMinorBigInt(row.unitPrice),
-        lineTotalMinor: toMinorBigInt(row.lineTotal),
-      })),
+  await prisma
+    .$transaction(async (tx) => {
+      const authorized = await authorizeMutation(tx, {
+          actorId: options.actor.id,
+          explicitEntityId: options.activeEntityId,
+          requiredModule: "quotations",
+        });
+      // Re-load both the target and source quotations' leads fresh, inside this transaction —
+      // copy-line-items touches two leads, so authorizeLeadTarget's single-lead shape does not
+      // fit; re-check both explicitly rather than trusting the pre-transaction `target`/`source`
+      // reads above.
+      const freshTarget = await tx.quotation.findFirst({
+        where: { id: target.id },
+        include: { lead: true },
+      });
+      if (!freshTarget || freshTarget.lead.entityId !== authorized.entityId) {
+        throw new MutationAuthorizationError("Quotation not found", 404);
+      }
+      if (!canAccessLead(authorized.actor, freshTarget.lead, authorized.entityId)) {
+        throw new MutationAuthorizationError("Forbidden", 403);
+      }
+      if (freshTarget.status !== "draft") {
+        throw new MutationAuthorizationError("Only draft quotations can be edited", 400, "status");
+      }
+      const freshSource = await tx.lead.findFirst({
+        where: { id: options.sourceLeadId, entityId: authorized.entityId },
+      });
+      if (!freshSource) {
+        throw new MutationAuthorizationError("Source quotation not found", 404, "sourceLeadId");
+      }
+      if (!canAccessLead(authorized.actor, freshSource, authorized.entityId)) {
+        throw new MutationAuthorizationError("Forbidden", 403);
+      }
+
+      if (options.replace) {
+        await tx.quotationLineItem.deleteMany({ where: { quotationId: target.id } });
+      }
+      const startOrder = options.replace ? 0 : target.lineItems.length;
+      await tx.quotationLineItem.createMany({
+        data: copied.map((row, offset) => ({
+          quotationId: target.id,
+          sortOrder: startOrder + offset,
+          ...row,
+          unitPriceMinor: toMinorBigInt(row.unitPrice),
+          lineTotalMinor: toMinorBigInt(row.lineTotal),
+        })),
+      });
+      const allItems = await tx.quotationLineItem.findMany({
+        where: { quotationId: target.id },
+        orderBy: { sortOrder: "asc" },
+      });
+      const subtotal = roundMoney(allItems.reduce((sum, row) => sum + row.lineTotal, 0));
+      const grandTotal = roundMoney(subtotal + (target.taxAmount ?? 0));
+      await tx.quotation.update({
+        where: { id: target.id },
+        data: {
+          subtotal,
+          grandTotal,
+          subtotalMinor: toMinorBigInt(subtotal),
+          grandTotalMinor: toMinorBigInt(grandTotal),
+        },
+      });
+    })
+    .catch((cause) => {
+      if (cause instanceof MutationAuthorizationError) {
+        throw new CopyLineItemsError(cause.message, { field: cause.field, status: cause.status });
+      }
+      throw cause;
     });
-    const allItems = await tx.quotationLineItem.findMany({
-      where: { quotationId: target.id },
-      orderBy: { sortOrder: "asc" },
-    });
-    const subtotal = roundMoney(allItems.reduce((sum, row) => sum + row.lineTotal, 0));
-    const grandTotal = roundMoney(subtotal + (target.taxAmount ?? 0));
-    await tx.quotation.update({
-      where: { id: target.id },
-      data: {
-        subtotal,
-        grandTotal,
-        subtotalMinor: toMinorBigInt(subtotal),
-        grandTotalMinor: toMinorBigInt(grandTotal),
-      },
-    });
-  });
 
   const updated = await prisma.quotation.findUniqueOrThrow({
     where: { id: target.id },

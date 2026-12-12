@@ -2024,3 +2024,674 @@ REVIEW_RESPONSE_MATRIX.md's closing section.
 
 **Stopped here for a further independent review before any CRM-P phase
 begins.**
+
+## CRM-P0-SEC Phase-Start Summary (planning only, 2026-12-12)
+
+Prepared per the second correction round's §15. **Planning only — CRM-P0-SEC
+implementation is NOT authorized by this summary; it requires its own
+explicit, subsequent authorization.**
+
+**Exact requirements assigned:** REQ-SEC-01 (request-bound, server-validated
+intended-entity architecture, applied uniformly to reads, lists, searches,
+reports, previews, downloads, uploads, and mutations), REQ-SEC-02
+(object-level authorization for existing-object reads and writes),
+REQ-SEC-03 (atomic conditional write or transaction-scoped re-read for
+entity/role-grant checks — specific mechanism, not generic re-validation).
+Full text: REQUIREMENTS_TRACEABILITY_MATRIX.md's "NEW — Entity security
+prerequisite" section; full design: ENTITY_SECURITY_FOUNDATION.md.
+
+**Relevant existing source files:**
+- `apps/api/src/middleware/requireEntity.ts` — reads session `activeEntityId`, the core pattern being replaced for writes/reads alike.
+- `apps/api/src/lib/sessionUser.ts`, `apps/api/src/lib/sessionStore.ts` — session-scoped entity/grant storage.
+- `apps/api/src/lib/leadAccess.ts` (`loadAccessibleLead`) — the existing safe fresh-query read pattern to generalize.
+- `apps/api/src/lib/lastAdmin.ts` (`applyAdminTierChange`) — the proven atomic-conditional-write pattern (REQ-SEC-03 pattern 1).
+- `apps/api/src/lib/leadOwnerReassign.ts`, `apps/api/src/lib/leadStatus.ts`, `apps/api/src/routes/users.ts` — the proven `prisma.$transaction` re-read pattern (REQ-SEC-03 pattern 2), from Sprint 0.2C.1.
+- `apps/api/src/routes/quotationSheets.ts` — the one existing route (P0-004 fix) that already does per-request, non-session entity validation; the pattern to generalize, not a one-off.
+- `apps/web/src/app/router.tsx`, `apps/web/src/context/` — frontend session/entity context, needs audit for query-key and form-capture consistency (ENTITY_SECURITY_FOUNDATION.md §3.2).
+- `apps/api/security-tests/entityIsolation.test.ts`, `apps/api/security-tests/fixtures/personas.ts` — existing test infrastructure and methodology to extend for the required concurrent-request tests.
+
+**Proposed request-bound entity design:** see ENTITY_SECURITY_FOUNDATION.md
+in full. Summary: every entity-scoped request (not mutations alone)
+carries an explicit `entityId`, re-validated fresh against the caller's
+grants and the target entity's active status on every request; session
+`activeEntityId` becomes a UI default only, never an authority.
+
+**Authentication and authorization implications:** no change to the
+email+password-only authentication model (REQ-AUTH-01, unaffected). Every
+existing role/module/entity grant check is preserved; this design adds a
+*consistency* requirement (explicit entity in the request) on top of the
+existing grant checks, not a new grant model.
+
+**Existing routes affected (by the generalization, not yet modified):**
+every route currently reading `req.activeEntityId` from
+`requireEntity` — `routes/leads.ts`, `routes/leadWorkspace.ts`,
+`routes/quotations.ts`, `routes/products.ts`, `routes/reports.ts`,
+`routes/dashboard.ts`, `routes/reminders.ts` — would each need an
+explicit entity parameter added to their request contract. Not finalized
+here (per the correction's §11, each phase needs its own detailed API
+contract before implementation).
+
+**Required tests:** the six explicit acceptance scenarios in
+ENTITY_SECURITY_FOUNDATION.md §3.10 (missing/mismatched/unauthorized/
+inactive entity context, revoked-permission-mid-request (concurrent),
+cross-tab-stale-entity (concurrent)) — the two concurrent scenarios
+require genuine concurrent-request tests, methodology matching the
+proven P0-003 approach, not sequential approximations or source-review
+claims alone.
+
+**Expected changes (at implementation time, not now):** middleware
+change generalizing `requireEntity` to validate an explicit per-request
+entity value; a frontend audit and likely change to query-key
+construction and form entity-capture across every entity-scoped screen;
+new/extended security-test fixtures and cases; no schema change is
+currently anticipated for this phase specifically (it is a request-
+contract and middleware change, not a new table) — to be confirmed at
+actual design time.
+
+**Risks:** the frontend audit scope (§3.2) is explicitly unestimated and
+could be larger than the backend middleware change; a concurrent-request
+test suite for session/entity races is more complex to write reliably
+than the existing sequential security tests (acknowledged in
+ENTITY_SECURITY_FOUNDATION.md §3.9's note on timing-dependent tests);
+generalizing every existing route's request contract risks a breaking
+change to any already-accepted frontend caller (FE-DS.2C/FE-DS.3/FE-DS.4)
+if not done with backward-compatible request handling during rollout —
+not designed here.
+
+**Acceptance criteria:** all six scenarios in §3.10 pass with genuine
+concurrent-request evidence for the two concurrent cases; every existing
+60+-case security-test suite continues passing unmodified (no regression
+to P0-001..004/0.2C.1); the frontend audit's findings are documented even
+if the fixes it identifies are not all completed in this phase; a filled
+26-point phase-acceptance table (PHASE_ACCEPTANCE_MATRIX.md template)
+including the mandatory per-phase unresolved-risk assessment, explicitly
+addressing whether P0-R01/P0-R04 are now resolved or only partially
+mitigated.
+
+**This summary is planning only. CRM-P0-SEC implementation requires its
+own explicit, subsequent owner authorization — not granted by this
+document.**
+
+## CRM-P0-SEC Implementation — Completion Report (2026-12-12, REVIEW_PENDING)
+
+**Authorization:** owner's explicit CRM-P0-SEC implementation authorization, on top of HEAD
+`9235cf4`. Preflight confirmed HEAD `9235cf4`, working tree clean except the expected
+uncommitted phase-start summary, Node v24.18.0 / npm 11.16.0, isolated security-test DB
+(`security.test.sqlite`, never touches `.env`'s `dev.local.sqlite`), and a real executed
+baseline: **98/98 frontend, 87/87 backend security — the historical figures fully
+reconciled this round**, not merely retained (previous rounds could not run the suites;
+this phase did, and they match exactly).
+
+**Exact files changed:**
+- `apps/api/src/middleware/requireEntity.ts` — generalized to `resolveEntityContext()`, a
+  reusable fresh-grant-check function, called by the existing `requireEntity` middleware with
+  an optional explicit, request-bound `entityId` (query parameter only, every method). No
+  explicit value → unchanged session-default behaviour (backward compatible with every
+  existing frontend caller). An explicit value is validated with no silent fallback: missing/
+  invalid/unauthorized/inactive is rejected outright.
+- `apps/api/src/routes/leads.ts` — `POST /api/leads` now re-validates the actor's entity grant
+  inside a `prisma.$transaction` immediately before the insert (REQ-SEC-03 / P0-R04), closing
+  the window between the middleware's check and the write for this one route.
+- `apps/api/security-tests/entityIsolation.test.ts` — new describe block 17 (8 cases): explicit
+  valid/missing/invalid/unauthorized/inactive entity context, cross-tab same-session isolation,
+  and a genuine concurrent-request test for the P0-R04 fix (grant revoked mid-request, race
+  run for real with `Promise.all`, both possible outcomes asserted safe, run twice to confirm
+  non-flaky).
+
+**Security risks addressed:** the request-bound entity-context mechanism (REQ-SEC-01/02) is
+now implemented and tested across all seven backend route files that mount `requireEntity`
+(dashboard, leads + lead workspace, products, quotations, reminders, reports). One concrete,
+tested instance of the P0-R04 atomic/transaction-scoped mechanism (REQ-SEC-03) exists.
+
+**Security risks remaining (explicitly NOT resolved — see P0_RISK_REGISTER.md's matching
+entry for full detail):**
+1. The frontend was not migrated to send the new explicit `entityId` parameter. Today's real
+   application traffic still relies entirely on the pre-existing session-default path; the new
+   mechanism is implemented and tested but not yet exercised by the shipped UI.
+2. The transaction-scoped re-check (P0-R04) was applied to one representative mutation (lead
+   creation) only — quotations, products, reminders, and document upload/delete/download still
+   have the middleware-check-then-later-write gap this phase set out to close generally.
+3. `quotationSheets.ts` (already P0-004-compliant) and the `leadWorkspace.ts` document routes
+   (automatically gained the new middleware mechanism via `leads.ts`'s shared `requireEntity`,
+   but have no dedicated new test) were not otherwise touched.
+4. No object-level cross-entity-linked-record audit was performed beyond what already existed.
+
+**Route coverage:** dashboard, leads, lead workspace (documents/activities mounted on the same
+router), products, quotations, reminders, reports — all gained the explicit-entity mechanism
+automatically via the shared middleware generalization. Public/auth/admin routes were not
+touched (out of scope, per the authorization's own classification rules).
+
+**Working-tree status:** 4 files modified (`requireEntity.ts`, `leads.ts`,
+`entityIsolation.test.ts`, this handover file), nothing staged, nothing committed. HEAD
+remains `9235cf4`. No schema, dependency, or production/GCP change. CRM-P0-DB and Company
+Master were not started.
+
+**Stop condition honoured:** stopping here for independent review before any Git checkpoint,
+per the authorization's explicit instruction. Review archive `Testron-ONE-CRM-P0-SEC-Review.zip`
+delivered to the owner (implementation summary, full git diff, changed source/test files,
+executed test/typecheck/build logs, risk assessment). No credentials, customer data, or
+database files included.
+
+## CRM-P0-SEC Completion Round — Independent Review Corrections (2026-12-12, REVIEW_PENDING)
+
+Independent review of the first pass (archived as `Testron-ONE-CRM-P0-SEC-Review.zip`) found
+it NOT acceptable for closure — "useful partial progress" but five specific defects. Each is
+addressed below with the corrected code/test evidence; none is claimed self-accepted.
+
+**Finding 1 — session fallback contradicted the acceptance criteria.** Fixed:
+`middleware/requireEntity.ts` no longer has ANY fallback path for a business operation; an
+explicit `entityId` is mandatory on every entity-scoped route. Session state
+(`req.session.activeEntityId`) is now read only by `PATCH /api/auth/entity` and
+`GET /api/auth/me`.
+
+**Finding 2 — permissive `Number(raw)` coercion.** Fixed: `validateEntityIdParam()` requires
+one unambiguous canonical positive-integer string (`^[1-9][0-9]*$` plus a safe-integer
+bound), rejecting missing, empty/whitespace, negative, decimal, exponential, leading-zero,
+leading-plus, out-of-range, array, and non-string input. Covered by a parameterized test
+(`it.each`) with 9 malformed-input cases plus the missing/empty/duplicate cases.
+
+**Finding 3 — frontend migration incorrectly deferred.** Fixed: `apps/web/src/api/
+dashboard.ts` (`fetchDashboard` now takes a required `entityId`) and `apps/web/src/pages/
+dashboard-page.tsx` (passes `session.activeEntityId`, the same value already in its query
+key) migrated. Per IMPLEMENTATION_STATUS_REGISTER.md Section C, the dashboard is the only
+business-data frontend consumer that exists in the editable application — every applicable
+consumer is migrated, not a partial subset.
+
+**Finding 4 — critical transaction-client defect (the most serious finding).** The first
+pass's `resolveEntityContext(req, user.id, resolvedEntityId)` call, made inside a
+`prisma.$transaction(async (tx) => {...})` callback, queried `prisma.userEntityAccess`
+(the global client) internally — NOT `tx`. Being lexically inside the callback does not
+make a query transaction-scoped; it was a separate, unprotected read racing independently
+against any concurrent revocation. Fixed: `resolveEntityContext` now takes a `client`
+parameter (`EntityAccessClient`, structurally compatible with both `PrismaClient` and
+`Prisma.TransactionClient`); `routes/leads.ts` passes `tx` explicitly in both the create and
+(newly added) update paths, so the grant re-read and the write are genuinely one transaction,
+serialized by SQLite's single-writer lock against any concurrent revocation's own commit.
+
+**Finding 5 — weak test assertions and non-deterministic concurrency evidence.** Fixed:
+- Data-content assertions added (not status-code-only): dashboard/leads responses are
+  checked for which lead IDs actually appear, not just HTTP 200.
+- A genuine object-level mismatch case added: an actor holding BOTH entity grants
+  (`superAdmin`), explicitly requesting the WRONG entity against a specific record, confirmed
+  rejected/filtered — not merely "an unauthorized entity is rejected" (which the first pass
+  already had) but specifically a dual-grant actor's per-record isolation.
+- Deterministic concurrency replaces the sole `Promise.all` race: scenario A (revocation
+  committed first, sequential, unambiguous — rejected, no row), scenario B (write committed
+  first, sequential, unambiguous — preserved), scenario C (two genuinely concurrent authorized
+  writes — both must complete safely with non-colliding lead numbers). Actor deactivation now
+  goes through the real `PATCH /api/users/:id/active` endpoint, not a direct Prisma write.
+  Entity-grant revocation still uses a direct Prisma write, documented as a genuine limitation
+  (no dedicated HTTP endpoint exists for entity-grant revocation specifically in this
+  application).
+
+**Pre-existing test migration (not new coverage, but required for the removed fallback not
+to break 36 previously-passing tests):** every describe-block-1-16 call site to an
+entity-scoped business route now sends an explicit `entityId` — most via a new
+`currentEntityId(agent)` helper that reads the agent's own current session state via
+`/api/auth/me` (mirroring exactly what the migrated frontend does: capture the session's
+current selection, send it explicitly), a few with a literal id where the test's whole point
+is a specific entity (e.g. the just-revoked or just-deactivated one, where `/api/auth/me`
+itself no longer reports a usable value). **Two tests were rewritten, not merely patched**
+("SCENARIO A/B" and "SCENARIO C" in describe block 12b): their original premise — a shared
+session's later switch determines which entity an earlier-prepared request lands under — no
+longer exists architecturally once the fallback is removed; patching only the HTTP call while
+keeping the old "must be rejected" assertion would have produced a passing test asserting
+nothing real. They now assert the correct, intended property instead: an explicitly-bound
+tab's request is honoured regardless of what a different tab did to the shared session
+afterward — this is the actual delivered fix for P0-R01, now directly provable. One message
+assertion was also corrected (`/revoked/i` → `/do not have access/i` in two now-architecturally-
+honest cases): once a grant row is deleted outright, "revoked" and "never granted" are
+genuinely indistinguishable from the server's point of view, so asserting a wording that
+implies a distinction the system can no longer make would itself be dishonest test coverage.
+
+**Finding on archive integrity (separate from the five numbered findings, also raised):** the
+first pass's review archive captured `git-status.txt`/`git-diff-stat.txt` BEFORE the final
+`DECISION_LOG.md` edit of that round, so it incorrectly showed `DECISION_LOG.md` as
+unchanged. Acknowledged in DECISION_LOG.md's own new entry; this round's archive captures git
+evidence LAST, after all documentation edits are complete.
+
+**Executed evidence (not estimated):** 111/111 backend security (87 original + 24
+new/corrected this round), 98/98 frontend (unchanged — no frontend business logic beyond the
+one migrated consumer), clean TypeScript both apps, clean production frontend build, re-run
+three times with no flakiness observed in the concurrency tests, `dev.local.sqlite` checksum
+unchanged before/after (`eeaf0807f0bca1cb9a02e52da76a888c40a4254da8c8858f28c946802c17e92b`),
+zero schema/dependency/production changes.
+
+**Still explicitly NOT done (per ENTITY_SECURITY_FOUNDATION.md's route coverage matrix):**
+the transaction-scoped re-check (Finding 4's fix) was extended to `POST`/`PATCH
+/api/leads/:id` only. Lead delete/status/follow-up/activities/documents, all of
+`products.ts`'s and `quotations.ts`'s mutations, and document upload still have only the
+middleware-level (request-start) check — the same category of gap this phase exists to
+close, not yet closed for those routes. A full fresh-mutation authorization audit (actor
+activation/role/module permission/entity activation/membership/target-record/ownership/
+linked-record/assigned-owner eligibility) was performed for the two routes actually changed,
+not for the full list in the independent review's item 6.
+
+**Working-tree status:** `requireEntity.ts`, `routes/leads.ts`, `entityIsolation.test.ts`,
+`apps/web/src/api/dashboard.ts`, `apps/web/src/pages/dashboard-page.tsx` (source/test),
+plus `DECISION_LOG.md`, `IMPLEMENTATION_STATUS_REGISTER.md`, `P0_RISK_REGISTER.md`,
+`REQUIREMENTS_TRACEABILITY_MATRIX.md`, this file (docs). Nothing staged, nothing committed.
+HEAD remains `9235cf4`. No schema, dependency, or production/GCP change. CRM-P0-DB and
+Company Master not started, per restriction.
+
+**Stop condition honoured:** stopping for independent review before any Git checkpoint.
+Review archive `Testron-ONE-CRM-P0-SEC-Closure-Review.zip` prepared and delivered.
+
+## CRM-P0-SEC — Remaining Implementation, SEC-A increment complete (2026-12-12)
+
+Second independent review (after the Closure-Review archive) accepted the prior round's
+corrections but did NOT accept closure, citing REQ-SEC-03 and the full phase-acceptance
+checklist as still incomplete. The owner authorized completion in four increments:
+SEC-A (reusable transaction-bound mutation authorization), SEC-B (remaining mutation routes),
+SEC-C (document/quotation authorization), SEC-D (concurrency evidence + final acceptance).
+
+**SEC-A: COMPLETE.** New file [lib/mutationAuthorization.ts](../../apps/api/src/lib/mutationAuthorization.ts):
+`authorizeMutation` (actor active + role + entity grant/activation, all re-read through the
+caller's own `tx`, never the global `prisma`), `authorizeLeadTarget` (target lead re-loaded
+inside `tx` by id+entityId, object-level ownership re-checked against the freshly-re-read
+actor — not a pre-transaction read), `authorizeOwnerCandidate` (assigned-owner eligibility,
+tx-scoped). `requireEntity.ts`'s `EntityAccessClient` type is now exported so this module can
+reuse `resolveEntityContext` with an injected client without duplicating its grant logic.
+
+Applied fully to the three leads.ts mutation routes identified by the independent review's
+specific line findings:
+- **POST /api/leads**: assigned-owner eligibility (previously before the transaction) and the
+  creation activity write (previously after the transaction) are now both inside the same
+  transaction as the authorization re-check and the insert — all four are now one atomic unit.
+- **PATCH /api/leads/:id**: the target lead is now re-loaded fresh inside the transaction via
+  `authorizeLeadTarget` (previously trusted from a pre-transaction `loadVisibleLead` read);
+  owner-reassignment eligibility is now re-checked inside the transaction via
+  `authorizeOwnerCandidate` (previously checked before the transaction).
+- **DELETE /api/leads/:id**: previously deleted the lead's files BEFORE the DB row, with only
+  a pre-transaction authorization read — an unauthorized or stale-authorization attempt could
+  have still deleted files. Now: DB delete happens first, inside a transaction running the full
+  `authorizeMutation` + `authorizeLeadTarget` chain; `deleteLeadFiles` runs only after that
+  transaction has actually committed.
+- **GET /api/leads/:id**'s `leadOpen.upsert` side effect (flagged by the review) was assessed
+  and intentionally left as-is, with a code comment explaining why: it is a viewer-own-record
+  marker, already gated by the same `loadAccessibleLead` object-level check this read needs
+  regardless, and wrapping it in its own authorization transaction would add overhead to every
+  lead page view for a marker with no cross-entity or cross-owner effect.
+
+Three new/revised tests added to `entityIsolation.test.ts`'s 17.2 describe block: an honestly-
+labeled note distinguishing requireAuth's existing per-request freshness (already closes the
+actor-role staleness window on its own, independent of this phase) from the transaction-scoped
+fix; a genuine real-concurrent-HTTP test (reassignment vs. the candidate owner's own
+deactivation, both outcomes asserted safe); and a sequential owner-deactivated-before-request
+coverage test. **111 → 114 backend security tests, all passing, re-run three times with no
+flakiness.** Backend TypeScript clean. HEAD unchanged at `9235cf4`; nothing committed.
+
+**SEC-B, SEC-C, SEC-D (remaining), frontend security tests, and the final evidence package are
+NOT yet done this round.** Precise resume point for the next session or increment:
+
+- **SEC-B (not started):** apply the SAME `authorizeMutation`/target-check pattern used in
+  leads.ts to: `PATCH /api/leads/:id/status`, `PATCH /api/leads/:id/follow-up`,
+  `POST /api/leads/:id/activities`, `PATCH /api/leads/:id/activities/:activityId` (all in
+  `routes/leadWorkspace.ts`); `POST /api/leads/import` (bulk — needs its own explicit
+  per-row/partial-failure policy decision first, not a direct reuse of the single-record
+  pattern); `POST /api/products`, `PATCH /api/products/:id`, `DELETE /api/products/:id` (in
+  `routes/products.ts`). For each: add an `authorizeMutation` call (and a route-specific
+  target-check analogous to `authorizeLeadTarget`, where the route is object-level) inside a
+  `prisma.$transaction`, matching the leads.ts pattern exactly; add a route coverage matrix
+  entry per route (existing authorization / required fresh authorization / mechanism /
+  object-level constraints / tests / remaining limitation, per the review's own required
+  columns); add at least one new test per route.
+- **SEC-C (not started):** `routes/leadWorkspace.ts`'s document upload/delete, and
+  `routes/quotations.ts`'s full lifecycle (start/outcome/copy-line-items/revision/draft/step/
+  submit/preview). Inspect `quotationSheets.ts`'s actual PUT behaviour before correcting its
+  route-matrix classification (the review specifically flagged "N/A" as likely wrong there —
+  not yet re-verified this round). REQ-CRM-12.1 (released-PDF protection) remains a separate,
+  still-open risk, unrelated to this phase, not to be implemented here.
+- **SEC-D (remaining):** entity-membership-revocation-specific and module-permission-
+  revocation-specific tests (distinct from the entity-deactivation and role-demotion tests
+  already present) have not been added; no dedicated HTTP endpoint for entity-grant revocation
+  exists, so that part would need either a documented direct-Prisma test (as entity
+  deactivation already does) or a scope decision to add one — flag as a blocker if raised to a
+  reviewer rather than silently using an unsafe bypass.
+- **Frontend security tests (not started):** explicit entityId attachment, query-key/request
+  agreement, entity-switch-during-in-flight-request, stale-response isolation, failed
+  selection, and revoked-access handling tests for `dashboard-page.tsx` have not been written
+  (the migration itself is done — see the prior completion entry above — but the review's
+  item 7 asks for dedicated tests of that migration, not just the migration).
+- **Documentation (partially done):** `ENTITY_SECURITY_FOUNDATION.md`'s historical-design
+  section is now explicitly marked historical, and its leads.ts route-matrix rows reflect
+  SEC-A. `quotationSheets.ts`'s classification has NOT been re-verified. The risk register's
+  sequential-vs-concurrent test labeling was already accurate going into this round (no
+  mislabeling found to correct).
+- **Final evidence package** (`Testron-ONE-CRM-P0-SEC-Final-Acceptance-Review.zip`) has not
+  been built — do not build it until SEC-B/C/D are far enough along that it would not simply
+  repeat this same "partial, not closure" outcome a third time.
+
+**Do not request phase closure until** every item in the independent review's own Section 10
+checklist is actually true, not merely attempted. HEAD remains `9235cf4`.
+
+## CRM-P0-SEC — SEC-B increment complete (2026-12-12)
+
+**SEC-B: COMPLETE** for the routes the independent review explicitly listed (lead status/
+follow-up/activities/import, products create/update/delete). Pattern: identical to SEC-A —
+`authorizeMutation` (+ a route-specific target re-check, re-loaded inside `tx`) runs inside
+the same transaction as the write.
+
+- **`leadWorkspace.ts`**: `PATCH /:id/status`, `PATCH /:id/follow-up`, `POST /:id/activities`,
+  `PATCH /:id/activities/:activityId` all now wrap their authorization re-check, the target
+  lead's fresh re-load, and the actual write in one `prisma.$transaction`. The status route's
+  transition-legality check (`allowedTransitions`) now runs against the lead's status as read
+  INSIDE the transaction, not the pre-transaction read — a concurrent status change can no
+  longer be raced past a stale `fromStatus`. Three library functions were extended to accept
+  an optional transaction client, following the same pattern `recordActivity` already used:
+  `transitionStatus` (lib/leadStatus.ts), `ensureDraftQuotation` (lib/quotationDraft.ts, called
+  from inside `transitionStatus`), `rescheduleFollowUp` (lib/followUp.ts).
+- **`leadImport.ts`**: the bulk `createMany` and a fresh `authorizeMutation` re-check now run
+  inside one transaction, immediately before the insert — CSV parsing/per-row validation/
+  duplicate-checking (which can take real wall-clock time for a large file) happens BEFORE
+  the transaction, so the authorization re-check close to the actual write matters here more
+  than for a single-record route. Partial-failure policy recorded explicitly in code comments:
+  all-or-nothing (either every validated row inserts, or none do).
+- **`products.ts`**: all three mutations (`POST /`, `PATCH /:id`, `DELETE /:id`) now use the
+  same `authorizeMutation` + a new `authorizeProductTarget` helper (in
+  `lib/mutationAuthorization.ts`, mirroring `authorizeLeadTarget`), inside one transaction.
+
+New tests added (describe block 17.3): revocation-before-write for status, follow-up, and
+activity-create (with explicit "no row/audit-log leaked" assertions, not just a status-code
+check); a cross-entity object-level mismatch test for the status route; revocation-before-
+insert for the CSV import path; revocation-before-create and a cross-entity-mismatch test for
+products. Two routes (`PATCH /:id/activities/:activityId`, `DELETE /api/products/:id`) got the
+same code-level fix but no DEDICATED new test this round — recorded as a minor, explicit gap
+in ENTITY_SECURITY_FOUNDATION.md's route coverage matrix rather than glossed over.
+
+**121/121 backend security tests passing** (up from 114), re-run three times with no
+flakiness. 98/98 frontend unchanged. Backend and frontend TypeScript both clean. Frontend
+production build clean. `dev.local.sqlite` checksum unchanged
+(`eeaf0807f0bca1cb9a02e52da76a888c40a4254da8c8858f28c946802c17e92b`). HEAD remains `9235cf4`;
+nothing committed.
+
+**SEC-B remaining scope not covered this increment:** the independent review's SEC-B list
+also mentioned "other applicable existing mutation routes" and entity/user administration
+paths under the existing P0-R04 risk definition (`routes/users.ts`, `routes/entities.ts`) —
+these were NOT reviewed or changed this increment; they were out of the specific route list
+this session had budget to complete. SEC-C (documents/quotations) and the remaining SEC-D
+items (frontend tests, entity-membership/module-permission-revocation-specific tests) are
+still not started — see the prior SEC-A handover entry above for their precise resume points,
+which are unchanged by this increment.
+
+## CRM-P0-SEC — SEC-C increment complete (2026-12-12)
+
+SEC-C (documents + quotation lifecycle authorization) is complete for the routes the
+independent review's SEC-C item named, following the same transaction-bound pattern SEC-A/B
+established. New helper: `authorizeQuotationTarget(tx, leadId, actor, entityId)` in
+`lib/mutationAuthorization.ts` — re-loads the lead (via `authorizeLeadTarget`) and its
+quotation fresh inside `tx`, throwing 404 if either is missing.
+
+**Documents (`routes/leadWorkspace.ts`, `lib/documents.ts`):**
+- `POST /:id/documents`: a fresh `authorizeMutation` + `authorizeLeadTarget` re-check now runs
+  in its own short transaction immediately before `storeQuoteDocument`'s write — deliberately
+  NOT wrapped around the write itself, because the slow filesystem write must not hold a DB
+  write lock. A small gap remains between that check's transaction committing and
+  `storeQuoteDocument`'s own create committing; narrower than the original gap (which spanned
+  the entire multipart upload) but not provably zero — documented as such, not claimed fully
+  closed. `storeQuoteDocument` also gained an optional transaction-client parameter for future
+  use (mirrors `recordActivity`'s pattern), though this specific route does not currently pass
+  one to it.
+- `DELETE /:id/documents/:documentId`: `deleteLeadDocument` rewritten to take an `authorize`
+  callback — authorization re-check, document lookup, DB delete, and the activity record now
+  all run inside one transaction; the filesystem unlink runs only AFTER that transaction
+  commits (mirrors the `DELETE /api/leads/:id` ordering fix from SEC-A/C). The one existing
+  internal caller (`submitQuotation.ts`'s rollback-on-failure path) passes a no-op `authorize`,
+  documented in code as safe because it is an internal rollback of a document this same
+  request's own, already-authorized flow just created — not a caller-facing route.
+
+**Quotation lifecycle (`lib/quotationWizard.ts`, `lib/createQuotationRevision.ts`,
+`lib/quotationOutcome.ts`, `lib/copyQuotationLineItems.ts`, `lib/quotationWizardSheetSave.ts`):**
+- `startQuotation`, `saveQuotationWizardStep`, `autosaveQuotationDraft` (all in
+  `quotationWizard.ts`): each rewritten so the authorization re-check and the actual write run
+  inside one transaction, re-loaded fresh via `authorizeMutation`/`authorizeQuotationTarget`
+  rather than trusting the pre-transaction read kept only for a clean early 404/403. Body
+  parsing/validation that reads no protected state (layout lookup, entity-issuance-rule checks)
+  stays outside the transaction. `applySheetStepSave` (`quotationWizardSheetSave.ts`) extended
+  to accept an optional transaction client; `ensureDraftQuotation`/`transitionStatus` (already
+  transaction-capable from SEC-A/B) are called with the route's own `tx`.
+- `createQuotationRevision` (`lib/createQuotationRevision.ts`): rewritten to take a new
+  required `activeEntityId` parameter and wrap its final write (`bumpReleasedQuote` + the
+  conditional status transition) in a transaction with a fresh `authorizeMutation` +
+  `authorizeQuotationTarget` re-check; also rejects with 409 if the quotation's id/revision
+  changed since the pre-transaction read. Both call sites (`routes/quotations.ts`'s
+  `POST /:leadId/revision`, `quotationOutcome.ts`'s `requote` branch) updated to pass
+  `activeEntityId`.
+- `quotationOutcome.ts`: the `follow_up` and `accepted`/`rejected` branches' existing
+  `$transaction` calls now re-check authorization fresh, inside the same transaction, before
+  their writes.
+- `copyQuotationLineItems.ts`: touches two distinct leads (target + source), which
+  `authorizeLeadTarget`'s single-lead shape does not fit — both leads are re-checked explicitly,
+  inline, inside the transaction, against the same freshly-resolved `entityId`, before the
+  line-item delete/insert/recompute.
+- `submitQuotation.ts`'s `finalizeSubmitRelease` was inspected and found ALREADY
+  transaction-bound with its own fresh re-check (a pre-existing Sprint 0.2E.3 fix, not newly
+  added this round) — verified, not duplicated.
+
+**Verified, not changed:** `previewQuotationPdf`/`previewQuotationHtml` confirmed (by grepping
+for `prisma.*.create/update/delete/upsert`) to perform no DB writes — genuinely read-only, not
+assumed. `routes/quotationSheets.ts`'s `PUT /layout` classification corrected from an unverified
+"N/A" to a verified one: its `QuotationWizardLayout` Prisma model is a single global singleton
+row with no `entityId` column at all, so there is no entity dimension for a mutation-
+authorization re-check to protect — confirmed against the actual schema, not assumed.
+
+**Tests:** new describe block 17.4 in `entityIsolation.test.ts` — revocation-before-write tests
+for document upload, document delete, and copy-line-items (the last includes an explicit
+line-item-count-unchanged assertion and is a genuine regression test: it fails if the fresh
+re-check is removed). Backend security suite: **124/124 passing** (up from 121), re-run three
+consecutive times with no flakiness. `startQuotation`, `saveQuotationWizardStep`,
+`autosaveQuotationDraft`, `createQuotationRevision`, and the `quotationOutcome.ts` branches were
+NOT given dedicated new revocation tests this round (documented honestly as gaps in the route
+coverage matrix, not silently omitted) — they share the identical `authorizeMutation`/
+`authorizeQuotationTarget` pattern already exercised by the document and copy-line-items tests,
+but each route's own test would still be needed for complete per-route coverage.
+
+**Verification:** `npx tsc --noEmit` clean for both `apps/api` and `apps/web`. Frontend suite
+**98/98** passing, production build clean (`dist/` removed after check). `dev.local.sqlite`
+checksum unchanged
+(`eeaf0807f0bca1cb9a02e52da76a888c40a4254da8c8858f28c946802c17e92b`). `git status --short` /
+`git diff --check` clean (benign CRLF warnings only). HEAD remains `9235cf4`; nothing committed.
+
+**SEC-C remaining scope / known limitations, not covered this increment:**
+- `routes/users.ts`/`routes/entities.ts` administration paths (named in SEC-B's own text, still
+  unreviewed — carried forward unchanged from the SEC-B handover entry).
+- Dedicated new revocation tests for `startQuotation`, `saveQuotationWizardStep`,
+  `autosaveQuotationDraft`, `createQuotationRevision`'s own route, and both `quotationOutcome.ts`
+  branches — code fix applied, test not yet written per-route (see Tests section above).
+- The document-upload route's narrowed-but-not-zero gap between its authorization check and
+  `storeQuoteDocument`'s write (see Documents section above) — a known, documented limitation,
+  not a newly discovered one requiring further SEC-C work, but not claimed fully closed either.
+- REQ-CRM-12.1 (released-PDF protection) remains a separate, carried-forward risk, unrelated to
+  this phase's scope.
+- SEC-D's remaining items (frontend security tests; dedicated entity-membership-revocation-
+  specific and module-permission-revocation-specific tests distinct from the entity-deactivation
+  and role-demotion tests already present) are NOT started — unchanged from the SEC-A handover's
+  resume points.
+- The final evidence package
+  (`Testron-ONE-CRM-P0-SEC-Final-Acceptance-Review.zip`) should NOT be built yet — SEC-D and the
+  frontend-integration items are still outstanding, and building it now would only repeat a
+  "partial, not closure" outcome.
+
+## CRM-P0-SEC — SEC-D increment complete (2026-12-12)
+
+SEC-D (deterministic/concurrent evidence, admin-route review, frontend integration tests) is
+complete for the scope budget allowed this round.
+
+**Admin-route review (`routes/users.ts`, `routes/entities.ts`) — the SEC-B gap flagged in the
+prior handover entry:** both files were reviewed. Finding: `PATCH /api/users/:id/active`,
+`PATCH /api/users/:id`, and `PATCH /api/entities/:id` already had an equivalent, pre-existing
+fresh-recheck pattern (`assertActorStillAuthorized(tx, ...)`, Sprint 0.2E.3/0.2E.3A) — verified,
+not duplicated. `POST /api/users` and `POST /api/entities` did NOT have it and were fixed for
+consistency with their own sibling routes: both now wrap their create + provisioning steps in a
+transaction with a fresh `assertActorStillAuthorized` re-check. Documented honestly in
+ENTITY_SECURITY_FOUNDATION.md's new "Non-entity-scoped administration routes" section: for
+these two specific routes, the fix does not close a provable TOCTOU gap distinct from what
+`requireAuth`'s own fresh-per-request read already closes (same class as the SEC-A
+role-demotion "note" finding) — it was made for consistency and correctness, not presented as
+new proof.
+
+**New deterministic test — module-permission revocation (SEC-D's explicitly named gap):** a
+new test in describe block 17.2 revokes adminIndia's "quotations" module grant directly (no
+dedicated HTTP endpoint exists for revoking a single module grant — same documented-limitation
+class as the entity-deactivation test beside it), then confirms `requireModule`'s own
+fresh-per-request grant lookup (verified in code: `middleware/requireModule.ts` queries
+`userModuleGrant` on every request, never cached) rejects the request at the middleware layer,
+before the route handler or the mutation-authorization transaction ever runs — closing the
+specific "module-permission-revocation-specific test, distinct from the entity-grant and
+role-demotion cases" gap the brief named. Entity-membership revocation, actor deactivation,
+role demotion, entity deactivation, owner reassignment and assigned-owner-eligibility changes
+were already covered by the existing describe-17.2/17.3/17.4 tests from prior increments —
+re-verified present, not re-added.
+
+**Frontend integration tests (item 7 of the original brief):** two new tests added to
+`dashboard-page.test.tsx` (the only entity-scoped frontend consumer that exists today — the
+other business modules have zero frontend per the CRM-01 discovery findings, so there is
+nothing else to add this kind of test to):
+- Explicit `entityId` attachment: asserts every dashboard fetch's query string carries the
+  session's own captured `activeEntityId`, never omitted.
+- Stale-response isolation: a slow in-flight request for the PREVIOUS entity, engineered to
+  resolve only AFTER a switch to a new entity has already completed and displayed its own
+  figures, is confirmed to never overwrite what is on screen — proven via the existing
+  entity-tagged `queryKey` (`["dashboard", activeEntityId]`) design, not a new mechanism.
+
+Already covered by prior-round tests, re-verified rather than re-added: successful entity
+switch clearing cross-entity cache (`session-context.test.tsx`), a rejected switch leaving the
+current selection unchanged / no silent reassignment (`entity-selector.test.tsx`),
+query-key/request agreement (the existing entity-switch re-fetch test in
+`dashboard-page.test.tsx`). Revoked-access handling during an active session is covered at the
+backend level (describe 17's revocation tests) — no additional frontend-only test was added
+for this, since the frontend has no module-specific revoked-access UI state beyond what the
+existing 403-handling test already covers.
+
+**Tests:** backend security suite **125/125 passing** (up from 124). Frontend suite
+**100/100 passing** (up from 98).
+
+**Verification:** `npx tsc --noEmit` clean for both `apps/api` and `apps/web`. Production
+build clean (`dist/` removed after check). `dev.local.sqlite` checksum unchanged
+(`eeaf0807f0bca1cb9a02e52da76a888c40a4254da8c8858f28c946802c17e92b`). `git status --short` /
+`git diff --check` clean (benign CRLF warnings only). HEAD remains `9235cf4`; nothing
+committed.
+
+**SEC-D remaining scope / known limitations, not covered this increment:**
+- Entity-membership-revocation and role-revocation tests already existed from prior increments
+  and were re-verified, not re-written from scratch per SEC-D's literal wording — no new gap
+  found there, so no further test was added beyond the module-permission one above.
+- `routes/users.ts`/`routes/entities.ts`'s own remaining routes (list/get/the already-protected
+  PATCH routes) were reviewed read-only and found adequate; no further changes made.
+- The document-upload route's narrowed-but-not-zero gap (documented in the SEC-C handover entry
+  above) remains unresolved — out of SEC-D's own scope, carried forward unchanged.
+- REQ-CRM-12.1 (released-PDF protection) remains a separate, carried-forward risk.
+- Dedicated new revocation tests for `startQuotation`, `saveQuotationWizardStep`,
+  `autosaveQuotationDraft`, `createQuotationRevision`'s own route, and both
+  `quotationOutcome.ts` branches (flagged in the SEC-C handover entry) are still not written
+  per-route — this was not SEC-D's own named scope, so it was not picked up incidentally.
+- No full WCAG audit, no live two-entity authenticated manual verification session, and
+  FE-0.4/FE-0.3C remain pending — unrelated to CRM-P0-SEC, carried forward from FE-DS.4.
+
+**Final acceptance status:** all four authorized increments (SEC-A, SEC-B, SEC-C, SEC-D) as
+the independent review scoped them are now complete. The items listed immediately above are
+known, honestly-recorded remaining limitations, not a discovered blocker requiring a stop-and-
+present per item 10's "genuine blocker" criteria — none of them is a case where existing
+infrastructure is insufficient or further authorization is needed; they are smaller,
+non-blocking gaps (missing per-route tests for an already-applied fix; a narrowed-but-
+nonzero filesystem-write race; pre-existing out-of-scope risks). Whether these residual items
+meet item 10's closure bar is an independent-review judgment call, not this session's to make;
+the final evidence package has still NOT been built, consistent with "do not request closure"
+until that review happens.
+
+## CRM-P0-SEC final targeted verification (2026-12-12)
+
+Per the owner's "CRM-P0-SEC — Final Verification and Evidence Package" instructions, addressed
+all eight numbered items before building the evidence package. Full detail:
+[CRM_P0_SEC_FINAL_VERIFICATION_REPORT.md](CRM_P0_SEC_FINAL_VERIFICATION_REPORT.md). Summary:
+
+- **Item 1 (document-upload atomicity): CLOSED.** `storeQuoteDocument` now runs fresh
+  authorization and the DB create/activity-record inside one transaction, with the just-written
+  file deleted on rejection — closing the gap the completion report had honestly flagged as
+  unresolved. One remaining, explicitly-documented limitation: the file write itself cannot be
+  inside the transaction (slow I/O must not hold a SQLite write lock), but the written file is
+  inert (random name, no DB reference) until that transaction commits.
+- **Item 2 (module-permission revocation): STRENGTHENED.** `authorizeMutation` gained an actual
+  `requiredModule` re-check through the transaction client — it previously claimed this in its
+  doc comment without doing it. Rolled out to every existing call site. New service-level
+  deterministic test calls the helper directly (bypassing HTTP/middleware) to prove this.
+- **Item 3 (quotation sheet layout): DISPOSITION RECORDED, no schema change.** Confirmed by
+  reading the schema that `QuotationWizardLayout` is a genuine singleton (`id @default(1)`, no
+  `entityId`), used identically by both entities by design. Existing role + module checks
+  (both fresh-per-request) are sufficient; no entity dimension exists for this resource.
+- **Item 4 (outstanding route tests): COMPLETE.** Added activity-modification and
+  product-deletion revocation tests. Confirmed by source inspection that the six remaining
+  quotation routes/branches all use the identical shared mechanism.
+- **Item 5 (authorization chain audit): COMPLETE, no false claims found** beyond the one
+  corrected in item 2.
+- **Item 6:** evidence archive built — see the report for the full checklist (typecheck/test/
+  build/DB-integrity results: 128/128 backend security, 100/100 frontend, clean builds, clean
+  `git diff --check`, DB integrity/FK checks clean). Honest limitation noted: no "before"
+  checksum of `dev.local.sqlite` existed to compare against.
+- **Item 7:** P0-R01/P0-R04 NOT self-declared resolved (this pass did not touch session/entity-
+  context code). All other carried-forward risks preserved unchanged.
+- **Item 8:** no new dependency, no schema change, no DB reset, no production/GCP access, no
+  new business module, no git remote/push, **no git commit** — HEAD remains `9235cf4`.
+
+Total regression after this pass: 128 backend security + 100 frontend = 228 (was 225). Stopped
+for independent ChatGPT review and the owner's explicit commit authorization.
+
+## CRM-P0-SEC final source-review corrections (2026-12-12, same day, following round)
+
+The independent review returned eight targeted source-level corrections on the above pass. All
+addressed — full detail in
+[CRM_P0_SEC_FINAL_CORRECTIONS_RESPONSE_MATRIX.md](CRM_P0_SEC_FINAL_CORRECTIONS_RESPONSE_MATRIX.md),
+risk framing corrected in [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md). Highlights:
+
+- `submitQuotation.ts`'s entire pipeline (draft save, documentContent save, document storage,
+  release+snapshot) now re-authorizes fresh at each real persistence boundary, with optimistic
+  concurrency against the quotation's `updatedAt` guarding the slow PDF-generation gap.
+- New `authorizeGlobalMutation` helper for genuinely global resources (no entity dimension);
+  applied to the quotation-sheet layout route and to Users admin routes (replacing the narrower
+  `assertActorStillAuthorized`, adding a module-grant re-check).
+- **A real, previously undetected bug was found and fixed:** Lead deletion's file cleanup
+  queried `LeadDocument` by `leadId` AFTER the cascade-delete had already removed those rows —
+  every deleted lead's uploaded files were silently orphaned on disk. Fixed by capturing paths
+  inside the transaction before the delete.
+- Two weak tests corrected: the module-revocation service-level test used a non-existent
+  `Activity` field (so it could pass on an unrelated validation error) and now asserts the
+  specific error; the upload-cleanup test revoked the grant before sending the HTTP request (so
+  it never exercised the cleanup code) and is now retitled as request-entry-only coverage, with
+  a new real service-level test added alongside it.
+- Issuing-entity eligibility now re-checked fresh at the write boundary in `startQuotation`,
+  `saveQuotationWizardStep`, and `submitQuotation`'s own steps, not only before the transaction.
+- Corrected framing: P0-R04 is this phase's actual central subject (mitigation broadened, not
+  newly "resolved"); P0-R01 genuinely untouched by this round. `.claude/launch.json`'s `dev-api`
+  entry confirmed as unrelated owner tooling, preserved but flagged out of any security commit.
+
+133/133 backend security (up from 128) + 100/100 frontend = 233. Clean typecheck/build/
+`git diff --check`/DB integrity on both ends. Genuine before/after `dev.local.sqlite` checksums
+captured this round (identical — this session's test runs never touch it). HEAD remains
+`9235cf4`. Nothing committed. Stopped again for independent review.
+
+## CRM-P0-SEC round-3 minimal corrections (2026-12-12, same day, third round)
+
+A second independent inspection accepted round 2's results in full and returned four further
+targeted corrections — detail in
+[CRM_P0_SEC_FINAL_CORRECTIONS_RESPONSE_MATRIX.md](CRM_P0_SEC_FINAL_CORRECTIONS_RESPONSE_MATRIX.md)'s
+"Round 3" section, risk framing in [P0_RISK_REGISTER.md](P0_RISK_REGISTER.md). Highlights:
+
+- **Critical, self-inflicted gap in round 2's own fix found and removed:** `submitQuotation.ts`'s
+  failure-cleanup path still unconditionally called `deleteQuotationRevisionSnapshot(leadId,
+  revision)`, even though the snapshot freeze now runs inside `finalizeSubmitRelease`'s own
+  transaction and rolls back automatically on failure — the call was not only redundant but
+  dangerous, since `(leadId, revision)` doesn't identify one submission attempt's own snapshot;
+  a losing attempt in a real concurrent double-submission could delete a winning attempt's
+  just-committed snapshot. Removed (confirmed as its only caller codebase-wide). New regression
+  test runs two real, concurrent `submitQuotation()` calls on the same quotation and confirms
+  the winner's snapshot survives and only the loser's own document is cleaned up.
+- Issuing-entity re-checks extended to the documentContent-save and document-storage steps of
+  `submitQuotation.ts` (previously only draft-save and release had them); `loadIssuableEntities`
+  gained a missing `entity.active` filter on its ordinary-user path, matching the super_admin
+  path — a user's grant on a deactivated entity no longer counts as issuable.
+- `users.ts`'s three admin routes now explicitly handle `MutationAuthorizationError` in their
+  catch blocks (previously unhandled there despite `authorizeGlobalMutation` throwing it).
+
+136/136 backend security (up from 133) + 100/100 frontend = 236. Clean typecheck/build/
+`git diff --check`/DB integrity on both ends. Before/after `dev.local.sqlite` checksums
+identical. HEAD remains `9235cf4`. Nothing committed. Stopped again for independent review.

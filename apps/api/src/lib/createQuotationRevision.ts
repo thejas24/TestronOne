@@ -1,4 +1,4 @@
-import type { Lead } from "@prisma/client";
+import type { Lead, Prisma } from "@prisma/client";
 import {
   isQuotationRevisionReason,
   type PublicUser,
@@ -7,6 +7,11 @@ import {
 import { buildQuotationNumber } from "./leadNumber.js";
 import { transitionStatus } from "./leadStatus.js";
 import { prisma } from "./prisma.js";
+import {
+  authorizeMutation,
+  authorizeQuotationTarget,
+  MutationAuthorizationError,
+} from "./mutationAuthorization.js";
 import {
   freezeQuotationRevisionSnapshot,
   quotationRevisionSnapshotExists,
@@ -26,11 +31,12 @@ export class QuotationRevisionError extends Error {
 }
 
 function bumpReleasedQuote(
+  tx: Prisma.TransactionClient,
   existing: { id: number; revision: number },
   leadNumber: string,
 ) {
   const revision = existing.revision + 1;
-  return prisma.quotation.update({
+  return tx.quotation.update({
     where: { id: existing.id },
     data: {
       status: "draft",
@@ -45,11 +51,18 @@ function bumpReleasedQuote(
   });
 }
 
-/** Move the lead back to Quotation when needed, then bump a released quote into a new draft. */
+/**
+ * Move the lead back to Quotation when needed, then bump a released quote into a new draft.
+ * `lead` and the initial status/snapshot checks below are feedback-only (the caller's own
+ * pre-transaction read, kept for a clean early error) — the authoritative re-check runs fresh,
+ * inside the same transaction as the write, via authorizeMutation/authorizeQuotationTarget,
+ * requiring `activeEntityId` so a stale `lead`/quotation read cannot be the thing that commits.
+ */
 export async function createQuotationRevision(
   lead: Lead,
   actor: PublicUser,
   reason: string,
+  activeEntityId: number,
 ) {
   if (!isQuotationRevisionReason(reason)) {
     throw new QuotationRevisionError("Select Negotiation or Re-Quote.", { field: "reason" });
@@ -92,9 +105,32 @@ export async function createQuotationRevision(
   }
 
   const revisionReason: QuotationRevisionReason = reason;
-  if (lead.status === "quotation_released") {
-    await transitionStatus(lead, "quotation", actor, revisionReason);
-  }
 
-  return bumpReleasedQuote(existing, lead.leadNumber);
+  return prisma
+    .$transaction(async (tx) => {
+      const authorized = await authorizeMutation(tx, { actorId: actor.id, explicitEntityId: activeEntityId, requiredModule: "quotations" });
+      const { lead: freshLead, quotation: freshQuotation } = await authorizeQuotationTarget(
+        tx,
+        lead.id,
+        authorized.actor,
+        authorized.entityId,
+      );
+      if (freshQuotation.id !== existing.id || freshQuotation.revision !== existing.revision) {
+        throw new MutationAuthorizationError(
+          "This quotation changed while the revision was being prepared. Refresh and try again.",
+          409,
+          "quotation",
+        );
+      }
+      if (freshLead.status === "quotation_released") {
+        await transitionStatus(freshLead, "quotation", authorized.actor, revisionReason, undefined, tx);
+      }
+      return bumpReleasedQuote(tx, freshQuotation, freshLead.leadNumber!);
+    })
+    .catch((cause) => {
+      if (cause instanceof MutationAuthorizationError) {
+        throw new QuotationRevisionError(cause.message, { field: cause.field, status: cause.status });
+      }
+      throw cause;
+    });
 }

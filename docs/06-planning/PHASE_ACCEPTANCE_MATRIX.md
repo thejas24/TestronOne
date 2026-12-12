@@ -119,3 +119,30 @@ REQ-CRM-*/REQ-SEC-* requirement listed in
 REQUIREMENTS_TRACEABILITY_MATRIX.md is assigned to exactly one
 CRM-P0-SEC..P10 phase above (cross-checked this round — no row in the
 traceability matrix's CRM/SEC sections is without a phase assignment).
+
+## CRM-P0-SEC — checkpoint note (2026-12-12, local-development checkpoint; not a 26-point ACCEPTED determination)
+
+After three independent-review rounds, CRM-P0-SEC was approved by the owner for **one local
+development checkpoint** (a single Git commit on top of `9235cf4`) — not production deployment
+approval, not unrestricted security certification, and not a self-declared or independently
+filled 26-point ACCEPTED determination under this document's own template. This distinction is
+deliberate and is recorded here precisely so a later phase does not mistake "approved for a
+local checkpoint, with explicitly preserved residual limitations" for "ACCEPTED, all risks
+resolved."
+
+What this checkpoint note does NOT claim: that P0-R01, P0-R04, or any other item in
+P0_RISK_REGISTER.md is closed; that every CRM write path in the codebase now has the
+transaction-scoped authorization pattern (REQ-SEC-03 in REQUIREMENTS_TRACEABILITY_MATRIX.md
+remains PARTIALLY ADDRESSED, not ACCEPTED); that genuine concurrent-HTTP evidence exists
+anywhere in this codebase (it does not — see the same limitation recorded consistently since
+the first CRM-P0-SEC round); or that a 26-point gate table was filled in for this phase. See
+IMPLEMENTATION_STATUS_REGISTER.md's "CRM-P0-SEC — ACCEPTED for continued local development"
+entry, P0_RISK_REGISTER.md's round-3 entry, and ENTITY_SECURITY_FOUNDATION.md's route coverage
+matrix and mandatory-standard section for the actual accepted scope, evidence, and preserved
+limitations.
+
+Should a future phase need to treat CRM-P0-SEC as a formally ACCEPTED prerequisite phase under
+this document's own gate (per "Required for every CRM-P0-SEC..P10 phase" above), that phase's
+own prerequisite check must flag that no such 26-point table exists for CRM-P0-SEC yet — a
+local-development checkpoint is not, by itself, evidence that satisfies this document's
+ACCEPTED bar.

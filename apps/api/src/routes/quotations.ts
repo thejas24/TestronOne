@@ -399,7 +399,7 @@ quotationsRouter.post("/:leadId/revision", async (req, res) => {
     return;
   }
   try {
-    await createQuotationRevision(lead, actor(res), reason);
+    await createQuotationRevision(lead, actor(res), reason, activeEntityId(res));
     const quotation = await prisma.quotation.findFirst({
       where: { leadId },
       include: quotationDetailInclude(),

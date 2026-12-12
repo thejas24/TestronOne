@@ -9,7 +9,8 @@ import { prisma } from "../lib/prisma.js";
 import { getFallbackEntityId } from "../lib/entity.js";
 import { countOpenLeadsForOwner, reassignOpenLeads } from "../lib/leadOwnerReassign.js";
 import { invalidateUserSessions } from "../lib/invalidateUserSessions.js";
-import { assertActorStillAuthorized, StaleActorAuthorizationError } from "../lib/staleActorAuthorization.js";
+import { StaleActorAuthorizationError } from "../lib/staleActorAuthorization.js";
+import { authorizeGlobalMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
 import { toManagedUser, asRole } from "../lib/publicUser.js";
 import { defaultModulesForRole, grantAllEntityAccess, grantModules, syncModuleGrantsForRole } from "../lib/userPermissions.js";
 import { requireAuth } from "../middleware/requireAuth.js";
@@ -102,26 +103,54 @@ usersRouter.post("/", async (req, res) => {
     return;
   }
 
-  const user = await prisma.user.create({
-    data: {
-      name: parsed.data.name,
-      email,
-      password: await bcrypt.hash(parsed.data.password, 12),
-      role: parsed.data.role,
-      active: true,
-    },
-  });
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  const fallbackId = await getFallbackEntityId();
 
-  const role = asRole(user);
-  if (role === "admin" || role === "sales") {
-    const fallbackId = await getFallbackEntityId();
-    await prisma.userEntityAccess.create({ data: { userId: user.id, entityId: fallbackId } });
-    const modules = defaultModulesForRole(role);
-    if (modules) {
-      await grantModules(user.id, modules);
+  let user;
+  try {
+    user = await prisma.$transaction(async (tx) => {
+      // SEC-D: creation had no fresh re-check inside its transaction — an admin demoted to a
+      // non-admin role, or specifically one who lost admin-tier eligibility, between this
+      // request's initial requireRole check and this write would otherwise still have the
+      // account created with whatever role the stale actor was permitted to assign.
+      const freshActor = await authorizeGlobalMutation(tx, { actorId: actor.id, allowedRoles: ["admin", "super_admin"], requiredModule: "users" });
+      if (actorIsAdminOnly(freshActor) && parsed.data.role === "super_admin") {
+        throw new StaleActorAuthorizationError();
+      }
+
+      const created = await tx.user.create({
+        data: {
+          name: parsed.data.name,
+          email,
+          password: passwordHash,
+          role: parsed.data.role,
+          active: true,
+        },
+      });
+
+      const role = asRole(created);
+      if (role === "admin" || role === "sales") {
+        await tx.userEntityAccess.create({ data: { userId: created.id, entityId: fallbackId } });
+        const modules = defaultModulesForRole(role);
+        if (modules) {
+          await grantModules(created.id, modules, tx);
+        }
+      } else if (role === "super_admin") {
+        await grantAllEntityAccess(created.id, tx);
+      }
+
+      return created;
+    });
+  } catch (cause) {
+    if (cause instanceof MutationAuthorizationError) {
+      res.status(cause.status).json({ error: cause.message });
+      return;
     }
-  } else if (role === "super_admin") {
-    await grantAllEntityAccess(user.id);
+    if (cause instanceof StaleActorAuthorizationError) {
+      res.status(403).json({ error: "Your access changed while this action was in progress. Refresh and try again." });
+      return;
+    }
+    throw cause;
   }
 
   res.status(201).json({ user: toManagedUser(user) });
@@ -247,7 +276,7 @@ usersRouter.patch("/:id/active", async (req, res) => {
       // checked once, at the start of this request (requireAuth/requireRole), and this request
       // may have been in flight for a while (lead-reassignment lookups, validation) before
       // reaching this point.
-      const freshActor = await assertActorStillAuthorized(tx, actor.id, ["admin", "super_admin"]);
+      const freshActor = await authorizeGlobalMutation(tx, { actorId: actor.id, allowedRoles: ["admin", "super_admin"], requiredModule: "users" });
       if (adminCannotManageSuperAdmin(freshActor, target.role)) {
         throw new StaleActorAuthorizationError();
       }
@@ -271,6 +300,10 @@ usersRouter.patch("/:id/active", async (req, res) => {
     }
     if (cause instanceof StaleActorAuthorizationError) {
       res.status(403).json({ error: "Your access changed while this action was in progress. Refresh and try again." });
+      return;
+    }
+    if (cause instanceof MutationAuthorizationError) {
+      res.status(cause.status).json({ error: cause.message });
       return;
     }
     fieldError(
@@ -398,7 +431,7 @@ usersRouter.patch("/:id", async (req, res) => {
   let user;
   try {
     user = await prisma.$transaction(async (tx) => {
-      const freshActor = await assertActorStillAuthorized(tx, actor.id, ["admin", "super_admin"]);
+      const freshActor = await authorizeGlobalMutation(tx, { actorId: actor.id, allowedRoles: ["admin", "super_admin"], requiredModule: "users" });
       if (adminCannotManageSuperAdmin(freshActor, target.role) || (actorIsAdminOnly(freshActor) && parsed.data.role === "super_admin")) {
         throw new StaleActorAuthorizationError();
       }
@@ -439,6 +472,10 @@ usersRouter.patch("/:id", async (req, res) => {
           ? "Cannot remove the last active Super Admin."
           : "Cannot remove the last active admin.";
       fieldError(res, parsed.data.role !== target.role ? field : "active", message);
+      return;
+    }
+    if (cause instanceof MutationAuthorizationError) {
+      res.status(cause.status).json({ error: cause.message });
       return;
     }
     fieldError(

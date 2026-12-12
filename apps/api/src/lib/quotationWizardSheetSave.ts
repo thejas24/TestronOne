@@ -239,12 +239,15 @@ type SheetStepSaveInput = {
   grandTotal?: number;
 };
 
-export async function applySheetStepSave(options: {
-  quotationId: number;
-  existingDocumentContent: z.infer<typeof documentSectionSchema>;
-  data: SheetStepSaveInput;
-  nextWizardStep: number;
-}) {
+export async function applySheetStepSave(
+  options: {
+    quotationId: number;
+    existingDocumentContent: z.infer<typeof documentSectionSchema>;
+    data: SheetStepSaveInput;
+    nextWizardStep: number;
+  },
+  client: typeof prisma | Prisma.TransactionClient = prisma,
+) {
   const updateData: Prisma.QuotationUpdateInput = { wizardStep: options.nextWizardStep };
 
   if (options.data.quotationNumber != null) {
@@ -331,7 +334,12 @@ export async function applySheetStepSave(options: {
     updateData.taxPercent = resolved.taxPercent;
     const lineTotals = resolved.lineTotals;
 
-    await prisma.$transaction(async (tx) => {
+    // `client` is either the module-level `prisma` singleton (no caller transaction in
+    // progress — start one here) or a `Prisma.TransactionClient` the caller is already running
+    // (a nested `$transaction` call on a TransactionClient is not supported) — run the same
+    // three writes directly against it in that case, since they are already inside the
+    // caller's atomic boundary.
+    const run = async (tx: Prisma.TransactionClient | typeof prisma) => {
       await tx.quotationLineItem.deleteMany({ where: { quotationId: options.quotationId } });
       if (options.data.lineItems && options.data.lineItems.length > 0) {
         await tx.quotationLineItem.createMany({
@@ -355,7 +363,12 @@ export async function applySheetStepSave(options: {
         where: { id: options.quotationId },
         data: updateData,
       });
-    });
+    };
+    if (client === prisma) {
+      await prisma.$transaction(run);
+    } else {
+      await run(client);
+    }
     return;
   }
 
@@ -363,7 +376,7 @@ export async function applySheetStepSave(options: {
     (options.data.taxAmount !== undefined || options.data.taxPercent !== undefined) &&
     options.data.lineItems === undefined
   ) {
-    const quotation = await prisma.quotation.findUniqueOrThrow({
+    const quotation = await client.quotation.findUniqueOrThrow({
       where: { id: options.quotationId },
       include: { lineItems: { orderBy: { sortOrder: "asc" } } },
     });
@@ -383,7 +396,7 @@ export async function applySheetStepSave(options: {
   }
 
   applyMoneyMinors(updateData);
-  await prisma.quotation.update({
+  await client.quotation.update({
     where: { id: options.quotationId },
     data: updateData,
   });

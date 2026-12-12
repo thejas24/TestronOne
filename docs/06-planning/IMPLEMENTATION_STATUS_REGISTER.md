@@ -136,3 +136,112 @@ No application source, schema, dependency, or database file was modified.
 No test suite was executed. No git commit made. Checkpoint `2524e9c`
 unchanged. Proceeding to Stage C (revised CRM architecture) per
 authorization.
+
+## CRM-P0-SEC implementation (2026-12-12, REVIEW_PENDING)
+
+First application-code implementation phase since FE-DS.4; executed under its own explicit
+owner authorization (distinct from CRM-01's documentation-only authorization). Source changed:
+`apps/api/src/middleware/requireEntity.ts` (generalized to a request-bound explicit-entity
+check, backward compatible), `apps/api/src/routes/leads.ts` (transaction-scoped re-check on
+lead creation). Tests changed: `apps/api/security-tests/entityIsolation.test.ts` (+8 cases,
+describe block 17). No schema, dependency, or production change. Executed, not estimated:
+95/95 backend security (was 87/87), 98/98 frontend (unchanged — no frontend source touched),
+clean TypeScript build both apps, clean production frontend build, dev.local.sqlite checksum
+unchanged before/after. Full scope and explicit remaining gaps recorded in
+REQUIREMENTS_TRACEABILITY_MATRIX.md's REQ-SEC section and P0_RISK_REGISTER.md's matching
+entry — most materially, the frontend was not migrated to send the new explicit entity
+parameter, and the transaction-scoped re-check pattern was applied to one representative
+mutation only, not every entity-scoped write. Not independently reviewed; not committed.
+
+## CRM-P0-SEC completion round (2026-12-12, REVIEW_PENDING — independent review corrections applied)
+
+The entry above describes the first pass, independently reviewed and found insufficient on
+five points: (1) the session fallback was retained, contradicting the acceptance criteria;
+(2) `?entityId=` used permissive `Number(raw)` coercion instead of strict canonical
+validation; (3) frontend migration was incorrectly deferred as out-of-scope; (4) a critical
+defect — the "transaction-scoped" grant re-check queried the global Prisma client, not the
+transaction client, so it was not actually transaction-scoped; (5) the new tests had weak
+assertions (status-code-only) and non-deterministic concurrency evidence.
+
+All five corrected. Source changed this round: `middleware/requireEntity.ts` (strict
+validation via a canonical positive-integer regex; fallback removed entirely; `client`
+parameter added so a caller can pass `tx`), `routes/leads.ts` (both create and update now
+pass `tx` to the grant re-check, fixing the transaction-client defect), `apps/web/src/api/
+dashboard.ts` + `apps/web/src/pages/dashboard-page.tsx` (explicit entity parameter, the one
+existing business-data frontend consumer). Tests: `entityIsolation.test.ts` rewritten
+describe block 17 (strict-validation cases, real data-content assertions, a genuine
+object-level mismatch case, deterministic A/B/C concurrency scenarios, real-endpoint-driven
+actor deactivation) plus ~20 pre-existing describe-block-1-16 call sites migrated to send
+explicit context (several specifically rewritten, not just patched, where their original
+premise — implicit session authority — no longer exists architecturally: see
+`entityIsolation.test.ts`'s "SCENARIO A/B" and "SCENARIO C" tests, now proving the opposite
+and correct property, that an explicitly-bound tab survives an unrelated shared-session
+switch).
+
+Executed, not estimated: **111/111 backend security** (87 original + 24 new/corrected),
+**98/98 frontend** (unchanged), clean TypeScript both apps, clean production build, re-run
+three times with no flakiness, dev.local.sqlite checksum unchanged
+(`eeaf0807f0bca1cb9a02e52da76a888c40a4254da8c8858f28c946802c17e92b`, confirmed before/after
+both passes). No schema, dependency, or production change (confirmed via `git diff --stat`
+against `**/package.json`, `**/package-lock.json`, `**/*.prisma`: zero matches).
+
+Full per-route coverage, including what remains explicitly unfixed (document upload,
+quotation lifecycle mutations beyond lead create/update, products mutations — see
+ENTITY_SECURITY_FOUNDATION.md's route coverage matrix), is recorded there, not restated here.
+Not independently reviewed; not committed. Review archive
+`Testron-ONE-CRM-P0-SEC-Closure-Review.zip` prepared for this round.
+
+## CRM-P0-SEC — ACCEPTED for continued local development (2026-12-12)
+
+After the completion round above, two further independent-review rounds found and corrected
+eight, then four, additional source-level gaps (document-upload authorization timing, the
+global-mutation write boundary for `QuotationWizardLayout`/Users administration, a real
+lead-file-cleanup bug, weak test assertions, incomplete issuing-entity re-checks, a missing
+`entity.active` filter, an unsafe snapshot-rollback call, and missing `MutationAuthorizationError`
+handling in `users.ts`). Full finding-by-finding detail:
+[CRM_P0_SEC_FINAL_VERIFICATION_REPORT.md](CRM_P0_SEC_FINAL_VERIFICATION_REPORT.md) and
+[CRM_P0_SEC_FINAL_CORRECTIONS_RESPONSE_MATRIX.md](CRM_P0_SEC_FINAL_CORRECTIONS_RESPONSE_MATRIX.md).
+
+A third independent review accepted all outstanding corrections and approved CRM-P0-SEC **for a
+local development checkpoint — not production deployment approval or unrestricted security
+certification.** Final regression: **136/136 backend security, 100/100 frontend (236 total;
+original baseline before CRM-P0-SEC was 87/98)**. Committed to `master` as a single local
+checkpoint on top of `9235cf4` (CRM-01) — see DECISION_LOG.md for the resulting commit hash.
+
+**Explicitly preserved, not resolved by this phase:**
+- P0-R01 (shared `activeEntityId` across browser tabs) — mitigated for the one route this
+  phase's own session-fallback-removal work touched; live, multi-tab, two-entity authenticated
+  verification and coverage of future modules remain open.
+- P0-R04 (authorization staleness between an initial check and a later write) — the dominant
+  subject of this entire phase; broadened across the quotation-submission pipeline and two new
+  global/entity-eligibility helpers, but **not** uniformly applied to every mutation in the
+  codebase, and concurrent-request behaviour is demonstrated only via SQLite's deterministic
+  single-writer serialization, never genuine concurrent-HTTP evidence.
+- P0-R05 (multi-currency reporting) — unaffected; carried forward unchanged.
+- REQ-CRM-12.1 (immutable issued-PDF lifecycle protection) — not implemented; this phase's
+  document-upload and submission-pipeline fixes are authorization-timing corrections, not a
+  lifecycle/immutability guarantee.
+- Crash-related orphan-file cleanup — the lead-deletion orphan-file bug found and fixed this
+  phase covers the *deletion* path specifically; a process crash mid-upload (before a
+  `LeadDocument` row commits) can still leave an orphaned file on disk, which this phase did
+  not address and does not claim to.
+- FE-0.3C (role-specific manual authorization testing) and FE-0.4 (mobile/tablet responsive and
+  accessibility acceptance) — not started; unrelated to this phase's backend-only scope.
+
+**Named, accepted test-evidence limitation (not a defect):** the concurrent-submission
+regression test added in round 3 (two real `submitQuotation()` calls racing via SQLite's
+single-writer serialization) proves the *outcome* — the winning submission's snapshot
+survives, the losing submission's own document is cleaned up, no document/snapshot cross-
+contamination — but does not explicitly instrument *which* internal step the losing call
+failed at, so it does not by itself prove the losing call specifically reached
+`finalizeSubmitRelease`'s failure-cleanup handler (as opposed to, in principle, some earlier
+step). A focused requirement to strengthen this test with step-level instrumentation is
+recorded against CRM-P6 in REQUIREMENTS_TRACEABILITY_MATRIX.md.
+
+A scoped audit of route-level write paths (not an exhaustive re-sweep of SEC-A through SEC-D)
+found no further unauthorized-write path requiring disclosure before this checkpoint; the two
+direct-global-prisma-client writes outside a transaction that this audit inspected
+(`leads.ts`'s `leadOpen.upsert`, already documented in-code as a non-business, viewer-scoped
+marker gated by the preceding entity-access read check; and `publicEnquiries.ts`'s
+unauthenticated public-webhook lead intake, gated by a shared secret rather than the
+actor/role/entity model, by design) were both already correctly scoped and are not new findings.

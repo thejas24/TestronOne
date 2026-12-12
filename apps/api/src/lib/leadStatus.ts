@@ -40,6 +40,7 @@ export async function transitionStatus(
   actor: PublicUser,
   reason?: string | null,
   lost?: LostReasonInput | null,
+  client: typeof prisma | Prisma.TransactionClient = prisma,
 ) {
   if (lead.status === nextStatus) {
     return lead;
@@ -48,7 +49,7 @@ export async function transitionStatus(
     throw new Error("Invalid status");
   }
 
-  const updated = await prisma.lead.update({
+  const updated = await client.lead.update({
     where: { id: lead.id },
     data: {
       status: nextStatus,
@@ -73,7 +74,7 @@ export async function transitionStatus(
   });
 
   if (nextStatus === "quotation") {
-    await ensureDraftQuotation(updated, actor.id);
+    await ensureDraftQuotation(updated, actor.id, undefined, client);
   }
 
   const noteParts: string[] = [];
@@ -88,12 +89,15 @@ export async function transitionStatus(
     }
   }
   const note = noteParts.length > 0 ? `. ${noteParts.join(". ")}` : "";
-  await recordActivity({
-    leadId: lead.id,
-    type: "status_change",
-    summary: `Status changed from ${LEAD_STATUS_LABELS[lead.status]} to ${LEAD_STATUS_LABELS[nextStatus]}${note}`,
-    actorId: actor.id,
-  });
+  await recordActivity(
+    {
+      leadId: lead.id,
+      type: "status_change",
+      summary: `Status changed from ${LEAD_STATUS_LABELS[lead.status]} to ${LEAD_STATUS_LABELS[nextStatus]}${note}`,
+      actorId: actor.id,
+    },
+    client,
+  );
 
   return updated;
 }

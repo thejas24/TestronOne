@@ -125,8 +125,10 @@ export async function validatePermissionUpdate(
   return null;
 }
 
-export async function loadAllEntities(): Promise<EntitySummary[]> {
-  const rows = await prisma.entity.findMany({
+type EntityAndAccessClient = Pick<PrismaClient, "entity" | "userEntityAccess"> | Prisma.TransactionClient;
+
+export async function loadAllEntities(client: EntityAndAccessClient = prisma): Promise<EntitySummary[]> {
+  const rows = await client.entity.findMany({
     where: { active: true },
     orderBy: { id: "asc" },
     select: { id: true, code: true, name: true },
@@ -134,13 +136,29 @@ export async function loadAllEntities(): Promise<EntitySummary[]> {
   return rows.map((row) => toEntitySummary(row));
 }
 
-export async function loadIssuableEntities(user: { id: number; role: Role }): Promise<EntitySummary[]> {
+/**
+ * final-verification-correction item 6: accepts an optional transaction client so callers that
+ * have already opened a mutation's own authorization transaction can re-check issuing-entity
+ * eligibility fresh, through that same transaction, immediately before the write — rather than
+ * only ever checking it against the global client before the transaction starts (which is what
+ * every call site did before this correction; that pre-check is still useful as a cheap,
+ * non-authoritative early rejection, but is no longer the only check).
+ */
+export async function loadIssuableEntities(
+  user: { id: number; role: Role },
+  client: EntityAndAccessClient = prisma,
+): Promise<EntitySummary[]> {
   if (user.role === "super_admin") {
-    return loadAllEntities();
+    return loadAllEntities(client);
   }
 
-  const access = await prisma.userEntityAccess.findMany({
-    where: { userId: user.id },
+  // round-2 correction item 2: the super_admin path above goes through `loadAllEntities`,
+  // which filters `where: { active: true }` — this ordinary-user path did not apply the same
+  // filter, so a user's own grant on an entity that has since been deactivated would still be
+  // listed as issuable, contrary to the existing entity-security policy (an inactive entity is
+  // never a valid target for a new action; see `resolveEntityContext`'s own identical check).
+  const access = await client.userEntityAccess.findMany({
+    where: { userId: user.id, entity: { active: true } },
     orderBy: { entityId: "asc" },
     include: { entity: { select: { id: true, code: true, name: true } } },
   });
@@ -150,8 +168,9 @@ export async function loadIssuableEntities(user: { id: number; role: Role }): Pr
 export async function userMayIssueFromEntity(
   user: { id: number; role: Role },
   code: EntityCode,
+  client: EntityAndAccessClient = prisma,
 ): Promise<boolean> {
-  const entities = await loadIssuableEntities(user);
+  const entities = await loadIssuableEntities(user, client);
   return entities.some((row) => row.code === code);
 }
 

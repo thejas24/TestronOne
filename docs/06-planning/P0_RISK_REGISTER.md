@@ -501,3 +501,165 @@ source was modified; `requireEntity`/`sessionStore`/`activeEntityId`
 remain exactly as previously documented. The existing fresh-query
 read-path pattern remains safe and unaffected (ENTITY_SECURITY_FOUNDATION.md
 §1); only the write-path gap is newly scheduled for a fix, not fixed.
+
+## CRM-P0-SEC Implementation — Evidence-Backed Partial Progress (2026-12-12)
+
+Per the owner's explicit CRM-P0-SEC implementation authorization. **P0-R01 and P0-R04 are
+NOT marked resolved by this entry** — a genuine partial-mitigation status, evidence-backed,
+is recorded instead.
+
+**P0-R01 (shared-session cross-tab entity context):** `requireEntity` (middleware/
+requireEntity.ts) now accepts an explicit, request-bound `?entityId=` query parameter,
+validated fresh against live grants with no silent fallback, applied uniformly across all
+seven route files that use this middleware (dashboard, leads + lead workspace, products,
+quotations, reminders, reports). Proven with a genuine concurrent cross-tab test (two
+simultaneous requests sharing one session, one switching entity, one holding an explicit
+different entity — security-tests/entityIsolation.test.ts describe block 17) — 95/95 passing.
+**Not resolved:** the frontend has not been migrated to send `?entityId=`; until it is, the
+real application's requests still rely on the pre-existing session-default path, so the
+cross-tab risk in actual use is unchanged by this backend-only mechanism. Candidate
+resolution only once the frontend migration (not in this phase's scope as implemented) lands
+and is itself tested.
+
+**P0-R04 (concurrent authorization):** demonstrated and fixed on one representative write
+path only — `POST /api/leads`, using a `prisma.$transaction`-scoped re-check of the caller's
+live grant immediately before the insert, proven with a genuine concurrent-request test
+(grant revoked mid-request; no row commits under the revoked grant in either race outcome).
+**Not resolved generally:** every other entity-scoped mutation (quotations, products,
+reminders, document upload/delete) still has the same middleware-check-then-later-write gap
+this phase set out to close; only one instance of the pattern was actually applied and
+tested.
+
+**Evidence:** 95/95 backend security tests passing (87 pre-existing + 8 new), 98/98 frontend
+(unchanged, no frontend source touched), clean TypeScript build both sides, dev.local.sqlite
+checksum unchanged (`eeaf0807f0bca1cb9a02e52da76a888c40a4254da8c8858f28c946802c17e92b`,
+confirmed before and after). No schema, dependency, or production change.
+
+Status: **REVIEW_PENDING.** Stopped for independent review per the owner's explicit
+instruction; HEAD remains `9235cf4` (no commit made this phase).
+
+## CRM-P0-SEC Completion Round — Independent Review Corrections Applied (2026-12-12)
+
+The entry immediately above describes the FIRST implementation pass, which independent
+review found insufficient (session fallback still present for business operations; the
+"transaction-scoped" P0-R04 check queried the global Prisma client, not the transaction
+client, so it was not actually transaction-scoped; frontend migration incorrectly treated as
+out of scope; weak, non-deterministic concurrency evidence). Corrections applied:
+
+- **Session fallback removed entirely** for every entity-scoped business route. No business
+  request can rely on `req.session.activeEntityId` any more; it remains meaningful only for
+  `PATCH /api/auth/entity` / `GET /api/auth/me` (UI selection).
+- **Transaction-client defect fixed.** `resolveEntityContext` now accepts the actual `tx`
+  client; `routes/leads.ts` passes it, so the create/update re-check is genuinely
+  transaction-scoped against SQLite's single-writer serialization, not a separate
+  unprotected read that happened to be written inside a transaction callback.
+- **Frontend migration completed**, not deferred: the dashboard (the one existing
+  entity-scoped business consumer in the editable application) now sends its captured
+  `activeEntityId` explicitly.
+- **Deterministic concurrency evidence added** (sequential-ordering scenarios A/B proving
+  the exact race outcome, plus scenario C for genuine concurrent contention, plus real
+  authenticated-endpoint-driven actor deactivation), not relying on `Promise.all` outcome
+  ambiguity alone.
+
+**P0-R01: still NOT marked resolved.** The mechanism and its one frontend consumer are now
+both implemented and tested. Not resolved because: the mechanism has not been proven for
+every entity-scoped business flow in actual end-user traffic beyond the dashboard (there is,
+at present, no other business-data frontend to migrate — see IMPLEMENTATION_STATUS_REGISTER.md
+Section C — so this is complete for what exists today, but P0-R01 as a general application
+property remains open pending every future frontend module repeating this pattern), and
+cross-tab/stale-cache frontend behaviour (query-key consistency, stale-response protection)
+has only one consumer's worth of verification, not a general audit.
+
+**P0-R04: still NOT marked resolved generally.** Demonstrated correctly, with a genuinely
+transaction-scoped mechanism and deterministic evidence, on exactly two routes (`POST`/
+`PATCH /api/leads/:id`). Every other listed mutation in ENTITY_SECURITY_FOUNDATION.md's route
+coverage matrix still has only the middleware-level check.
+
+**Evidence:** 111/111 backend security tests (87 pre-existing + 24 new/corrected this
+completion round), 98/98 frontend, clean TypeScript both sides, clean production build,
+dev.local.sqlite checksum unchanged (confirmed before/after), zero schema/dependency/
+production changes. Re-run three times to confirm the concurrency tests are not flaky.
+
+Status: **REVIEW_PENDING.** Not self-declared accepted. Stopped for independent review before
+any Git checkpoint, per the owner's explicit instruction; HEAD remains `9235cf4`.
+
+## CRM-P0-SEC final source-review corrections (2026-12-12)
+
+**Correcting a framing error from the prior final-verification pass:** that pass's own report
+stated "this pass did not touch session/entity-context code" and treated P0-R01/P0-R04 as
+untouched. The independent review correctly rejected the P0-R04 half of that framing — P0-R04
+("an actor's own authorization, or any permission re-checked only once at request start, can go
+stale before a later write actually commits") is not a side concern CRM-P0-SEC happens not to
+touch; it is this phase's central subject. The corrected, accurate statement:
+
+- **P0-R04 — mitigation broadened and more thoroughly verified, NOT newly "resolved."** This
+  correction round extended the same transaction-scoped fresh-authorization pattern
+  (`authorizeMutation`) to cover: the quotation submission pipeline's own internal persistence
+  boundaries (`submitQuotation.ts` — draft save, documentContent save, document storage, and
+  the release+snapshot step, previously using a narrower actor-only check or no check at all);
+  a genuinely global resource via a new sibling helper, `authorizeGlobalMutation` (the
+  quotation-sheet layout, and the Users administration routes, previously role-only at the
+  write boundary); and issuing-entity eligibility specifically (previously checked only before
+  the transaction, in `quotationWizard.ts` and now also `submitQuotation.ts`). Each of these is
+  now backed by a deterministic test — most as service-level evidence (calling the helper
+  directly, not through HTTP), per the independent review's own instruction to distinguish that
+  from concurrent-HTTP evidence, which this codebase still cannot safely construct (see the
+  existing P0-R04 entries above for why). **Still not claimed:** full, uniform coverage of
+  every mutation in the codebase (this round's scope was the specific gaps the review named,
+  not an exhaustive sweep), and no live concurrent-request reproduction (the same constraint
+  documented throughout this risk register).
+- **P0-R01 (shared `activeEntityId` across browser tabs)** genuinely was not touched by this
+  correction round — none of the six corrections (submission authorization, global mutation
+  authorization, lead-file cleanup ordering, the two test fixes, issuing-entity re-checks) is
+  session or tab-context code. This is accurately unaffected, not dismissed.
+
+A real, previously-undetected bug was also found and fixed during this round, independent of
+P0-R01/P0-R04: Lead deletion's file cleanup queried `LeadDocument` rows by `leadId` AFTER the
+`Lead` row (and its cascade-deleted `LeadDocument` rows) had already been deleted, so it always
+found zero documents and silently orphaned every deleted lead's uploaded files. Fixed by
+capturing document paths inside the same transaction, before the delete. See
+[CRM_P0_SEC_FINAL_CORRECTIONS_RESPONSE_MATRIX.md](CRM_P0_SEC_FINAL_CORRECTIONS_RESPONSE_MATRIX.md)
+for the full finding-by-finding response and
+[CRM_P0_SEC_FINAL_VERIFICATION_REPORT.md](CRM_P0_SEC_FINAL_VERIFICATION_REPORT.md) for the prior
+round this one corrects.
+
+## CRM-P0-SEC round-3 minimal corrections (2026-12-12, same day, third round)
+
+A second independent inspection accepted round 2's results and returned four further targeted
+corrections, all applied — full finding-by-finding detail in
+[CRM_P0_SEC_FINAL_CORRECTIONS_RESPONSE_MATRIX.md](CRM_P0_SEC_FINAL_CORRECTIONS_RESPONSE_MATRIX.md)'s
+"Round 3" section. Relevant to P0-R04 specifically:
+
+- A critical defect in round 2's own fix was found and corrected: `submitQuotation.ts`'s
+  failure-cleanup path still called `deleteQuotationRevisionSnapshot(leadId, revision)`
+  unconditionally, even though `freezeQuotationRevisionSnapshot` now runs inside
+  `finalizeSubmitRelease`'s own transaction (and therefore rolls back automatically on
+  failure). That call was scoped only by (leadId, revision) — not a key that identifies one
+  individual submission attempt's own snapshot — so a losing attempt in a genuine concurrent
+  double-submission could have deleted a winning, already-committed attempt's snapshot. This
+  is now removed entirely (confirmed as its only caller in the codebase), closing a real,
+  self-inflicted gap in this phase's own P0-R04 mitigation rather than merely narrowing it.
+  Verified by a new test using two real, concurrent `submitQuotation()` calls against the same
+  quotation (SQLite's single-writer serialization makes the outcome deterministic, not racy).
+- Issuing-entity re-authorization (P0-R04-relevant: an actor's eligibility to issue from a
+  given entity can change between an initial check and a later write) is now applied
+  consistently across every real persistence step in `submitQuotation.ts`, not only the draft
+  save and the release — the documentContent save and the document-storage step were missed in
+  round 2 and are now covered. `loadIssuableEntities` also gained a missing `entity.active`
+  filter on its ordinary-user path (the super_admin path already had it), so a user's retained
+  grant on a since-deactivated entity can no longer be treated as issuable.
+- `users.ts`'s three admin routes now explicitly handle `MutationAuthorizationError` in their
+  catch blocks (it was previously unhandled there, even though the routes' own transactions
+  throw it via `authorizeGlobalMutation`) — a correctness gap in round 2's own rollout, not a
+  new finding about P0-R04 itself.
+
+**Still not claimed, unchanged from round 2:** full, uniform coverage of every mutation in the
+codebase; no live concurrent-request reproduction beyond the deterministic SQLite-serialization
+technique used in this round's and prior rounds' tests. **P0-R01** was not touched by this
+round either — none of its four corrections is session or tab-context code.
+
+136/136 backend security (up from 133) + 100/100 frontend. Clean typecheck/build/
+`git diff --check`/DB integrity on both ends. Before/after `dev.local.sqlite` checksums
+identical. HEAD remains `9235cf4`. Nothing committed. Stopped again for independent review.
+
+Status: **REVIEW_PENDING.** HEAD remains `9235cf4`. No commit made.
