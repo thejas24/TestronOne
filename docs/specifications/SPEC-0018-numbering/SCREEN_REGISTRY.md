@@ -41,7 +41,7 @@ No dedicated HTTP operation identified.
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
 |---|---|---|---|---|---|---|
 |CHG-000001|2026-12-19 / Codex|SPEC-0018 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
-|CHG-000030|2026-12-23 / Claude|Numbering (consumer of SPEC-0019-ADD-001)|Super Admin can change prefix, suffix and padding per entity and document type from Masters (PUT /api/masters/entities/{id}/numbering/{documentType}); each change is a new NumberingConfiguration version through setNumberingConfiguration, and issued numbers never change|See SPEC-0019 CHG-000030|SPEC-0019-ADD-001 approved 2026-12-23|Uncommitted|
+|CHG-000030|2026-12-23 / Claude|Numbering (consumer of SPEC-0019-ADD-001)|Super Admin can change prefix, suffix and padding per entity and document type from Masters (PUT /api/masters/entities/{id}/numbering/{documentType}); each change is a new NumberingConfiguration version through setNumberingConfiguration, and issued numbers never change|See SPEC-0019 CHG-000030|SPEC-0019-ADD-001 approved 2026-12-23|Committed a7285fc|
 
 ## Versions and acceptance
 

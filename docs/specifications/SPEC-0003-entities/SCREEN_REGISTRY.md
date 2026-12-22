@@ -53,7 +53,7 @@ IDs identify suites. Use the full test title to identify each assertion scenario
 |---|---|---|---|---|---|---|
 |CHG-000001|2026-12-19 / Codex|SPEC-0003 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
 |CHG-000003|2026-12-19 / Codex|SPEC-0003 quality|Entity isolation test import cleanup and suite mapping|[Checks](../SESSION_HANDOVER.md)|Owner requested quality maintenance|No functional version change|
-|CHG-000030|2026-12-23 / Claude|Entities (consumer of SPEC-0019-ADD-001)|Entity profile (existing PATCH /api/entities/{id}) and settings (saveEntityConfiguration, new PUT /api/masters/entities/{id}/configuration) are edited from Masters by Super Admin; Admin reads granted entities only. Country routing now accepts list display names via countryRoutingKey|See SPEC-0019 CHG-000030|SPEC-0019-ADD-001 approved 2026-12-23|Uncommitted|
+|CHG-000030|2026-12-23 / Claude|Entities (consumer of SPEC-0019-ADD-001)|Entity profile (existing PATCH /api/entities/{id}) and settings (saveEntityConfiguration, new PUT /api/masters/entities/{id}/configuration) are edited from Masters by Super Admin; Admin reads granted entities only. Country routing now accepts list display names via countryRoutingKey|See SPEC-0019 CHG-000030|SPEC-0019-ADD-001 approved 2026-12-23|Committed a7285fc|
 
 ## Versions and acceptance
 
