@@ -10,8 +10,12 @@ import { TEST_PASSWORD } from "../fixtures/personas.js";
  * all interfaces (`::`) for the life of each request — a real, if brief, loopback-only gap.
  * Binding explicitly here closes that gap. Call `closeTestServer` once done with it.
  */
-export async function buildTestApp(): Promise<Server> {
-  const app = createApp({ webOrigin: "http://127.0.0.1:5173", sessionSecret: "security-test-only-session-secret" });
+export async function buildTestApp(environmentId?: string): Promise<Server> {
+  const app = createApp({
+    webOrigin: "http://127.0.0.1:5173",
+    sessionSecret: "security-test-only-session-secret",
+    environmentId: environmentId ?? process.env.STARTUP_ENVIRONMENT_ID?.trim() ?? "TEST-UNSPECIFIED",
+  });
   const server = createServer(app);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

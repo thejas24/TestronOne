@@ -146,3 +146,62 @@ this document's own gate (per "Required for every CRM-P0-SEC..P10 phase" above),
 own prerequisite check must flag that no such 26-point table exists for CRM-P0-SEC yet — a
 local-development checkpoint is not, by itself, evidence that satisfies this document's
 ACCEPTED bar.
+
+## CRM-P0-DB — checkpoint note (2026-12-12, IN_PROGRESS; no 26-point ACCEPTED determination for the complete phase)
+
+Mirrors the CRM-P0-SEC note above, for the same reason: DB-A and DB-B's core architecture has
+been accepted for continued local development, DB-C00 (Targeted Foundation Closure) is accepted
+for continued local development, DB-C01 (authoritative initial SQL, schema-drift verification,
+NumberingAllocation immutability, numbering range correction) is IMPLEMENTED and REVIEW_PENDING,
+DB-C02 (environment registry, fail-closed path/filesystem-identity guard, atomic race-free
+initialization, obsolete write-path retirement) is IMPLEMENTED and REVIEW_PENDING, and DB-C03
+(fail-closed application startup gate, schema-identity verification at boot, legacy boot-
+migrator retirement, automatic entity-seeding removal, environment-scoped session-cookie
+isolation, loopback-only HOST enforcement) is COMPLETE and REVIEW_PENDING against its full
+authorization text, following a targeted closure round that corrected three items a read-only
+verification found outstanding. DB-C04 (unified disposable testing lifecycle) is
+**REVIEW_PENDING — all five suites now integrated** under the final STATIC/RUN_SCOPED
+two-policy-type architecture (superseding the earlier 4-of-5/DB-C03-exemption shape): the common
+run-owned environment manager is built, hardened, and verified in its own 44-test suite; security,
+DB-B, DB-C00, DB-C01, and DB-C03 (via the new run-scoped `H-RUNSCOPED` environment and
+`dbc03startup` suite purpose) all run through it, each with their old fixed-name recreate script
+retired. A 2026-12-13 final-evidence closure then found and fixed a genuine external-delivery
+authorization defect (`EXTERNAL_DELIVERY_AUTHORIZED` was itself just another caller-controlled
+env var; real delivery is now gated by the same positively-validated environment identity used
+for database authorization — see IMPLEMENTATION_STATUS_REGISTER.md's matching entry), and
+performed a fresh 465-test (365 backend + 100 frontend) combined regression, a checksum
+reconciliation against the most recent recorded manifest (six assets MATCH; four have no prior
+checksum on record and are now the forward baseline), and a direct-code inspection of the
+abandoned-run-registry mechanism confirming process-identity reuse cannot reactivate
+authorization. A subsequent **independent source review directly executed the submitted
+authorization functions** and, by reproduction rather than inspection, found that the prior
+round's "process-identity reuse cannot reactivate authorization" claim did not hold: the guard
+never checked owner liveness at all, and separately had no filesystem-alias protection on its
+run-owned path. Both were corrected (a new OS-queried process-start-time liveness check
+defeating PID reuse; a corrected, shared hard-link/symlink alias guard applied to both STATIC
+and RUN_SCOPED paths), along with three further hardenings (atomic no-clobber database
+publication; registry-cross-checked cleanup; retirement of a stale writable registry entry for
+environment C; transport-level SMTP enforcement). A fresh 481-test (381 backend + 100 frontend)
+combined regression followed, with genuine `tsc --noEmit` command/cwd/exit-code evidence (the
+prior round's had in fact been malformed help text) and a before/after checksum reconciliation
+showing every preserved/protected database byte-identical. None of this is a self-declared
+or independently filled 26-point ACCEPTED determination for the complete CRM-P0-DB phase under
+this document's own template. **No final Git checkpoint for CRM-P0-DB has been authorized.**
+
+What this status does NOT claim: that DB-C04 is fully complete, or that DB-C05 through DB-C08 or
+DB-D are started, let alone accepted (all PLANNED — see MASTER_DEVELOPMENT_ROADMAP.md's
+CRM-P0-DB status table); that the
+preservation-boundary incident recorded as P0-R06 in P0_RISK_REGISTER.md is fully resolved (the
+cause is fixed and the known stray rows removed, but byte-identical restoration of
+`crm.security.v3.test.sqlite` cannot be proven, since no pre-incident checksum exists, and
+DB-C02's own guard is explicitly noted there as a separate defense for a separate failure mode,
+not a fix for that incident); that P0-R01, P0-R04, or P0-R05 are affected in either direction by
+this phase; or that a 26-point gate table was filled in for CRM-P0-DB as a whole. See
+IMPLEMENTATION_STATUS_REGISTER.md's "CRM-P0-DB — IN_PROGRESS" entry and SESSION_HANDOVER.md's
+DB-C00/DB-C01/DB-C02/DB-C03 entries for the actual accepted scope, evidence, and preserved
+limitations.
+
+A future CRM-P phase's own prerequisite check (per "Required for every CRM-P0-SEC..P10 phase"
+above) must flag that no 26-point table exists for CRM-P0-DB yet — local-development acceptance
+of DB-A/DB-B, and DB-C00's own implementation, are not, by themselves, evidence that satisfies
+this document's ACCEPTED bar for the complete phase.

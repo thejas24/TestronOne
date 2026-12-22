@@ -8,20 +8,27 @@ export function enquiryNotifyEmailEnabled() {
   return process.env.ENQUIRY_NOTIFY_EMAIL_ENABLED?.trim().toLowerCase() === "true";
 }
 
+/**
+ * CRM-P0-DB (DB-A, item 2): the public website-enquiry route now persists a minimal
+ * `Enquiry` record, not a `Lead` — there is no qualified lead, lead number, or CRM detail
+ * page to link to yet (the Enquiry Inbox UI is explicitly out of scope for DB-A). This
+ * notification is informational only: no CTA link, since there is nowhere to send staff
+ * that exists today. A future CRM-P phase that builds the Enquiry Inbox should restore a
+ * deep link here, pointed at that inbox entry.
+ */
 export function buildEnquiryNotifyEmail(input: {
   ownerName: string;
   customerName: string;
   companyName: string;
   email: string;
-  leadNumber: string;
-  crmUrl: string;
+  enquiryId: number;
 }) {
   const bodyHtml = `
     <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">
       Hello ${escapeHtml(input.ownerName)},
     </p>
     <p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#334155;">
-      A new website enquiry was assigned to you as lead <strong>${escapeHtml(input.leadNumber)}</strong>.
+      A new website enquiry was received and is pending qualification (reference #${input.enquiryId}).
     </p>
     <ul style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.6;color:#334155;">
       <li>Customer: ${escapeHtml(input.customerName)}</li>
@@ -33,8 +40,6 @@ export function buildEnquiryNotifyEmail(input: {
     title: "New website enquiry",
     preheader: `${input.customerName} — ${input.companyName}`,
     bodyHtml,
-    ctaUrl: input.crmUrl,
-    ctaLabel: "Open lead in CRM",
   });
 
   const issuer = DEFAULT_ISSUER_PROFILE;
@@ -43,12 +48,10 @@ export function buildEnquiryNotifyEmail(input: {
     "",
     `Hello ${input.ownerName},`,
     "",
-    `Lead ${input.leadNumber} was created from the website contact form.`,
+    `A new website enquiry (reference #${input.enquiryId}) is pending qualification.`,
     `Customer: ${input.customerName}`,
     `Company: ${input.companyName}`,
     `Email: ${input.email}`,
-    "",
-    `Open lead: ${input.crmUrl}`,
     "",
     issuer.issuerLegalName,
     issuer.website,

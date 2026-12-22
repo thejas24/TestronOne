@@ -10,6 +10,7 @@ import {
   type QuotationChangesTerm,
 } from "@testron/shared";
 import { canAccessLead } from "./leadAccess.js";
+import { findSoleQuotationForLead, MutationAuthorizationError } from "./mutationAuthorization.js";
 import { prisma } from "./prisma.js";
 
 export class QuotationChangesError extends Error {
@@ -233,16 +234,21 @@ export async function getQuotationChanges(options: {
     throw new QuotationChangesError("Forbidden", { field: "lead", status: 403 });
   }
 
-  const quotation = await prisma.quotation.findUnique({
-    where: { leadId: options.leadId },
-    select: { id: true },
-  });
+  let quotation;
+  try {
+    quotation = await findSoleQuotationForLead(prisma, options.leadId);
+  } catch (cause) {
+    if (cause instanceof MutationAuthorizationError) {
+      throw new QuotationChangesError(cause.message, { field: "quotation", status: cause.status });
+    }
+    throw cause;
+  }
   if (!quotation) {
     throw new QuotationChangesError("Quotation not found", { field: "quotation", status: 404 });
   }
 
   const toSnapshot = await prisma.quotationRevisionSnapshot.findUnique({
-    where: { leadId_revision: { leadId: options.leadId, revision: toRevision } },
+    where: { quotationId_revision: { quotationId: quotation.id, revision: toRevision } },
   });
   if (!toSnapshot) {
     throw new QuotationChangesError("That revision has no saved commercial snapshot.", {
@@ -252,7 +258,7 @@ export async function getQuotationChanges(options: {
   }
 
   const previous = await prisma.quotationRevisionSnapshot.findFirst({
-    where: { leadId: options.leadId, revision: { lt: toRevision } },
+    where: { quotationId: quotation.id, revision: { lt: toRevision } },
     orderBy: { revision: "desc" },
   });
   if (!previous) {

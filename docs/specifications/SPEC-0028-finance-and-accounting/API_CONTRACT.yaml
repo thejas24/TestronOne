@@ -1,0 +1,9 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SPEC-0028 finance-and-accounting",
+    "version": "0.0.0-draft",
+    "description": "Observed routes only. Confirm permissions, entity scope, validation, payloads and responses before use. No acceptance implied."
+  },
+  "paths": {}
+}

@@ -1,0 +1,42 @@
+erDiagram
+    Quotation {
+        Int id PK
+    }
+    QuotationLineItem {
+        Int id PK
+        Int quotationId
+        Int sortOrder
+        String description
+        String material
+        String hsnCode
+        Float qty
+        String unit
+        Float unitPrice
+        Float lineTotal
+        BigInt unitPriceMinor
+        BigInt lineTotalMinor
+    }
+    Quotation ||--o{ QuotationLineItem : quotation
+    QuotationRevisionSnapshot {
+        Int id PK
+        Int quotationId
+        Int revision
+        String quotationNumber
+        String issuingEntityCode
+        String currency
+        Float taxPercent
+        Float taxAmount
+        Float subtotal
+        Float grandTotal
+        BigInt subtotalMinor
+        BigInt taxAmountMinor
+        BigInt grandTotalMinor
+        String paymentTerms
+        String deliveryTerms
+        String warrantyTerms
+        Int validityDays
+        Json lineItems
+        DateTime releasedAt
+        DateTime createdAt
+    }
+    Quotation ||--o{ QuotationRevisionSnapshot : quotation

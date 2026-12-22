@@ -1,0 +1,38 @@
+erDiagram
+    User {
+        Int id PK
+        String name
+        String email UK
+        String password
+        String role
+        String jobTitle
+        Boolean active
+        Boolean mustChangePassword
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    AdministratorProvisioningAuditLog {
+        Int id PK
+        Int userId
+        Int editedBy
+        String editKind
+        Json changes
+        DateTime createdAt
+    }
+    User ||--o{ AdministratorProvisioningAuditLog : user
+    PermissionAuditLog {
+        Int id PK
+        DateTime occurredAt
+        Int actorUserId
+        Int targetUserId
+        Int entityId
+        String scope
+        String action
+        String subject
+        Json previousValue
+        Json newValue
+        String reason
+    }
+    User ||--o{ PermissionAuditLog : actor
+    User |o--o{ PermissionAuditLog : target
+    Entity |o--o{ PermissionAuditLog : entity

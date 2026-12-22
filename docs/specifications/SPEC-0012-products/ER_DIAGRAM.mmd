@@ -1,0 +1,11 @@
+erDiagram
+    Product {
+        Int id PK
+        Int entityId
+        String code
+        String description
+        String material
+        String hsnCode
+        String unit
+    }
+    Entity ||--o{ Product : entity

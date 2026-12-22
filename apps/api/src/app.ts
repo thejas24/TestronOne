@@ -10,6 +10,8 @@ import { authRouter } from "./routes/auth.js";
 import { dashboardRouter } from "./routes/dashboard.js";
 import { entitiesRouter } from "./routes/entities.js";
 import { leadsRouter } from "./routes/leads.js";
+import { companiesRouter } from "./routes/companies.js";
+import { masterListsRouter } from "./routes/masterLists.js";
 import { publicEnquiriesRouter } from "./routes/publicEnquiries.js";
 import { quotationsRouter } from "./routes/quotations.js";
 import { remindersRouter } from "./routes/reminders.js";
@@ -22,9 +24,34 @@ import { usersRouter } from "./routes/users.js";
 type CreateAppOptions = {
   webOrigin: string;
   sessionSecret: string;
+  /**
+   * The positively-validated environment identity this application instance is authorized to
+   * run as (DB-C03 closure §3) — never a raw, unchecked environment variable read directly here.
+   * The caller (`index.ts`) must only pass the `environmentId` that `runStartupDatabaseGate()`
+   * itself returned after verifying `DATABASE_URL`/`UPLOAD_ROOT` against this exact identity;
+   * impersonating another environment's cookie namespace would require also pointing
+   * `DATABASE_URL` at that environment's actual registered database, which the startup gate
+   * already rejects unless it genuinely is that database.
+   */
+  environmentId: string;
 };
 
-export function createApp({ webOrigin, sessionSecret }: CreateAppOptions) {
+/**
+ * DB-C03 closure §3: derives a stable, filesystem/header-safe cookie-name suffix from a
+ * validated environment id, so two environments sharing the browser's `localhost` cookie jar
+ * (cookies are scoped by domain+path, not port) cannot read or overwrite one another's session
+ * cookie. Not a hash — deliberately readable, for debugging — any character outside
+ * `[A-Za-z0-9_-]` is replaced, never dropped silently, so two different raw ids cannot collide
+ * into the same sanitized name undetected in practice (collision would require two environment
+ * ids already identical except for characters this replaces, which the registry's own id scheme
+ * does not use).
+ */
+export function deriveSessionCookieName(environmentId: string): string {
+  const sanitized = environmentId.replace(/[^A-Za-z0-9_-]/g, "_");
+  return `testron.sid.${sanitized}`;
+}
+
+export function createApp({ webOrigin, sessionSecret, environmentId }: CreateAppOptions) {
   const app = express();
   app.set("trust proxy", 1);
 
@@ -40,7 +67,7 @@ export function createApp({ webOrigin, sessionSecret }: CreateAppOptions) {
   app.use(express.json({ limit: "1mb" }));
   app.use(
     session({
-      name: "testron.sid",
+      name: deriveSessionCookieName(environmentId),
       secret: sessionSecret,
       store: new PrismaSessionStore(),
       resave: false,
@@ -71,6 +98,8 @@ export function createApp({ webOrigin, sessionSecret }: CreateAppOptions) {
   app.use("/api/permissions", permissionsRouter);
   app.use("/api/entities", entitiesRouter);
   app.use("/api/leads", leadsRouter);
+  app.use("/api/companies", companiesRouter);
+  app.use("/api/master-lists", masterListsRouter);
   app.use("/api/quotations", quotationsRouter);
   app.use("/api/quotation-sheets", quotationSheetsRouter);
   app.use("/api/products", productsRouter);

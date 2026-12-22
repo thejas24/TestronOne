@@ -1,0 +1,13 @@
+erDiagram
+    EditAuditLog {
+        Int id PK
+        Int leadId
+        Int activityId
+        Int editedBy
+        String editKind
+        Json changes
+        DateTime createdAt
+    }
+    Lead ||--o{ EditAuditLog : lead
+    Activity |o--o{ EditAuditLog : activity
+    User ||--o{ EditAuditLog : editor

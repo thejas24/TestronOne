@@ -1,5 +1,8 @@
 ﻿# Testron ONE - AI Project Instructions
 
+> **Multi-agent note (2026-12-19):** This repo is shared by Claude, Codex and Copilot. [AGENTS.md](AGENTS.md) is the shared rulebook and takes precedence over this file where they differ. In particular: the live checkpoint is `docs/specifications/SESSION_HANDOVER.md` (not `docs/06-planning/SESSION_HANDOVER.md`), and `docs/00-discovery` through `docs/06-planning` are frozen read-only references. Read AGENTS.md first.
+
+
 ## Project purpose
 
 Testron ONE is an internal multi-entity CRM and

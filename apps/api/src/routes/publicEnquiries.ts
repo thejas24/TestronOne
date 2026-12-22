@@ -1,16 +1,13 @@
 import { timingSafeEqual } from "node:crypto";
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { WEBSITE_ENQUIRY_SUMMARY_PREFIX } from "@testron/shared";
 import { fieldError } from "../lib/http.js";
 import { findEnquiryOwner } from "../lib/leadAccess.js";
 import { resolveEntityIdFromCountry } from "../lib/entityRouting.js";
-import { recordActivity } from "../lib/leadStatus.js";
-import { reserveLeadNumber } from "../lib/numberSequence.js";
 import { prisma } from "../lib/prisma.js";
 import { buildEnquiryNotifyEmail, enquiryNotifyEmailEnabled } from "../lib/email/enquiryNotifyEmail.js";
 import { sendMail, smtpConfigured } from "../lib/mailer.js";
-import { notesFromPublicEnquiry, parsePublicEnquiry } from "../lib/publicEnquiry.js";
+import { parsePublicEnquiry } from "../lib/publicEnquiry.js";
 
 export const publicEnquiriesRouter = Router();
 
@@ -66,46 +63,32 @@ publicEnquiriesRouter.post("/enquiries", enquiryLimiter, async (req, res) => {
   const name = parsed.data.name || parsed.data.company;
   const company = parsed.data.company || parsed.data.name;
 
-  const lead = await prisma.lead.create({
+  // CRM-P0-DB (DB-A, item 2): an unqualified public-website submission is intake only — it
+  // must not create a Company-less Lead now that every qualified Lead requires a valid
+  // same-entity Company (DB-level NOT NULL + composite FK). It is persisted as a minimal,
+  // frozen `Enquiry` record instead; qualifying it into a Lead (choosing or creating its
+  // Company) is a later CRM-P phase's own Enquiry Inbox workflow, not built here.
+  const enquiry = await prisma.enquiry.create({
     data: {
-      leadNumber: await reserveLeadNumber(),
       entityId,
-      customerName: name,
-      companyName: company,
-      companyAddress: parsed.data.address,
-      city: parsed.data.city,
-      state: parsed.data.state,
-      country: parsed.data.country,
-      contactPerson: name,
-      contactPersonDesignation: "",
-      email: parsed.data.email,
-      phone: parsed.data.phone,
-      website: parsed.data.website,
-      industryType: "",
-      reference: "Website contact form",
-      notes: notesFromPublicEnquiry(parsed.data),
+      sourceName: name,
+      sourceCompanyName: company,
+      sourceEmail: parsed.data.email,
+      sourcePhone: parsed.data.phone,
+      sourceCountry: parsed.data.country,
+      rawPayload: parsed.data,
       status: "new",
-      ownerId: owner.id,
     },
   });
 
-  await recordActivity({
-    leadId: lead.id,
-    type: "note",
-    summary: WEBSITE_ENQUIRY_SUMMARY_PREFIX,
-    actorId: owner.id,
-  });
-
   if (enquiryNotifyEmailEnabled() && smtpConfigured() && owner.email.trim()) {
-    const webOrigin = process.env.WEB_ORIGIN?.trim() || "http://localhost:5173";
     try {
       const email = buildEnquiryNotifyEmail({
         ownerName: owner.name,
         customerName: name,
         companyName: company,
         email: parsed.data.email,
-        leadNumber: lead.leadNumber,
-        crmUrl: `${webOrigin.replace(/\/$/, "")}/leads/${lead.id}`,
+        enquiryId: enquiry.id,
       });
       await sendMail({
         to: owner.email,
@@ -119,5 +102,5 @@ publicEnquiriesRouter.post("/enquiries", enquiryLimiter, async (req, res) => {
     }
   }
 
-  res.status(201).json({ ok: true, leadId: lead.id });
+  res.status(201).json({ ok: true, enquiryId: enquiry.id });
 });

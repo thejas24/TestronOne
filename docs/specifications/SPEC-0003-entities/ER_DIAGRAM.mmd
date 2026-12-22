@@ -1,0 +1,50 @@
+erDiagram
+    Entity {
+        Int id PK
+        String code UK
+        String name
+        Boolean active
+        String legalName
+        String address
+        String tradeLicense
+        String trn
+        String trnLabel
+        String website
+        String email
+        String phone
+        String standardTermsText
+        String bankDetailsText
+        Boolean isFallback
+    }
+    EntityConfiguration {
+        Int id PK
+        Int entityId UK
+        String baseCurrency
+        String timezone
+        Int financialYearStartMonth
+        String defaultPaymentTerms
+        String defaultDeliveryTerms
+        String defaultWarrantyTerms
+        String documentBrandingTemplateRef
+        Int extendedSettingsVersion
+        Json extendedSettingsJson
+        DateTime ownerConfiguredAt
+        Int version
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    Entity ||--o| EntityConfiguration : entity
+    EntityConfigurationAuditLog {
+        Int id PK
+        Int configId
+        Int editedBy
+        String editKind
+        Json changes
+        DateTime createdAt
+    }
+    EntityConfiguration ||--o{ EntityConfigurationAuditLog : config
+    EntityCountry {
+        Int entityId
+        String country
+    }
+    Entity ||--o{ EntityCountry : entity

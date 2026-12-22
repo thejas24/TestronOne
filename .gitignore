@@ -29,6 +29,10 @@ credentials/
 *.db-*
 *.db3
 
+# DB-C04 run-owned test environment directories (apps/api/test-runs/<suite>/<runId>/) —
+# dynamically created/destroyed per test run, never checked in.
+apps/api/test-runs/
+
 # Production and customer data
 data/
 uploads/

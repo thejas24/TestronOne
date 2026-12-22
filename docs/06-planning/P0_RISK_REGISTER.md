@@ -53,6 +53,19 @@ Additional runtime-confirmed-safe findings from this pass (new, not previously i
 
 Full test file: [entityIsolation.test.ts](../../apps/api/security-tests/entityIsolation.test.ts) (not committed to git without further approval, per Sprint 0.2A instructions — see [SESSION_HANDOVER.md](SESSION_HANDOVER.md)).
 
+**DB-C03 closure note (2026-12-13), does not resolve P0-R01:** DB-C03's targeted closure added
+environment-specific session-cookie *namespacing* (`testron.sid.<environment-id>`), so two
+different local/verification environments sharing the browser's `localhost` cookie jar cannot
+read or overwrite each other's session cookie. This is a separate concern from P0-R01, which is
+about two tabs *within the same environment* sharing one session's `activeEntityId` — namespacing
+by environment does nothing to change that per-tab sharing. P0-R01 remains open and unchanged.
+
+**DB-C04 Final Architecture Resolution note (2026-12-13):** `deriveSessionCookieName(environmentId)`
+is unchanged by this round. DB-C03 itself now authorizes through a RUN_SCOPED environment
+(`H-RUNSCOPED`) instead of the previous fixed environment `H`, but `environmentId` is still the
+same real, validated identity either way — the cookie-namespacing property above and P0-R01's own
+open status are both unaffected by which policy type established that identity.
+
 ## P0-002 — RESOLVED LOCALLY (Sprint 0.2B, 2026-12-08)
 
 **Scope limited exclusively to P0-002**, per instruction. P0-003, P0-004, and P0-R01 were explicitly not touched this sprint; P0-004 remains a live defect-reproduction test, P0-003 and P0-R01 remain outstanding.
@@ -662,4 +675,195 @@ round either — none of its four corrections is session or tab-context code.
 `git diff --check`/DB integrity on both ends. Before/after `dev.local.sqlite` checksums
 identical. HEAD remains `9235cf4`. Nothing committed. Stopped again for independent review.
 
+## P0-R06 (new) — DB-C00 test-isolation gap allowed a disposable-suite test file to write into
+## the preserved security database (2026-12-12)
+
+**Risk, as it actually occurred (not hypothetical):** `vitest.security.config.ts`'s own test
+discovery was a broad glob (`include: ["security-tests/**/*.test.ts"]`) plus a hand-maintained
+`exclude` list. When `security-tests/dbC00/dbC00.test.ts` was added (its own disposable-database
+suite, meant to run only under `vitest.dbc00.config.ts`), the `exclude` list was not updated in
+the same step, so one `npm run test:security` invocation picked up `dbC00.test.ts` and ran its
+`beforeAll` fixture — real `Entity`/`NumberingConfiguration`/`NumberingAllocation`/
+`NumberingSequenceState`/`EntityConfiguration`/`EntityConfigurationAuditLog` writes — against
+`crm.security.v3.test.sqlite`, the preserved DB-A security database, instead of its own fresh
+`crm.security.db-c00.test.sqlite`. This is a genuine preservation-boundary violation: a database
+this project treats as "preserved" (not a freely disposable/recreatable one, unlike `dbB`'s and
+`dbC00`'s own databases) received unintended writes from an unrelated test suite.
+
+**What was found and corrected, same session:**
+1. `vitest.security.config.ts` (and, defensively, `vitest.dbb.config.ts`/`vitest.dbc00.config.ts`)
+   changed from a glob-plus-exclude pattern to an explicit, single-file `include` list per suite
+   — see DECISION_LOG.md's matching entry. This removes the actual mechanism of the defect: a
+   new file anywhere under `security-tests/` can no longer be auto-discovered by a config that
+   does not explicitly name it.
+2. The specific stray rows the incident run inserted were identified by direct query
+   (four `Entity` rows with `dbc00`-pattern codes/names, and everything referencing them) and
+   removed in foreign-key-safe order via `sqlite3`, confirmed clean by
+   `PRAGMA integrity_check`/`PRAGMA foreign_key_check` immediately after, and by a subsequent full
+   179/179 `test:security` re-run (which itself further rewrote the database via its own normal,
+   pre-existing wipe-and-reseed fixture cycle — see the limitation below).
+
+**What this does NOT establish, and must not be claimed (per the owner's focused-closure
+instruction, section 2) — recorded here precisely, not minimized or overstated:**
+- **No pre-incident checksum exists.** This project never recorded a SHA-256 (or other) checksum
+  of `crm.security.v3.test.sqlite` before this incident occurred — there was no standing practice
+  of checksumming this particular database between ordinary test runs (unlike `dev.local.sqlite`,
+  which prior sprints did checksum before/after). Without a pre-incident checksum or an
+  independent backup, **it is not possible to prove the database is byte-identical to, or fully
+  restored to, its exact pre-incident state** — only that the specific stray rows this incident is
+  known to have added are now absent, and that `integrity_check`/`foreign_key_check` both pass.
+- **The database has been written to again since the cleanup**, by this project's own normal,
+  pre-existing test lifecycle: `seedSecurityTestData()`'s `beforeAll` wipes and recreates its
+  fixture rows (personas, UAE/India entities, leads, quotations, documents) on every
+  `test:security` run, by design, since Sprint 0.2A — this is not new behaviour introduced by this
+  incident or its correction, but it does mean autoincrement ids have advanced further
+  (e.g. the fixture's own `uae`/`india` `Entity` rows are now ids 11/12, having been 5/6 at one
+  point and lower before that, purely from this database's own normal recreate-every-run
+  lifecycle) and the file's own checksum changes on every run regardless of this incident.
+- **Current state, recorded as of this entry, read-only (no further write performed to produce
+  these numbers):** canonical absolute path
+  `E:\Testron-ONE-Workspace\apps\api\prisma\crm.security.v3.test.sqlite`; current SHA-256
+  `f55860c5ff6b100108507a3649144abbc2e1ee111a03805124fc858fee62acd9`; no `-wal`, `-shm`, or
+  `-journal` sidecar files present (fully checkpointed, single-file state); `PRAGMA
+  integrity_check` → `ok`; `PRAGMA foreign_key_check` → no violations; `Entity` table contains
+  exactly 2 rows (`uae`, `india`, ids 11/12 — the fixture's own real entities, no `dbc00`-pattern
+  code present); `NumberingConfiguration`/`NumberingAllocation`/`NumberingSequenceState`/
+  `EntityConfiguration`/`EntityConfigurationAuditLog` all contain 0 rows (this fixture's own
+  `seedSecurityTestData()` never writes to these four tables, so 0 is the expected steady state,
+  not merely "stray rows absent"). This is the state as of the last `test:security` run performed
+  before this focused-closure instruction's "discontinue writable testing" directive took effect;
+  **no further write to this file has been or will be performed** without separate owner
+  authorization.
+- **Data sensitivity**: every row in this database, including the incident's stray rows, is
+  synthetic fixture data under `@security-test.invalid` emails and fictional entity codes — this
+  is not, and must not be characterized as, real customer data loss.
+
+**Status: OPEN, not resolved.** The preservation-boundary violation itself is corrected (cause
+fixed, known stray rows removed, integrity verified); the inability to prove byte-identical
+restoration is a permanent evidentiary limitation of this incident, not something further
+cleanup can fix retroactively. No further write to `crm.security.v3.test.sqlite` is authorized
+pending owner decision on whether a going-forward checksum baseline should be established for it
+(mirroring `dev.local.sqlite`'s own existing practice).
+
 Status: **REVIEW_PENDING.** HEAD remains `9235cf4`. No commit made.
+
+**DB-C02 note (2026-12-13), does not resolve P0-R06:** DB-C02 (REVIEW_PENDING — see
+IMPLEMENTATION_STATUS_REGISTER.md and SESSION_HANDOVER.md) added a single environment registry
+(`environmentRegistry.cjs`) plus a fail-closed TypeScript path/filesystem-identity guard
+(`databasePathGuard.ts`) consulted by every dev/test entry point this session touched. Had that
+registry and guard existed at the time, the specific mechanism of this incident — a test suite's
+own config silently writing into `crm.security.v3.test.sqlite` instead of its intended disposable
+target — is a materially different class of mistake (test-discovery `include`/`exclude` scope,
+not a `DATABASE_URL`/path resolution error) and is **not** claimed to be prevented by DB-C02's
+guard; the two are separate defenses for separate failure modes, and this entry's "no further
+write... pending owner decision" restriction is unaffected and still in force.
+`crm.security.v3.test.sqlite`'s checksum was re-confirmed identical
+(`f55860c5ff6b100108507a3649144abbc2e1ee111a03805124fc858fee62acd9`) throughout DB-C02's work.
+
+**DB-C04 note (2026-12-13) — a new risk found and closed, not previously tracked:** during
+DB-C04's mandatory existing-suite integration, direct inspection found `src/lib/mailer.ts`'s
+`smtpConfigured()` was presence-only (checked only that `SMTP_HOST`/`SMTP_USER`/`SMTP_PASS`
+were non-empty), with no environment-level check at all — a local-development `.env` with a
+reminders/release/enquiry email flag enabled and synthetic-looking SMTP values present would
+have genuinely attempted a real outbound send, nothing in the application itself stopped it.
+Fixed: `smtpConfigured()` now also requires `process.env.NODE_ENV === "production"`. This was
+not previously a tracked P0 risk; it is recorded here as closed on fix, with a test
+(`security-tests/dbC04/dbC04ProhibitedIntegrationRefusal.test.ts`) demonstrating refusal with
+full synthetic credentials present. P0-R01 is unaffected by this entry — the new cross-session
+CSRF-secret-binding test added alongside this (`security-tests/entityIsolation.test.ts`) is
+reasoning in support of DB-C03's own cookie-namespacing fix, not a claim that P0-R01 itself is
+resolved; it remains open exactly as DB-C03's own section above states.
+
+**DB-C04 Final Evidence Closure note (2026-12-13) — the same risk area reopened and closed more
+strongly:** the `NODE_ENV === "production"` fix above was itself still gated by a second,
+independent caller-controlled flag (`EXTERNAL_DELIVERY_AUTHORIZED`), which direct inspection
+confirmed was just another ordinary environment variable — not tied to anything the application
+had actually verified about its own running environment. Fixed: `smtpConfigured()` now instead
+requires the positively-validated environment identity `runStartupDatabaseGate()` establishes at
+startup (`src/lib/validatedEnvironment.ts`) to resolve, in the registry (`environmentRegistry.cjs`
+via `environmentRegistryAccess.ts`), to an environment whose own `permissions.externalDelivery`
+is explicitly `true`. No environment defined today sets this, including "G" (the still-
+unauthorized future-production placeholder), and the validated identity is never set inside an
+ordinary test run — so no currently authorized local-development or disposable test environment
+can activate real delivery under any combination of `NODE_ENV`, feature flags, or environment
+variables. Confirmed by a fresh full regression (465/465) and the updated
+`dbC04ProhibitedIntegrationRefusal.test.ts` cases after this change.
+
+**DB-C04 Independent Source Review note (2026-12-13) — transport-level enforcement added, one
+level deeper than the registry check above:** a second independent review directly executed
+`sendMail()` and found it created a transport and attempted delivery unconditionally, trusting
+every caller to have already checked `smtpConfigured()` first — the registry-backed check above
+was real and correct, but was not itself enforced at the one place a transport is actually
+constructed. `sendMail()` now calls `smtpConfigured()` itself and throws, before constructing
+any transport, if authorization is absent. No new environment-variable override was
+introduced — the same validated-environment-identity mechanism is reused, enforced at one
+additional point. New mocked-transport tests prove `nodemailer.createTransport` is never
+reached when unauthorized.
+
+## P0-R07 (new, closed on fix) — abandoned run-owned environments retained authorization
+(DB-C04 Independent Source Review, 2026-12-13)
+
+A second independent review directly executed `assertRunOwnedDatabaseConfigured()`/
+`assertRunScopedStartupAuthorization()` in an isolated scratch environment and reproduced: a
+child process creates a genuine run-owned environment, exits without cleanup, its pid is
+confirmed no longer running, and the abandoned run was still accepted by the authorization
+guard. The guard checked only structural identity (an OWNER.json marker plus the central
+append-only registry entry's cross-check, both already DB-C04's own corrections) and never
+checked whether the owning process was still alive at all — not "an imperfect liveness check,"
+but no check of that kind whatsoever.
+
+**Fixed:** `scripts/lib/runOwnedEnvironment.cjs` gained `getProcessStartTimeMs(pid)` (the OS's
+own record of a process's start time — PowerShell `Get-Process` on Windows, `/proc/<pid>/stat`
+on POSIX; any failure returns `null`, never a false "alive") and `verifyLiveOwnership(marker)`,
+which requires both `isPidAlive(marker.pid)` AND a current start time matching the one recorded
+once, at creation, in the run's own marker (`ownerStartTimeMs`). This specifically defeats PID
+reuse: a reused pid is reported "alive" by a bare existence check, but it receives a brand-new
+OS-recorded start time the instant a different process is assigned that pid number, so the
+comparison fails and the run is correctly treated as abandoned. A marker with no recorded start
+time (predates this fix) or an undeterminable start time fails closed, never open. Wired into
+the single shared authorization path every suite and real application startup
+(`assertRunScopedStartupAuthorization`) goes through. `listAbandonedRuns()` (still read-only,
+never deletes) now uses the same mechanism, which also resolves the previously-noted `EPERM`-
+as-alive limitation for that inventory tool as a side effect (an `EPERM` pid's start time
+cannot normally be queried either, so it now also fails closed and is correctly reported
+abandoned). No automatic garbage-collection system was added. Confirmed resolved by direct,
+faithful reproduction tests (owner-exits-without-cleanup using a genuinely-exited child
+process's own dead pid; a controlled PID-reuse simulation; a stale registry entry) in
+`security-tests/dbC04/dbC04IndependentReviewCorrections.test.ts`, not merely re-asserted.
+
+## P0-R08 (new, closed on fix) — filesystem aliases bypassed run-scoped authorization
+(DB-C04 Independent Source Review, 2026-12-13)
+
+The same review independently created synthetic symlink and hard-link database/upload-root
+aliases and confirmed both were accepted by the run-scoped authorization guard
+(`testRunEnvironment.ts`), which had no filesystem-alias protection of any kind — unlike the
+STATIC registry path (`databasePathGuard.ts`), which already had some, but whose own hard-link
+claim was also found to be factually incorrect (`realpath()` resolves symlink chains only; a
+hard link's own realpath is simply itself, so the prior code could never have caught one).
+
+**Fixed:** `databasePathGuard.ts`'s leaf-alias check now additionally rejects a database or
+sidecar file with more than one hard link (`nlink > 1`), and its misleading comment was
+corrected. A new shared `assertNoFilesystemAliasing(targetPath, root, options)` combines the
+ancestor-reparse-point check with the corrected leaf-alias check into one implementation, now
+applied identically to both the STATIC path (`validateDatabaseUrl`/`validateUploadRoot`) and
+the RUN_SCOPED path (`assertPreConnectRunOwnership`/`assertUploadRootBelongsToRun`/
+`assertRunOwnedDatabaseConfigured`) — one function, not two divergent ones. Confirmed resolved
+by direct tests creating real hard-linked database files and symlinked ancestor directories
+against the actual run-owned guard, plus new hard-link/upload-root-symlink tests against the
+STATIC guard.
+
+**DB-C05 note (2026-12-14): P0-R01, P0-R04, P0-R05, P0-R06 all preserved, unchanged, untouched.**
+DB-C05 (configuration-initialization only) added no HTTP route, no session/entity-context
+change, no quotation/pipeline logic change, and no test-isolation mechanism of its own — it
+reuses the existing DB-C03/DB-C04 run-owned + capability-token authorization and schema-identity
+verification exactly as they are. None of the four risks above are within its scope, and none
+of its new code paths interacts with any of them.
+
+**DB-C06 note (2026-12-14): P0-R01, P0-R04, P0-R05, P0-R06 all preserved, unchanged, untouched.**
+DB-C06 (administrator provisioning only, against run-owned disposable databases with synthetic
+credentials this phase) added no HTTP route, no session/entity-context change, no quotation/
+pipeline logic change, and reuses the existing DB-C03/DB-C04/DB-C05 run-owned + capability-token
+authorization and schema-identity verification exactly as they are, plus one additive Prisma
+model with no column change to any existing table. None of the four risks above are within its
+scope, and none of its new code paths interacts with any of them. No real owner credential was
+collected or handled anywhere in this phase.

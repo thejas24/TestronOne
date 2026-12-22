@@ -1,0 +1,12 @@
+erDiagram
+    UserEntityAccess {
+        Int userId
+        Int entityId
+    }
+    User ||--o{ UserEntityAccess : user
+    Entity ||--o{ UserEntityAccess : entity
+    UserModuleGrant {
+        Int userId
+        String module
+    }
+    User ||--o{ UserModuleGrant : user

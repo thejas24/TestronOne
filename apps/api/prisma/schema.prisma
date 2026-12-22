@@ -33,9 +33,242 @@ model Entity {
   isFallback        Boolean            @default(false)
   countries         EntityCountry[]
   leads             Lead[]
+  companies         Company[]
+  enquiries         Enquiry[]
   userAccess           UserEntityAccess[]
   products             Product[]
   reminderDigestSends  ReminderDigestSend[]
+  permissionAuditLogs  PermissionAuditLog[]
+  configuration        EntityConfiguration?
+  numberingConfigurations NumberingConfiguration[]
+  numberingSequenceStates NumberingSequenceState[]
+  numberingAllocations    NumberingAllocation[]
+  masterListEntries    MasterList[]
+}
+
+/// DB-B01: structured, versioned entity configuration — separate from `Entity`'s own
+/// identity/legal fields above, which stay as-is (not duplicated here). Only fields the owner
+/// can safely set today are structured columns; `extendedSettingsJson` is a validated,
+/// versioned escape hatch for flexible settings ONLY — never a substitute for a structured
+/// column once a setting is business-critical (per the master plan's explicit instruction).
+/// Banking configuration is deliberately NOT modeled here: no real owner-entered bank details
+/// exist yet, and inventing fields for them is explicitly prohibited — tracked as a DB-C/DB-D
+/// follow-up pending the owner's own data and a separate approval, not silently added.
+model EntityConfiguration {
+  id                          Int       @id @default(autoincrement())
+  entityId                    Int       @unique
+  entity                      Entity    @relation(fields: [entityId], references: [id])
+  baseCurrency                String?
+  timezone                    String?
+  /// 1-12; null until the owner sets it (no invented default fiscal year).
+  financialYearStartMonth     Int?
+  defaultPaymentTerms         String    @default("")
+  defaultDeliveryTerms        String    @default("")
+  defaultWarrantyTerms        String    @default("")
+  documentBrandingTemplateRef String    @default("")
+  extendedSettingsVersion     Int       @default(1)
+  extendedSettingsJson        Json?
+  /// Null until the owner has explicitly saved configuration at least once — lets
+  /// initialization code tell "never configured" apart from "configured with falsy/empty
+  /// values," so repeated initialization never overwrites an owner-entered value.
+  ownerConfiguredAt            DateTime?
+  /// DB-B-Corrections §5: optimistic-concurrency guard, same `version` pattern `Company` already
+  /// uses — `upsertEntityConfiguration`'s caller may pass `expectedVersion` to reject a save
+  /// against a row a concurrent edit has already advanced, instead of silently overwriting it.
+  version                      Int       @default(1)
+  createdAt                    DateTime  @default(now())
+  updatedAt                    DateTime  @updatedAt
+
+  auditLogs EntityConfigurationAuditLog[]
+}
+
+model EntityConfigurationAuditLog {
+  id        Int                 @id @default(autoincrement())
+  configId  Int
+  config    EntityConfiguration @relation(fields: [configId], references: [id], onDelete: Cascade)
+  editedBy  Int
+  editKind  String
+  changes   Json
+  createdAt DateTime            @default(now())
+
+  @@index([configId])
+}
+
+/// DB-B02: the configurable, entity-scoped numbering engine. Deliberately separate from the
+/// existing flat `NumberSequence` (Lead/quotation numbering, unchanged — see numberSequence.ts)
+/// and from each business record's own immutable `id` / human-readable `reference` columns
+/// (already separated by the existing schema, e.g. `Company.id` vs `Company.reference`). Only
+/// one configuration may be `active` per (entityId, documentType) at a time — enforced by a
+/// partial unique index in crm_p0_db_initial_constraints.sql, since Prisma's schema language
+/// cannot express it. A new version is inserted and the previous one deactivated in the same
+/// transaction; already-assigned references are never renumbered.
+model NumberingConfiguration {
+  id           Int      @id @default(autoincrement())
+  entityId     Int
+  entity       Entity   @relation(fields: [entityId], references: [id])
+  /// Extensible by configuration, not by code: "company" | "enquiry" | "opportunity" |
+  /// "sales_order" today; a future document type needs a new row, not a new engine.
+  documentType String
+  prefix       String
+  suffix       String   @default("")
+  padding      Int      @default(6)
+  /// "none" | "year" | "month" — which period the sequence resets on.
+  periodType   String   @default("none")
+  /// "never" | "yearly" | "monthly" — documented policy; must match periodType.
+  resetPolicy  String   @default("never")
+  version      Int      @default(1)
+  active       Boolean  @default(true)
+  createdBy    Int
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  allocations NumberingAllocation[]
+
+  @@index([entityId, documentType, active])
+  /// DB-B-Corrections §3: configuration versions are unique within (entityId, documentType) —
+  /// `setNumberingConfiguration`'s own previous-version-plus-one logic is the only writer of
+  /// `version`, but this constraint makes that invariant a database guarantee too, not only an
+  /// application convention.
+  @@unique([entityId, documentType, version])
+  /// DB-C00 item 10: composite candidate key `NumberingAllocation` references via its own
+  /// (entityId, documentType, configId) foreign key, so the database itself rejects an
+  /// allocation whose `configId` points at a configuration for a different entity or document
+  /// type — the bare `configId -> id` FK alone could not express that constraint.
+  @@unique([entityId, documentType, id])
+}
+
+/// DB-B-Corrections §3: an immutable, append-only registry of every reference this engine has
+/// ever actually allocated — the uniqueness proof `allocateNumberingReference`'s plain counter
+/// increment could not provide on its own, since a later configuration change (prefix/suffix/
+/// padding/period change) could otherwise reconstruct a string a prior configuration had already
+/// issued. A row here is never updated or deleted by application code (no `update`/`delete`
+/// call exists against this model anywhere in `numberingEngine.ts`); the `@@unique` on
+/// `(entityId, documentType, reference)` is the actual uniqueness guarantee — not the running
+/// counter alone — enforced at allocation time, inside the same transaction as the counter
+/// increment and the caller's own business-record insert.
+model NumberingAllocation {
+  id            Int      @id @default(autoincrement())
+  entityId      Int
+  entity        Entity   @relation(fields: [entityId], references: [id])
+  documentType  String
+  periodKey     String   @default("")
+  reference     String
+  sequenceValue Int
+  configId      Int
+  /// DB-C00 item 10: a composite foreign key into `NumberingConfiguration`'s own
+  /// (entityId, documentType, id) candidate key, not a bare `configId -> id` relation — the
+  /// bare form could not express that the referenced configuration must belong to the SAME
+  /// entity and document type this allocation is for. This is a real, enforced database
+  /// constraint (verified against the generated SQLite schema), not an application-level
+  /// convention: an insert whose `configId` names a configuration for a different entity or
+  /// document type now fails the foreign-key check rather than silently succeeding.
+  config        NumberingConfiguration @relation(fields: [entityId, documentType, configId], references: [entityId, documentType, id])
+  allocatedAt   DateTime @default(now())
+
+  @@unique([entityId, documentType, reference])
+  @@index([entityId, documentType, periodKey])
+}
+
+/// DB-B02: sequence state, kept separate from `NumberingConfiguration` so a configuration
+/// change (prefix/padding/format) never rewrites or resets an already-advancing counter.
+/// `periodKey` is "" for `periodType: "none"`, else the zoned year ("2026") or year-month
+/// ("2026-12") the counter applies to — a new period gets its own row at 0, never reusing or
+/// resetting another period's row.
+model NumberingSequenceState {
+  id           Int      @id @default(autoincrement())
+  entityId     Int
+  entity       Entity   @relation(fields: [entityId], references: [id])
+  documentType String
+  periodKey    String   @default("")
+  currentValue Int      @default(0)
+  updatedAt    DateTime @updatedAt
+
+  @@unique([entityId, documentType, periodKey])
+}
+
+/// DB-B03: a single generic, extensible master-list table for the simple reference categories
+/// (country, currency, industry, companyClassification, registrationType, addressPurpose,
+/// contactRole, lossReason, commercialTerm) — deliberately one table, not eleven, since each
+/// category is the same shape (code/label/order/active) and a speculative dedicated table per
+/// category would be over-engineering for a foundation phase. `entityId: null` is a global
+/// record; a non-null `entityId` is an entity-specific addition/override. Deactivating a row
+/// (never deleting one a transaction already references) preserves historical meaning — see
+/// `active`. A row is never deleted here; retirement is `active = false` only.
+model MasterList {
+  id        Int      @id @default(autoincrement())
+  category  String
+  code      String
+  label     String
+  entityId  Int?
+  entity    Entity?  @relation(fields: [entityId], references: [id])
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  metadata  Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([category, code, entityId])
+  @@index([category])
+  @@index([entityId])
+}
+
+/// DB-B03: the exact, owner-approved three primary requirement categories and five
+/// questionnaire-form mappings (REQ-CRM-07.x groundwork) — kept as explicit, named models
+/// rather than rows in the generic `MasterList` above, because this content is specifically
+/// approved (not a generic configurable list) and because subcategory relationships
+/// ("Custom Machinery" / "Process Development and R&D" are subcategories of "New Machinery")
+/// need real foreign keys. The full questionnaire-upload gating workflow is explicitly NOT
+/// implemented here — that is CRM-P4; this is only the mapping data it will depend on.
+model RequirementCategory {
+  id        Int      @id @default(autoincrement())
+  code      String   @unique
+  label     String
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+
+  subcategories         RequirementSubcategory[]
+  questionnaireMappings QuestionnaireMapping[]
+}
+
+model RequirementSubcategory {
+  id         Int                  @id @default(autoincrement())
+  categoryId Int
+  category   RequirementCategory  @relation(fields: [categoryId], references: [id])
+  code       String
+  label      String
+  sortOrder  Int                  @default(0)
+  active     Boolean              @default(true)
+
+  questionnaireMappings QuestionnaireMapping[]
+
+  @@unique([categoryId, code])
+  /// DB-B-Corrections §6: referenced side of the composite FK below, same pattern as
+  /// `CompanyFacility`/`CompanyTaxRegistration` already use for their own optional composite
+  /// children — lets `QuestionnaireMapping` pin its subcategory to a specific category, not just
+  /// any subcategory row that happens to share an id.
+  @@unique([categoryId, id])
+}
+
+/// DB-B-Corrections §6: `categoryId`/`subcategoryId` used to be two independent foreign keys, so
+/// a mapping's subcategory could silently belong to a different category than the mapping's own
+/// `categoryId`. The composite FK below (`[categoryId, subcategoryId] -> [categoryId, id]` on
+/// `RequirementSubcategory`) makes that combination impossible at the database level: a
+/// `subcategoryId` can only resolve against the row whose own `categoryId` matches this row's
+/// `categoryId`. `subcategoryId: null` still means "no subcategory" (the composite FK is not
+/// evaluated when any of its columns is null), preserving the optional association.
+model QuestionnaireMapping {
+  id            Int                     @id @default(autoincrement())
+  formCode      String                  @unique
+  title         String
+  categoryId    Int
+  category      RequirementCategory     @relation(fields: [categoryId], references: [id])
+  subcategoryId Int?
+  subcategory   RequirementSubcategory? @relation(fields: [categoryId, subcategoryId], references: [categoryId, id])
+  sortOrder     Int                     @default(0)
+  active        Boolean                 @default(true)
+  createdAt     DateTime                @default(now())
+
+  @@index([categoryId])
 }
 
 model EntityCountry {
@@ -85,13 +318,310 @@ model User {
   entityAccess         UserEntityAccess[]
   moduleGrants         UserModuleGrant[]
   preparedQuotations   Quotation[]          @relation("QuotationPreparer")
+  ownedCompanies       Company[]            @relation("CompanyOwner")
   reminderDigestSends  ReminderDigestSend[]
+  provisioningAuditLogs AdministratorProvisioningAuditLog[]
+  permissionAuditActed   PermissionAuditLog[] @relation("PermissionAuditActor")
+  permissionAuditTargeted PermissionAuditLog[] @relation("PermissionAuditTarget")
+}
+
+/// SPEC-0002-ADD-002 (owner-approved 2026-12-22): append-only permission-change history.
+/// Foreign keys are RESTRICT, never CASCADE, so a user or entity with history cannot be hard-
+/// deleted (users are deactivated). Rows are never updated or deleted: triggers in
+/// crm_p0_db_initial_constraints.sql reject UPDATE, DELETE and INSERT OR REPLACE, and reject
+/// unknown `scope`/`action` values (Prisma cannot express CHECK constraints). Written in the
+/// same transaction as the permission change it records. Nothing here writes a secret.
+model PermissionAuditLog {
+  id           Int      @id @default(autoincrement())
+  occurredAt   DateTime @default(now())
+  actorUserId  Int
+  actor        User     @relation("PermissionAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  targetUserId Int?
+  target       User?    @relation("PermissionAuditTarget", fields: [targetUserId], references: [id], onDelete: Restrict)
+  entityId     Int?
+  entity       Entity?  @relation(fields: [entityId], references: [id], onDelete: Restrict)
+  /// user | role | entity | module | operation | record | field | delegation
+  scope        String
+  /// grant | revoke | change | delegate | undelegate
+  action       String
+  subject      String
+  previousValue Json?
+  newValue     Json?
+  reason       String?
+
+  @@index([targetUserId, occurredAt])
+  @@index([entityId, occurredAt])
+  @@index([actorUserId, occurredAt])
+  @@index([scope, action])
+}
+
+/// DB-C06.6 — the provisioning audit record for the administrator-bootstrap operation.
+/// `editedBy` deliberately carries NO foreign key (same shape as `EntityConfigurationAuditLog`
+/// above): an automated system bootstrap's acting "editor" is `SYSTEM_INIT_ACTOR_ID` (0), which
+/// is never a real `User.id` — a true FK on this column would make writing that documented
+/// sentinel a constraint violation. `userId` DOES carry a real foreign key: by the time this row
+/// is written (the last step inside the provisioning transaction), the administrator it
+/// documents already exists earlier in that same transaction, so the FK adds a genuine integrity
+/// guarantee at no cost, and the two writes commit or roll back together either way. `changes`
+/// never contains a password or password hash (enforced by the provisioning service, not by this
+/// schema) — only non-secret facts (role, granted entity codes).
+model AdministratorProvisioningAuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  editedBy  Int
+  editKind  String
+  changes   Json
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+/// CRM-P0-DB (DB-A04): Company master. Independent per selling Entity — the same real-world
+/// customer appears as two separate Company rows if it transacts with both UAE and India, by
+/// deliberate owner decision (no cross-entity customer master). `parentCompanyId` is same-entity
+/// only, enforced by the database itself: the relation below references Company's own
+/// (entityId, id) compound key using this row's OWN entityId column for both purposes, so a
+/// parent in a different entity is a foreign-key violation, not an application-only check.
+model Company {
+  id              Int       @id @default(autoincrement())
+  entityId        Int
+  entity          Entity    @relation(fields: [entityId], references: [id])
+  /// Immutable once allocated (DB-B02's numbering engine issues this; never rewritten).
+  reference       String
+  legalName       String
+  tradingName     String    @default("")
+  /// Lowercased/trimmed form of legalName+tradingName, for duplicate-detection matching only —
+  /// never displayed in place of the original strings.
+  normalizedName  String
+  industry        String    @default("")
+  country         String    @default("")
+  website         String    @default("")
+  phone           String    @default("")
+  email           String    @default("")
+  classification  String    @default("prospect")
+  ownerId         Int
+  owner           User      @relation("CompanyOwner", fields: [ownerId], references: [id])
+  parentCompanyId Int?
+  parentCompany   Company?  @relation("CompanyParent", fields: [entityId, parentCompanyId], references: [entityId, id])
+  childCompanies  Company[] @relation("CompanyParent")
+  archivedAt      DateTime?
+  archivedBy      Int?
+  archiveReason   String?
+  createdBy       Int
+  createdAt       DateTime  @default(now())
+  updatedBy       Int?
+  updatedAt       DateTime  @updatedAt
+  /// Optimistic-concurrency version (REQ-CRM-01.10) — incremented on every update; a write
+  /// whose expected version no longer matches must be rejected, not silently overwritten.
+  version         Int       @default(1)
+
+  addresses           CompanyAddress[]
+  facilities          CompanyFacility[]
+  contacts            CompanyContact[]
+  taxRegistrations    CompanyTaxRegistration[]
+  complianceDocuments CompanyComplianceDocument[]
+  auditLogs           CompanyAuditLog[]
+  leads               Lead[]
+  enquiries           Enquiry[]
+
+  @@unique([entityId, id])
+  @@unique([entityId, reference])
+  @@index([entityId])
+  @@index([entityId, normalizedName])
+  @@index([ownerId])
+}
+
+/// DB-A04: typed, per-purpose address. "At most one default per purpose per company" is NOT
+/// expressible as a plain Prisma `@@unique` (it is a partial constraint — only rows with
+/// `isDefault = true` must be unique per (companyId, purpose)); it is enforced instead by a
+/// SQLite partial unique index added via custom SQL in the initial creation script (DB-A01),
+/// and this must be verified with an explicit negative-insert test, not assumed from this
+/// schema file alone.
+model CompanyAddress {
+  id         Int      @id @default(autoincrement())
+  companyId  Int
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  purpose    String
+  line1      String   @default("")
+  line2      String   @default("")
+  city       String   @default("")
+  state      String   @default("")
+  country    String   @default("")
+  postalCode String   @default("")
+  isDefault  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, purpose])
+}
+
+/// DB-A04: a physical installation/manufacturing site, distinct from a billing/shipping
+/// address record — may exist without any CompanyAddress row, per the master plan's explicit
+/// "Facility: separate physical installation/manufacturing site" requirement.
+model CompanyFacility {
+  id         Int      @id @default(autoincrement())
+  companyId  Int
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name       String
+  line1      String   @default("")
+  line2      String   @default("")
+  city       String   @default("")
+  state      String   @default("")
+  country    String   @default("")
+  postalCode String   @default("")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  contacts CompanyContact[]
+
+  @@unique([companyId, id])
+  @@index([companyId])
+}
+
+/// DB-A04: a contact must belong to the SAME company as any facility it references — enforced
+/// by the database itself via the compound FK below (companyId, facilityId) against
+/// CompanyFacility's own (companyId, id) compound key, not by an application-only check. "At
+/// most one isPrimary per company" is a partial constraint, same caveat as CompanyAddress
+/// above — enforced via custom SQL, verified with a negative-insert test, not a plain
+/// `@@unique`.
+model CompanyContact {
+  id           Int      @id @default(autoincrement())
+  companyId    Int
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  facilityId   Int?
+  facility     CompanyFacility? @relation(fields: [companyId, facilityId], references: [companyId, id])
+  name         String
+  role         String   @default("")
+  department   String   @default("")
+  email        String   @default("")
+  phone        String   @default("")
+  active       Boolean  @default(true)
+  isPrimary    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([companyId])
+  @@index([companyId, facilityId])
+}
+
+/// DB-A04: repeatable tax/legal registration. Uniqueness-by-(type, number, jurisdiction) is a
+/// business-rule decision deliberately NOT encoded here as a blanket `@@unique` — the master
+/// plan requires this to be explicitly decided and documented per registration type, not
+/// assumed globally unique (a shared registration number can be legitimate depending on type
+/// and jurisdiction). That decision is an open item for this phase (see the DB-A exit report).
+model CompanyTaxRegistration {
+  id           Int       @id @default(autoincrement())
+  companyId    Int
+  company      Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  type         String
+  number       String
+  country      String    @default("")
+  jurisdiction String    @default("")
+  issuedAt     DateTime?
+  expiresAt    DateTime?
+  verified     Boolean   @default(false)
+  verifiedAt   DateTime?
+  verifiedBy   Int?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  complianceDocuments CompanyComplianceDocument[]
+
+  @@unique([companyId, id])
+  @@index([companyId])
+  @@index([companyId, type])
+}
+
+/// DB-A04: supporting document for a tax/legal registration — mirrors LeadDocument's existing
+/// safe staged-upload pattern (store file, then authorize+persist in one transaction); DB-A
+/// does not implement the upload route itself (CRM-P1 scope), only the storage shape.
+model CompanyComplianceDocument {
+  id             Int                     @id @default(autoincrement())
+  companyId      Int
+  company        Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  // DB-A corrections (independent review item 3): same-company composite FK — two
+  // independently-valid foreign keys (companyId, registrationId) do not by themselves prove
+  // the registration belongs to the same company as this document. Mirrors
+  // CompanyContact/CompanyFacility's existing pattern above.
+  registrationId Int?
+  registration   CompanyTaxRegistration? @relation(fields: [companyId, registrationId], references: [companyId, id])
+  originalName   String
+  storedName     String
+  path           String
+  mimeType       String
+  size           Int
+  uploadedBy     Int
+  createdAt      DateTime                @default(now())
+
+  @@index([companyId])
+  @@index([registrationId])
+}
+
+/// DB-A04: company-field change history — same mechanism as EditAuditLog, different target
+/// (REQ-CRM-01.9 / REQ-ENT-09's shared disposition).
+model CompanyAuditLog {
+  id        Int      @id @default(autoincrement())
+  companyId Int
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  editedBy  Int
+  editKind  String
+  changes   Json
+  createdAt DateTime @default(now())
+
+  @@index([companyId])
+}
+
+/// CRM-P0-DB (DB-A05): minimal unqualified intake. An Enquiry may exist without a Company (per
+/// the owner's explicit "An unqualified Enquiry can exist without a Company" decision); the raw
+/// submitted payload is frozen at `rawPayload`, never mutated after intake. Qualification into
+/// a Lead (CRM-P2 workflow) is not implemented by DB-A — only the storage shape and the
+/// `qualifiedLeadId` link it will eventually use.
+model Enquiry {
+  id                Int       @id @default(autoincrement())
+  entityId          Int
+  entity            Entity    @relation(fields: [entityId], references: [id])
+  companyId         Int?
+  company           Company?  @relation(fields: [entityId, companyId], references: [entityId, id])
+  sourceName        String    @default("")
+  sourceCompanyName String    @default("")
+  sourceEmail       String    @default("")
+  sourcePhone       String    @default("")
+  sourceCountry     String    @default("")
+  /// Frozen as-submitted payload — never mutated after intake, regardless of later edits
+  /// anywhere else in the system.
+  rawPayload        Json
+  status            String    @default("new")
+  // Same-entity composite FK (mirrors `company` above): a qualified Lead must belong to the
+  // same entity as the Enquiry that qualified it. `qualifiedLeadId` keeps its own `@unique` —
+  // a Lead may be qualified by at most one Enquiry, independent of this entity-scoping.
+  qualifiedLeadId   Int?      @unique
+  qualifiedLead     Lead?     @relation(fields: [entityId, qualifiedLeadId], references: [entityId, id])
+  submittedAt       DateTime  @default(now())
+  createdAt         DateTime  @default(now())
+
+  @@unique([entityId, qualifiedLeadId])
+  @@index([entityId])
+  @@index([status])
 }
 
 model Lead {
   id                       Int             @id @default(autoincrement())
   entityId                 Int
   entity                   Entity          @relation(fields: [entityId], references: [id])
+  /// CRM-P0-DB (DB-A, item 1): every qualified Lead requires a valid, active, same-entity
+  /// Company — enforced at the database level, NOT NULL plus the compound FK below
+  /// (entityId, companyId) against Company's own (entityId, id) key, not application-only.
+  /// All Lead-creation callers were adapted in the same pass this column was made required:
+  /// `leads.ts`'s manual-create route now requires and re-validates a `companyId` inside its
+  /// authorization transaction (gated with a clear 503 while no Company-picker UI exists —
+  /// CRM-P1); CSV import (`leadImport.ts`) is explicitly gated off (no Company-matching
+  /// capability exists yet); the public website-enquiry route (`publicEnquiries.ts`) no
+  /// longer creates a Lead at all — it persists a minimal `Enquiry` instead, which has its
+  /// own, optional, companyId. Synthetic fixtures create a real same-entity Company first.
+  companyId                Int
+  company                  Company         @relation(fields: [entityId, companyId], references: [entityId, id])
   leadNumber               String          @unique
   customerName             String
   companyName              String
@@ -124,8 +654,9 @@ model Lead {
   documents                LeadDocument[]
   editAuditLogs            EditAuditLog[]
   quotations               Quotation[]
-  quotationRevisionSnapshots QuotationRevisionSnapshot[]
+  qualifiesFromEnquiry      Enquiry?
 
+  @@unique([entityId, id])
   @@index([status])
   @@index([ownerId])
   @@index([entityId])
@@ -185,6 +716,8 @@ model LeadDocument {
   documentType      String   @default("quote")
   quotationRevision Int?
   createdAt         DateTime @default(now())
+  /// Owner-editable details of the file (SPEC-0004 documents table). Empty string when none.
+  description       String   @default("")
 
   @@index([leadId])
 }
@@ -225,7 +758,18 @@ model EditAuditLog {
 
 model Quotation {
   id              Int                 @id @default(autoincrement())
-  leadId          Int                 @unique
+  /// CRM-P0-DB (DB-A06): the `@unique` previously on this column forced exactly one Quotation
+  /// row per Lead, which is incompatible with "multiple independent quotations per lead"
+  /// (REQ-CRM-11, scheduled CRM-P6). Removed — schema now supports it. **Application behaviour
+  /// is UNCHANGED by this schema edit alone**: the app still only ever creates/maintains one
+  /// Quotation row per Lead today (`createQuotationRevision.ts`'s `bumpReleasedQuote` mutates
+  /// the existing row's `revision` field in place; it does not create a second row). The four
+  /// callers that relied on `leadId` being `@unique` (`findUnique({where:{leadId}})`, which
+  /// requires an actual unique field) are converted to `findFirst` with the identical `where`
+  /// clause in this same increment — a mechanical, behavior-preserving change today, since at
+  /// most one row ever exists; CRM-P6 is responsible for the actual multi-quote creation UI/API
+  /// and for rejecting ambiguity (409) once more than one row can genuinely exist per lead.
+  leadId          Int
   quotationNumber String              @unique
   revision        Int
   status          String
@@ -270,8 +814,10 @@ model Quotation {
   updatedAt       DateTime            @updatedAt
   lead            Lead                @relation(fields: [leadId], references: [id], onDelete: Cascade)
   lineItems       QuotationLineItem[]
+  revisionSnapshots QuotationRevisionSnapshot[]
 
   @@index([status])
+  @@index([leadId])
 }
 
 model QuotationLineItem {
@@ -295,8 +841,22 @@ model QuotationLineItem {
 /// Commercial freeze of a released quotation revision (Phase 43). Not full documentContent.
 model QuotationRevisionSnapshot {
   id                Int      @id @default(autoincrement())
-  leadId            Int
-  lead              Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  /// CRM-P0-DB (DB-A, item 4): identity was previously `(leadId, revision)` alone — incorrect
+  /// once a Lead can have more than one independent Quotation (CRM-P6, REQ-CRM-11): two
+  /// independent quotations for the same lead could each have their own "revision 1", which
+  /// `(leadId, revision)` cannot tell apart. `quotationId` is the real identity column — unique
+  /// together with `revision`.
+  ///
+  /// DB-A corrections (independent review item 4): a prior pass kept a *second*, independent
+  /// `leadId` FK on this row "as a denormalized convenience column" — but verified against
+  /// every actual consumer (quotationChanges.ts, submitQuotation.ts,
+  /// migrateQuotationRevisionSnapshots.ts), nothing ever read it; it only ever got written.
+  /// An independent `leadId` FK is a second, uncoordinated ownership source: nothing stopped it
+  /// from drifting from `quotation.leadId`. Removed entirely rather than given its own
+  /// composite FK — the simpler, maintainable fix, per the brief's "choose the simpler
+  /// maintainable solution" guidance. Lead association is derived via `quotation.leadId` only.
+  quotationId       Int
+  quotation         Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
   revision          Int
   quotationNumber   String
   issuingEntityCode String
@@ -316,8 +876,7 @@ model QuotationRevisionSnapshot {
   releasedAt        DateTime
   createdAt         DateTime @default(now())
 
-  @@unique([leadId, revision])
-  @@index([leadId])
+  @@unique([quotationId, revision])
 }
 
 /// Global wizard field visibility map (heading id → hidden | readonly | editable).

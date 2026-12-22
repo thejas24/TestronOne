@@ -21,7 +21,7 @@ export async function migrateQuotationRevisionSnapshots() {
   });
 
   for (const row of quotations) {
-    if (await quotationRevisionSnapshotExists(row.leadId, row.revision)) {
+    if (await quotationRevisionSnapshotExists(row.id, row.revision)) {
       continue;
     }
     await freezeQuotationRevisionSnapshot(row.id);

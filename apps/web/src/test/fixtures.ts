@@ -4,6 +4,7 @@ export function leadFixture(overrides: Partial<Lead> = {}): Lead {
   return {
     id: 101,
     leadNumber: "TE-20261201",
+    companyId: 1,
     customerName: "Gulf Precision Machinery LLC",
     companyName: "Gulf Precision Machinery LLC",
     companyAddress: "",

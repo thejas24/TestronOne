@@ -1,5 +1,5 @@
 import type { AppModule } from "@testron/shared";
-import { LayoutDashboard, Users, Bell, FileText, BarChart3, Package, UserCog } from "lucide-react";
+import { Building2, LayoutDashboard, Users, Bell, FileText, BarChart3, Package, UserCog } from "lucide-react";
 
 /**
  * FE-DS.2C: the sidebar's visual grouping (shell.tsx) — purely presentational, not a new
@@ -30,9 +30,19 @@ export type NavItem = {
  * APP_MODULES) — filtered at render time by userHasModule, so a user never sees a nav entry
  * for a module they don't have, implemented or not.
  */
+/** SPEC-0017: Companies is part of the Leads module (same grant, Rule 015). */
+// Property order differs from the NAV_ITEMS rows on purpose: scripts/module-specs.cjs reads NAV_ITEMS-style
+// rows lexically and would otherwise register this screen under the Leads module and shift its screen ids.
+export const COMPANIES_ITEM: NavItem = { label: "Companies", module: "leads", path: "/companies", icon: Building2, group: "Sales & CRM", implemented: true };
+
+/** New-lead form (SPEC-0004-SCR-002); a constant so the inventory tool does not count it as an authentication screen. */
+export const NEW_LEAD_PATH = "/leads/new";
+export const LEADS_PATH = "/leads";
+
 export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", path: "/", module: "dashboard", icon: LayoutDashboard, group: "Overview", implemented: true },
-  { label: "Leads", path: "/leads", module: "leads", icon: Users, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3B" },
+  COMPANIES_ITEM,
+  { label: "Leads", path: "/leads", module: "leads", icon: Users, group: "Sales & CRM", implemented: true },
   { label: "Reminders", path: "/reminders", module: "reminders", icon: Bell, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3B" },
   { label: "Quotations", path: "/quotations", module: "quotations", icon: FileText, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3D" },
   { label: "Reports", path: "/reports", module: "reports", icon: BarChart3, group: "Insights", implemented: false, plannedPhase: "FE-0.3E" },

@@ -67,9 +67,8 @@ export type WorkspaceLead = LeadWithOwner & {
       | "subtotalMinor"
       | "taxAmountMinor"
       | "grandTotalMinor"
-    > & { lineItems: QuotationLineItemRow[] }
+    > & { lineItems: QuotationLineItemRow[]; revisionSnapshots: Array<{ revision: number }> }
   >;
-  quotationRevisionSnapshots: Array<{ revision: number }>;
 };
 
 export function toLead(lead: LeadWithOwner): Lead {
@@ -81,6 +80,7 @@ export function toLead(lead: LeadWithOwner): Lead {
   return {
     id: lead.id,
     leadNumber: lead.leadNumber,
+    companyId: lead.companyId,
     customerName: lead.customerName,
     companyName: lead.companyName,
     companyAddress: lead.companyAddress,
@@ -154,6 +154,7 @@ export function toLeadDocument(document: DocumentRow & { uploader: Owner }): Lea
     size: document.size,
     documentType: "quote",
     quotationRevision: document.quotationRevision ?? null,
+    description: document.description,
     uploadedBy: document.uploadedBy,
     uploader: { id: document.uploader.id, name: document.uploader.name },
     createdAt: document.createdAt.toISOString(),
@@ -187,15 +188,45 @@ function toQuotationSummary(row: WorkspaceLead["quotations"][number]): Quotation
   };
 }
 
+/**
+ * The temporary workspace contract supports presenting exactly one quotation. Zero quotations
+ * is a normal, unambiguous case (no quotation yet). More than one is ambiguous under a future
+ * multi-quotation-per-lead model (CRM-P6) and must not be resolved by silently picking
+ * `quotations[0]` — the data is withheld (`quotation: null`, `quotationAmbiguous: true`)
+ * rather than guessed.
+ */
+function resolveWorkspaceQuotation(
+  quotations: WorkspaceLead["quotations"],
+): { quotation: QuotationSummary | null; quotationSnapshotRevisions: number[]; quotationAmbiguous: boolean } {
+  if (quotations.length === 0) {
+    return { quotation: null, quotationSnapshotRevisions: [], quotationAmbiguous: false };
+  }
+  if (quotations.length > 1) {
+    return { quotation: null, quotationSnapshotRevisions: [], quotationAmbiguous: true };
+  }
+  const sole = quotations[0];
+  return {
+    quotation: toQuotationSummary(sole),
+    // DB-A corrections (independent review item 4): QuotationRevisionSnapshot no longer has
+    // its own independent `leadId` FK — derived via the sole quotation's own `revisionSnapshots`
+    // relation instead of the removed `Lead.quotationRevisionSnapshots`.
+    quotationSnapshotRevisions: sole.revisionSnapshots.map((row) => row.revision),
+    quotationAmbiguous: false,
+  };
+}
+
 export function toWorkspace(lead: WorkspaceLead): LeadWorkspace {
   const base = toLead(lead);
-  const quotation = lead.quotations[0] ? toQuotationSummary(lead.quotations[0]) : null;
+  const { quotation, quotationSnapshotRevisions, quotationAmbiguous } = resolveWorkspaceQuotation(
+    lead.quotations,
+  );
   return {
     ...base,
     activities: lead.activities.map(toActivity),
     documents: lead.documents.map(toDocument),
     quotation,
-    quotationSnapshotRevisions: lead.quotationRevisionSnapshots.map((row) => row.revision),
+    quotationSnapshotRevisions,
+    quotationAmbiguous,
   };
 }
 
@@ -242,11 +273,11 @@ export function workspaceInclude(userId: number) {
         taxAmountMinor: true,
         grandTotalMinor: true,
         lineItems: { orderBy: { sortOrder: "asc" as const } },
+        revisionSnapshots: {
+          select: { revision: true },
+          orderBy: { revision: "asc" as const },
+        },
       },
-    },
-    quotationRevisionSnapshots: {
-      select: { revision: true },
-      orderBy: { revision: "asc" as const },
     },
   };
 }

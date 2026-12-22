@@ -49,29 +49,36 @@ function snapshotTotals(row: {
   };
 }
 
-export async function quotationRevisionSnapshotExists(leadId: number, revision: number) {
+/**
+ * CRM-P0-DB (DB-A, item 4): keyed by `quotationId`, not `leadId` — a Lead can have more than
+ * one independent Quotation (CRM-P6), each with its own revision numbering; `leadId` alone
+ * cannot tell two quotations' "revision 1" apart. See the schema comment on
+ * `QuotationRevisionSnapshot.quotationId` for the full rationale.
+ */
+export async function quotationRevisionSnapshotExists(quotationId: number, revision: number) {
   const row = await prisma.quotationRevisionSnapshot.findUnique({
-    where: { leadId_revision: { leadId, revision } },
+    where: { quotationId_revision: { quotationId, revision } },
     select: { id: true },
   });
   return row != null;
 }
 
 export async function deleteQuotationRevisionSnapshot(
-  leadId: number,
+  quotationId: number,
   revision: number,
   client: SnapshotClient = prisma,
 ) {
   await client.quotationRevisionSnapshot.deleteMany({
-    where: { leadId, revision },
+    where: { quotationId, revision },
   });
 }
 
 /**
- * Freeze commercial fields for this quotation's current revision. Upserts unique (leadId,
- * revision). Accepts an optional transaction client (final-verification-correction item 1) so
- * `submitQuotation.ts`'s `finalizeSubmitRelease` can run this inside the same authorized
- * transaction as the release itself, rather than as a separate, earlier, unguarded step.
+ * Freeze commercial fields for this quotation's current revision. Upserts unique
+ * (quotationId, revision). Accepts an optional transaction client (final-verification-
+ * correction item 1) so `submitQuotation.ts`'s `finalizeSubmitRelease` can run this inside
+ * the same authorized transaction as the release itself, rather than as a separate, earlier,
+ * unguarded step.
  */
 export async function freezeQuotationRevisionSnapshot(quotationId: number, client: SnapshotClient = prisma) {
   const quotation = await client.quotation.findUnique({
@@ -104,9 +111,9 @@ export async function freezeQuotationRevisionSnapshot(quotationId: number, clien
 
   try {
     await client.quotationRevisionSnapshot.upsert({
-      where: { leadId_revision: { leadId: quotation.leadId, revision: quotation.revision } },
+      where: { quotationId_revision: { quotationId: quotation.id, revision: quotation.revision } },
       create: {
-        leadId: quotation.leadId,
+        quotationId: quotation.id,
         revision: quotation.revision,
         ...data,
       },

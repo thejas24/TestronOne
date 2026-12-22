@@ -10,22 +10,6 @@ import {
 import { visibleLeadWhere } from "./leadAccess.js";
 import { prisma } from "./prisma.js";
 
-type ExpiringRow = {
-  id: number;
-  leadNumber: string;
-  customerName: string;
-  companyName: string;
-  owner: { id: number; name: string };
-  quotations: Array<{
-    quotationNumber: string;
-    revision: number;
-    status: string;
-    validityDays: number;
-    releasedAt: Date | null;
-    sentAt: Date | null;
-  }>;
-};
-
 export async function listExpiringQuotations(
   user: PublicUser,
   activeEntityId: number,

@@ -1,0 +1,74 @@
+# SPEC-0008 · database
+
+Module version: pending · API: 0.0.0-draft · Schema: pending · Registry revision: 002
+
+Owner: Thejas Dharmaraj · Baseline acceptance pending
+
+[API contract](API_CONTRACT.yaml) · [Data dictionary](DATABASE_SCHEMA.md) · [Relationships](ER_DIAGRAM.mmd) · [Policy](../VERSIONING_POLICY.md)
+
+## Scope
+
+Source inventory only. Confirm business workflow and scope against [module discovery](../../03-modules/MODULES.md).
+
+## Screens
+
+Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not establish working integration.
+
+|Screen ID|Path|Frontend|API mapping|Permissions / entity|Tests / acceptance|
+|---|---|---|---|---|---|
+
+No dedicated route identified. Review embedded controls and backend-only work.
+
+## Backend and API register
+
+|API ID|Method|Path|Handler source|
+|---|---|---|---|
+|SPEC-0008-API-001|GET|/api/health|apps/api/src/app.ts|
+
+## Field mappings and business rules
+
+|Requirement ID|Screen / control|API property|Backend ID / rule|Table / column ID|Validation / audit|Test reference|
+|---|---|---|---|---|---|---|
+
+## Automated test references
+
+IDs identify suites. Use the full test title to identify each assertion scenario. Registration alone does not imply execution or coverage.
+
+|Test ID|Source|
+|---|---|
+|SPEC-0008-TC-001|apps/api/security-tests/dbB/dbB.test.ts|
+|SPEC-0008-TC-002|apps/api/security-tests/dbC00/dbC00.test.ts|
+|SPEC-0008-TC-003|apps/api/security-tests/dbC01/dbC01.test.ts|
+|SPEC-0008-TC-004|apps/api/security-tests/dbC02/dbC02PathGuard.test.ts|
+|SPEC-0008-TC-005|apps/api/security-tests/dbC03/dbC03ProcessStartup.test.ts|
+|SPEC-0008-TC-006|apps/api/security-tests/dbC03/dbC03StartupGate.test.ts|
+|SPEC-0008-TC-007|apps/api/security-tests/dbC04/dbC04IndependentReviewCorrections.test.ts|
+|SPEC-0008-TC-008|apps/api/security-tests/dbC04/dbC04Lifecycle.test.ts|
+|SPEC-0008-TC-009|apps/api/security-tests/dbC04/dbC04ProhibitedIntegrationRefusal.test.ts|
+|SPEC-0008-TC-010|apps/api/security-tests/dbC04/dbC04RealSuiteConcurrency.test.ts|
+|SPEC-0008-TC-011|apps/api/security-tests/dbC04/dbC04RegressionFailurePropagation.test.ts|
+|SPEC-0008-TC-012|apps/api/security-tests/dbC04/dbC04RunScopedStartupPolicy.test.ts|
+|SPEC-0008-TC-013|apps/api/security-tests/dbC05/dbC05ConfigurationInitializer.test.ts|
+|SPEC-0008-TC-014|apps/api/security-tests/dbC05/dbC07bConfigurationVerification.test.ts|
+|SPEC-0008-TC-015|apps/api/security-tests/dbC07b/dbC07bStaticAuthorization.test.ts|
+
+## Addenda
+
+|Addendum ID|Targets|Before and proposed behaviour|Impact and rollback|Acceptance criteria|Decision and date|
+|---|---|---|---|---|---|
+
+## Change history
+
+|Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
+|---|---|---|---|---|---|---|
+|CHG-000001|2026-12-19 / Codex|SPEC-0008 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
+|CHG-000003|2026-12-19 / Codex|SPEC-0008 quality|Quality tooling, Express request type relocation and test fixture cleanup in dbC04 and dbC07b|[Checks](../SESSION_HANDOVER.md)|Owner requested quality maintenance|No functional version change|
+
+## Versions and acceptance
+
+|Date|Module|API|Schema|Revision|Changes|Decision / evidence|
+|---|---|---|---|---|---|---|
+
+## Pending work
+
+Confirm ownership, history and versions. Review fields, permissions, workflows, tests and dependencies before acceptance. Preserve prior decisions and record superseding revisions here.

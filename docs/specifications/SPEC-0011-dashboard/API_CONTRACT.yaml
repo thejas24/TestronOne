@@ -1,0 +1,64 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SPEC-0011 dashboard",
+    "version": "0.0.0-draft",
+    "description": "Observed routes only. Confirm permissions, entity scope, validation, payloads and responses before use. No acceptance implied."
+  },
+  "paths": {
+    "/api/dashboard": {
+      "get": {
+        "operationId": "SPEC-0011-API-001",
+        "x-source": "apps/api/src/routes/dashboard.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"dashboard\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "timezone",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success envelope. Nested fields pending review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "dashboard": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "dashboard"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        },
+        "x-screens": [
+          "/"
+        ]
+      }
+    }
+  }
+}

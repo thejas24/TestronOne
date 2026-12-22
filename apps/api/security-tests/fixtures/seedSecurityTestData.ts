@@ -17,6 +17,7 @@ function writeFixtureUploadFile(relativePath: string) {
 export type SeededContext = {
   entityIds: Record<"uae" | "india", number>;
   userIds: Record<PersonaKey, number>;
+  companyIds: Record<"uae" | "india", number>;
   leadIds: Record<"uae" | "india", number>;
   quotationIds: Record<"uae" | "india", number>;
   documentIds: Record<"uae" | "india", number>;
@@ -33,22 +34,36 @@ export async function seedSecurityTestData(): Promise<SeededContext> {
   await prisma.leadDocument.deleteMany({});
   await prisma.activity.deleteMany({});
   await prisma.lead.deleteMany({});
+  await prisma.company.deleteMany({});
   await prisma.user.deleteMany({});
   await prisma.entityCountry.deleteMany({});
   await prisma.entity.deleteMany({});
   await prisma.numberSequence.deleteMany({});
 
-  const uae = await prisma.entity.create({
-    data: { code: "uae", name: "Fixture Testron Entity (UAE)", active: true, isFallback: true },
+  // CRM-P0-DB (DB-A): `upsert` by `code`/`country`, not `create` — a background process this
+  // app's own boot sequence starts (e.g. from a prior test file's `buildTestApp()` in the
+  // same single-forked run) can re-touch Entity/EntityCountry asynchronously between files.
+  // `deleteMany` above does not guarantee nothing recreates a row before this point; `upsert`
+  // makes this fixture idempotent against that race instead of failing on a unique conflict.
+  const uae = await prisma.entity.upsert({
+    where: { code: "uae" },
+    create: { code: "uae", name: "Fixture Testron Entity (UAE)", active: true, isFallback: true },
+    update: { name: "Fixture Testron Entity (UAE)", active: true, isFallback: true },
   });
-  const india = await prisma.entity.create({
-    data: { code: "india", name: "Fixture Testron Entity (India)", active: true },
+  const india = await prisma.entity.upsert({
+    where: { code: "india" },
+    create: { code: "india", name: "Fixture Testron Entity (India)", active: true },
+    update: { name: "Fixture Testron Entity (India)", active: true, isFallback: false },
   });
-  await prisma.entityCountry.createMany({
-    data: [
-      { entityId: uae.id, country: "united arab emirates" },
-      { entityId: india.id, country: "india" },
-    ],
+  await prisma.entityCountry.upsert({
+    where: { country: "united arab emirates" },
+    create: { entityId: uae.id, country: "united arab emirates" },
+    update: { entityId: uae.id },
+  });
+  await prisma.entityCountry.upsert({
+    where: { country: "india" },
+    create: { entityId: india.id, country: "india" },
+    update: { entityId: india.id },
   });
 
   const passwordHash = await bcrypt.hash(TEST_PASSWORD, 12);
@@ -92,6 +107,32 @@ export async function seedSecurityTestData(): Promise<SeededContext> {
   // module grant that is not itself entity-scoped.
   await grantModules(userIds.adminUae, ["quotation_sheets"]);
 
+  // CRM-P0-DB (DB-A07): one Company per entity, same-entity-scoped, so fixture Leads can
+  // reference a real, correctly-scoped Company rather than leaving companyId null — the
+  // mandatory Lead-requires-same-entity-Company relationship must not be weakened just to
+  // keep these fixtures simple. companyId stays nullable at the schema level today (DB-A05,
+  // caller adaptation, is separate, broader work), but these fixtures use it correctly.
+  const companyIds = {} as Record<"uae" | "india", number>;
+  const companyFixtures = [
+    { code: "uae" as const, entityId: uae.id, ownerId: userIds.adminUae, legalName: "Acme Fixture Trading LLC", country: "united arab emirates" },
+    { code: "india" as const, entityId: india.id, ownerId: userIds.adminIndia, legalName: "Delta Fixtures Pvt Ltd", country: "india" },
+  ];
+  for (const cfx of companyFixtures) {
+    const company = await prisma.company.create({
+      data: {
+        entityId: cfx.entityId,
+        reference: `TE-${cfx.code.toUpperCase()}-CMP-SECTEST-01`,
+        legalName: cfx.legalName,
+        normalizedName: cfx.legalName.toLowerCase().trim(),
+        country: cfx.country,
+        classification: "customer",
+        ownerId: cfx.ownerId,
+        createdBy: cfx.ownerId,
+      },
+    });
+    companyIds[cfx.code] = company.id;
+  }
+
   // One representative lead + activity + quotation + document per entity.
   const leadIds = {} as Record<"uae" | "india", number>;
   const quotationIds = {} as Record<"uae" | "india", number>;
@@ -106,6 +147,7 @@ export async function seedSecurityTestData(): Promise<SeededContext> {
     const lead = await prisma.lead.create({
       data: {
         entityId: fx.entityId,
+        companyId: companyIds[fx.code],
         leadNumber: fx.leadNumber,
         customerName: `${fx.company} Contact`,
         companyName: fx.company,
@@ -199,6 +241,7 @@ export async function seedSecurityTestData(): Promise<SeededContext> {
   return {
     entityIds: { uae: uae.id, india: india.id },
     userIds,
+    companyIds,
     leadIds,
     quotationIds,
     documentIds,

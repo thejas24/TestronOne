@@ -1,0 +1,42 @@
+erDiagram
+    NumberingConfiguration {
+        Int id PK
+        Int entityId
+        String documentType
+        String prefix
+        String suffix
+        Int padding
+        String periodType
+        String resetPolicy
+        Int version
+        Boolean active
+        Int createdBy
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    Entity ||--o{ NumberingConfiguration : entity
+    NumberingAllocation {
+        Int id PK
+        Int entityId
+        String documentType
+        String periodKey
+        String reference
+        Int sequenceValue
+        Int configId
+        DateTime allocatedAt
+    }
+    Entity ||--o{ NumberingAllocation : entity
+    NumberingConfiguration ||--o{ NumberingAllocation : config
+    NumberingSequenceState {
+        Int id PK
+        Int entityId
+        String documentType
+        String periodKey
+        Int currentValue
+        DateTime updatedAt
+    }
+    Entity ||--o{ NumberingSequenceState : entity
+    NumberSequence {
+        String key PK
+        Int value
+    }

@@ -1,0 +1,501 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SPEC-0004 leads",
+    "version": "0.0.0-draft",
+    "description": "Observed routes only. Confirm permissions, entity scope, validation, payloads and responses before use. No acceptance implied."
+  },
+  "paths": {
+    "/api/leads/owners": {
+      "get": {
+        "operationId": "SPEC-0004-API-001",
+        "x-source": "apps/api/src/routes/leads.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/duplicates": {
+      "get": {
+        "operationId": "SPEC-0004-API-002",
+        "x-source": "apps/api/src/routes/leads.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/import/template": {
+      "get": {
+        "operationId": "SPEC-0004-API-003",
+        "x-source": "apps/api/src/routes/leads.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/import": {
+      "post": {
+        "operationId": "SPEC-0004-API-004",
+        "x-source": "apps/api/src/routes/leads.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads": {
+      "get": {
+        "operationId": "SPEC-0004-API-005",
+        "x-source": "apps/api/src/routes/leads.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      },
+      "post": {
+        "operationId": "SPEC-0004-API-006",
+        "x-source": "apps/api/src/routes/leads.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "403": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "503": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}": {
+      "get": {
+        "operationId": "SPEC-0004-API-007",
+        "x-source": "apps/api/src/routes/leads.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "SPEC-0004-API-008",
+        "x-source": "apps/api/src/routes/leads.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "403": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "SPEC-0004-API-009",
+        "x-source": "apps/api/src/routes/leads.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/status": {
+      "patch": {
+        "operationId": "SPEC-0004-API-010",
+        "x-source": "apps/api/src/routes/leadWorkspace.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/follow-up": {
+      "patch": {
+        "operationId": "SPEC-0004-API-011",
+        "x-source": "apps/api/src/routes/leadWorkspace.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/activities": {
+      "post": {
+        "operationId": "SPEC-0004-API-012",
+        "x-source": "apps/api/src/routes/leadWorkspace.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/activities/{activityId}": {
+      "patch": {
+        "operationId": "SPEC-0004-API-013",
+        "x-source": "apps/api/src/routes/leadWorkspace.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "activityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/documents": {
+      "post": {
+        "operationId": "SPEC-0004-API-014",
+        "x-source": "apps/api/src/routes/leadWorkspace.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/documents/{documentId}/download": {
+      "get": {
+        "operationId": "SPEC-0004-API-015",
+        "x-source": "apps/api/src/routes/leadWorkspace.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/documents/{documentId}": {
+      "get": {
+        "operationId": "SPEC-0004-API-016",
+        "x-source": "apps/api/src/routes/leadWorkspace.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "SPEC-0004-API-017",
+        "x-source": "apps/api/src/routes/leadWorkspace.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "404": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "SPEC-0004-API-019",
+        "x-source": "apps/api/src/routes/leadWorkspace.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "404": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/company": {
+      "post": {
+        "operationId": "SPEC-0004-API-018",
+        "x-source": "apps/api/src/routes/leadWorkspace.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "404": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    }
+  }
+}

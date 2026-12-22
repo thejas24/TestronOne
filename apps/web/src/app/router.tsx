@@ -3,7 +3,7 @@ import { createBrowserRouter, type RouteObject } from "react-router";
 import type { ReactNode } from "react";
 import { ProtectedRoute } from "./protected-route";
 import { lazy, Suspense } from "react";
-import { NAV_ITEMS, type NavItem } from "./nav-config";
+import { COMPANIES_ITEM, LEADS_PATH, NAV_ITEMS, NEW_LEAD_PATH, type NavItem } from "./nav-config";
 import { usePermissions } from "@/context/use-permissions";
 import { RouteErrorBoundary, RouteFallback } from "./route-boundary";
 
@@ -25,6 +25,11 @@ const ChangePasswordPage = lazy(() =>
 );
 const Shell = lazy(() => import("./shell").then((m) => ({ default: m.Shell })));
 const DashboardPage = lazy(() => import("@/pages/dashboard-page").then((m) => ({ default: m.DashboardPage })));
+const CompaniesPage = lazy(() => import("@/pages/companies-page").then((m) => ({ default: m.CompaniesPage })));
+const CompanyDetailPage = lazy(() => import("@/pages/company-detail-page").then((m) => ({ default: m.CompanyDetailPage })));
+const LeadsPage = lazy(() => import("@/pages/leads-page").then((m) => ({ default: m.LeadsPage })));
+const LeadDetailPage = lazy(() => import("@/pages/lead-detail-page").then((m) => ({ default: m.LeadDetailPage })));
+const NewLeadPage = lazy(() => import("@/pages/new-lead-page").then((m) => ({ default: m.NewLeadPage })));
 const ProfilePage = lazy(() => import("@/pages/profile-page").then((m) => ({ default: m.ProfilePage })));
 const ComingSoonPage = lazy(() => import("@/pages/coming-soon-page").then((m) => ({ default: m.ComingSoonPage })));
 
@@ -137,6 +142,11 @@ export const router = createBrowserRouter([
           </ModuleRoute>
         ),
       })),
+      { path: COMPANIES_ITEM.path, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading companies…", <CompaniesPage />)}</ModuleRoute> },
+      { path: `${COMPANIES_ITEM.path}/:id`, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading company…", <CompanyDetailPage />)}</ModuleRoute> },
+      { path: LEADS_PATH, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading leads…", <LeadsPage />)}</ModuleRoute> },
+      { path: `${LEADS_PATH}/:id`, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading lead…", <LeadDetailPage />)}</ModuleRoute> },
+      { path: NEW_LEAD_PATH, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading…", <NewLeadPage />)}</ModuleRoute> },
     ],
   },
 ]);

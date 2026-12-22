@@ -16,6 +16,7 @@ import { prisma } from "./prisma.js";
 import {
   authorizeMutation,
   authorizeQuotationTarget,
+  findSoleQuotationForLead,
   MutationAuthorizationError,
 } from "./mutationAuthorization.js";
 import {
@@ -121,7 +122,15 @@ export async function startQuotation(options: {
   }
   assertLeadAccess(options.actor, initialCheck, options.activeEntityId);
 
-  const existing = await prisma.quotation.findUnique({ where: { leadId: initialCheck.id } });
+  let existing;
+  try {
+    existing = await findSoleQuotationForLead(prisma, initialCheck.id);
+  } catch (cause) {
+    if (cause instanceof MutationAuthorizationError) {
+      throw new QuotationWizardError(cause.message, { status: cause.status });
+    }
+    throw cause;
+  }
   const code = options.input.issuingEntityCode ?? storedIssuingEntityCode(existing, initialCheck);
 
   if (!(await userMayIssueFromEntity(options.actor, code))) {

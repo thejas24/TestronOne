@@ -10,6 +10,7 @@ import { prisma } from "./prisma.js";
 import {
   authorizeMutation,
   authorizeQuotationTarget,
+  findSoleQuotationForLead,
   MutationAuthorizationError,
 } from "./mutationAuthorization.js";
 import {
@@ -81,7 +82,15 @@ export async function createQuotationRevision(
     });
   }
 
-  const existing = await prisma.quotation.findUnique({ where: { leadId: lead.id } });
+  let existing;
+  try {
+    existing = await findSoleQuotationForLead(prisma, lead.id);
+  } catch (cause) {
+    if (cause instanceof MutationAuthorizationError) {
+      throw new QuotationRevisionError(cause.message, { status: cause.status });
+    }
+    throw cause;
+  }
   if (!existing) {
     throw new QuotationRevisionError("Quotation not found", { status: 404 });
   }
@@ -94,7 +103,7 @@ export async function createQuotationRevision(
     throw new QuotationRevisionError("Only a released quotation can be revised", { field: "status" });
   }
 
-  if (!(await quotationRevisionSnapshotExists(existing.leadId, existing.revision))) {
+  if (!(await quotationRevisionSnapshotExists(existing.id, existing.revision))) {
     try {
       await freezeQuotationRevisionSnapshot(existing.id);
     } catch (cause) {

@@ -1,0 +1,44 @@
+# DB-A Targeted Corrections — Finding-by-Finding Response Matrix (2026-12-12)
+
+Responds to "TESTRON ONE — DB-A Independent Review: Targeted Integrity Corrections". DB-A
+remains REVIEW_PENDING; nothing here is a self-declared acceptance. HEAD preserved at
+`cd347750e2208dffef63be7d69dc22561fa215ac`, no commit, no preserved-database reset.
+
+| # | Finding | Response |
+|---|---|---|
+| 2 | `Enquiry.qualifiedLeadId` had no same-entity composite FK. | Fixed: `qualifiedLead` now uses `@relation(fields: [entityId, qualifiedLeadId], references: [entityId, id])`; `Lead` gained `@@unique([entityId, id])` and `Enquiry` gained `@@unique([entityId, qualifiedLeadId])` (both required by Prisma for the composite one-to-one relation). `qualifiedLeadId`'s own global `@unique` is unchanged (a Lead may be qualified by at most one Enquiry). |
+| 3 | `CompanyComplianceDocument.registrationId` had no same-company composite FK with `CompanyTaxRegistration`. | Fixed: `CompanyTaxRegistration` gained `@@unique([companyId, id])`; `registration` now uses `@relation(fields: [companyId, registrationId], references: [companyId, id])`. Inspected every other Company-domain child relation for the same class of issue: `CompanyContact.facility` already used this exact composite pattern correctly (confirmed, unchanged) — no other instance found. |
+| 4 | `QuotationRevisionSnapshot.leadId` was an independent FK that could drift from `quotation.leadId`. | Chose Option A (remove the redundant column) after inspecting every actual consumer (`quotationChanges.ts`, `submitQuotation.ts`, `createQuotationRevision.ts`, `migrateQuotationRevisionSnapshots.ts`): none ever read `.leadId` off a snapshot row — it was only ever written. Removed `leadId`/`lead` from the model entirely; Lead association is now derived only via `quotation.leadId`. Updated the one write site (`quotationRevisionSnapshot.ts`'s upsert) and `toLead.ts`'s `workspaceInclude`/`toWorkspace` (a real consumer of the old `Lead.quotationRevisionSnapshots` relation, found only by running the full suite — see §"what broke and was fixed" below). Added a direct test confirming the column no longer exists on the live table (`PRAGMA table_info`). |
+| 5 | Self-parent rejection was acknowledged as unimplemented but not corrected. | Fixed: two SQLite `BEFORE INSERT`/`BEFORE UPDATE` triggers in `crm_p0_db_initial_constraints.sql` reject `parentCompanyId = id` on both paths. Longer ancestor cycles remain explicitly deferred to CRM-P1's own transactional Company mutation service — recorded in both the ER doc and the completion report, not claimed resolved. |
+| 6 | `create_database.sh` had several safety gaps (suffix-based denylist would wrongly block `crm.dev.local.sqlite`; no explicit schema path; no local-Prisma pinning; printed-not-enforced verification; no sidecar-file check). | Rewritten: exact-name denylist (not suffix), explicit `--schema` path, pinned to the installed local Prisma CLI (`node_modules/.bin/prisma`, refuses an ambient/global one), every verification step (`integrity_check`, `foreign_key_check`, required index/trigger presence) is now a hard `exit 1` + cleanup on failure rather than a printed diagnostic, sidecar files (`-wal`/`-shm`/`-journal`) checked before creation. Proven against a uniquely-named disposable DB (created, verified, deleted) and against every refusal path (already-exists, denied name, outside-approved-directory) — `crm.dev.local.sqlite` specifically confirmed to succeed where the old suffix-matching rule would have wrongly rejected it. A Git-Bash/Windows path-translation bug (a POSIX-style path embedded in an env var value is not auto-converted the way a bare argument is) was found and fixed with `cygpath -m` during this proof. |
+| 7 | Public intake / mandatory Company verification needed focused integration tests, not just DB-level ones. | Added `entityIsolation.test.ts` section 20 — HTTP-level tests for: no-companyId gate (503), wrong-entity Company (404), archived Company (400), valid same-entity Company (201 + companyId echoed), CSV import gated (4xx not 500), enquiry secret enforcement (401), enquiry payload validation (400), successful unqualified Enquiry persistence with no Lead created and no `leadNumber`/`leadId`/`crmUrl` in the response, and server-controlled entity routing for an unrecognized country (routes to the fallback entity rather than failing). The old vs. new public API response contract is documented directly in the test names/assertions and in §2 of the completion report. |
+| 8 | Quotation compatibility disposition needed verification against actual consumer behavior, not assumption. | Added `entityIsolation.test.ts` section 21: a direct test asserting `findSoleQuotationForLead`'s specific 409 + message when two quotations exist for one lead, and a direct test confirming `Quotation.quotationNumber`'s own `@unique` constraint — not a new mechanism — is what rejects a concurrent duplicate-draft race. `ensureDraftQuotation`/status-triggered draft creation/preview/document-lookup/pipeline-value/expiring-quotations/dashboard aggregation were inspected (see completion report §3); none mutate "the" quotation ambiguously beyond what `findSoleQuotationForLead` already guards. REQ-CRM-12.1 (`LeadDocument`'s own missing `quotationId`) remains explicitly open, not resolved here. |
+| 9 | DB-A02 documentation needed actual-schema ER diagrams and corrected phase references. | `docs/06-planning/CRM_P0_DB_A02_ER_MODEL.md` — Mermaid logical + physical ER diagrams drawn from the actual schema, full model inventory with disposition and consumers, custom-SQL constraints, referential actions, and deferred invariants. Phase references corrected (CRM-P1 Company Master, CRM-P2 Enquiry Inbox, CRM-P3 Orders and Requirements, CRM-P6 Multiple Quotations). The completion report's incorrect "dev.local.sqlite is migrated in DB-C" wording was corrected: DB-C creates an entirely new development database; `dev.local.sqlite` is preserved and never migrated. `scripts/seed-dummy-leads.ts`'s disposition was corrected to match (it stays targeted at the old, superseded `dev.local.sqlite`; it does not need DB-C adaptation, since DB-C never touches that file). |
+| 10 | Test infrastructure concerns: deprecated `poolOptions`, and single-connection config should not be called concurrency evidence. | `poolOptions: { forks: { singleFork: true } }` replaced with the top-level `singleFork: true` (no dependency change — confirmed against the installed Vitest 4.1.11's own deprecation message). The `connection_limit=1`/`isolate:false` comments were corrected to explicitly state this is a test-isolation fix, not concurrency evidence, and a DB-B acceptance requirement for independent-connection numbering-engine concurrency testing was recorded in both the config comment and the ER doc. |
+
+## What broke and was fixed while making these corrections (found by running the suite, not assumed)
+
+Removing `QuotationRevisionSnapshot.leadId` (item 4) broke `src/lib/toLead.ts`'s
+`workspaceInclude`/`toWorkspace`, which read `Lead.quotationRevisionSnapshots` (the now-removed
+relation) to populate `LeadWorkspace.quotationSnapshotRevisions`. `tsc` did not catch this at
+compile time in the same way the original `Lead.companyId` nullability change didn't — Prisma's
+generated `include` types simply dropped the field, and the surrounding code adjusted its own
+types without complaint; the actual failure only surfaced at runtime (`npm run test:security`)
+as `Unknown field 'quotationRevisionSnapshots' for include statement on model 'Lead'`. Fixed by
+deriving `quotationSnapshotRevisions` from `lead.quotations[0]?.revisionSnapshots` instead,
+via `Quotation`'s own `revisionSnapshots` relation (nested into the existing `quotations`
+select in `workspaceInclude`).
+
+## Verification status at the time of writing this matrix
+
+`npx tsc --noEmit` is clean. The full `npm run test:security` run against
+`crm.security.test.sqlite` could not be completed at 100% as of this document, because
+applying this round's schema changes to that live test database requires
+`prisma db push --accept-data-loss` (dropping the now-removed `QuotationRevisionSnapshot.leadId`
+column and adding two new `@@unique` indexes) — and that specific command was blocked by this
+session's own tool-safety classifier as a potentially destructive action, even though
+`crm.security.test.sqlite` is the designated disposable test database, not a preserved one.
+This requires the user's explicit confirmation to proceed; the single reproducible init script
+(item 6) was separately proven end-to-end against a disposable database and needed no such
+flag, since it only ever creates a brand-new file. See the completion report's final
+verification section for the actual command output once that sync is approved and run.

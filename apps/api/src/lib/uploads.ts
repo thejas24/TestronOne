@@ -18,7 +18,7 @@ const MIME_BY_EXT: Record<AllowedExt, string[]> = {
 const BLOCKED_EXT = new Set(["exe", "js", "html", "htm", "svg", "php", "xlsm", "bat", "cmd"]);
 
 const here = dirname(fileURLToPath(import.meta.url));
-const UPLOAD_ROOT = process.env.UPLOAD_ROOT
+export const UPLOAD_ROOT = process.env.UPLOAD_ROOT
   ? resolve(process.env.UPLOAD_ROOT)
   : resolve(here, "../../../../uploads");
 

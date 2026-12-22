@@ -1,0 +1,127 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SPEC-0012 products",
+    "version": "0.0.0-draft",
+    "description": "Observed routes only. Confirm permissions, entity scope, validation, payloads and responses before use. No acceptance implied."
+  },
+  "paths": {
+    "/api/products": {
+      "get": {
+        "operationId": "SPEC-0012-API-001",
+        "x-source": "apps/api/src/routes/products.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity,",
+          "requireModule(\"quotations\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      },
+      "post": {
+        "operationId": "SPEC-0012-API-003",
+        "x-source": "apps/api/src/routes/products.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity,",
+          "requireModule(\"quotation_sheets\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "403": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/products/manage": {
+      "get": {
+        "operationId": "SPEC-0012-API-002",
+        "x-source": "apps/api/src/routes/products.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity,",
+          "requireModule(\"quotation_sheets\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/products/{id}": {
+      "patch": {
+        "operationId": "SPEC-0012-API-004",
+        "x-source": "apps/api/src/routes/products.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity,",
+          "requireModule(\"quotation_sheets\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "403": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "SPEC-0012-API-005",
+        "x-source": "apps/api/src/routes/products.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity,",
+          "requireModule(\"quotation_sheets\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "403": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    }
+  }
+}

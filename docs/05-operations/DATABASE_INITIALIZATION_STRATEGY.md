@@ -1,5 +1,7 @@
 # Clean Database Initialization Strategy — CRM-01
 
+> **DB-C07B H2-C | 14 Dec 2026 | STOPPED at Step 15 - REVIEW_PENDING.** The legacy development entry below is historical. Legacy write is retired. The permanent database and empty upload directory exist with all permanent grants closed. Do not replay initialization. [Current state and proposed continuation](../06-planning/DB_C07B_H2C_RUNBOOK.md). No execution authorized.
+
 Status: PROPOSED strategy, discovery/documentation only. **No actual
 initialization is performed by this document; no database is reset,
 reseeded, or migrated.**

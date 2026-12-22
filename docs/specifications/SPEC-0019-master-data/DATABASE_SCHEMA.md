@@ -1,0 +1,88 @@
+# SPEC-0019 · Prisma data dictionary
+
+Schema version: pending · SQLite · [Source](../../../apps/api/prisma/schema.prisma)
+
+Types and attributes are Prisma declarations. ? means nullable. Verify physical constraints and migrations separately. Data classification, entity controls and audit review pending.
+
+## SPEC-0019-TBL-001 · MasterList
+
+|Column ID|Name|Type|Attributes|
+|---|---|---|---|
+|SPEC-0019-TBL-001-COL-001|id|Int|@id @default(autoincrement())|
+|SPEC-0019-TBL-001-COL-002|category|String||
+|SPEC-0019-TBL-001-COL-003|code|String||
+|SPEC-0019-TBL-001-COL-004|label|String||
+|SPEC-0019-TBL-001-COL-005|entityId|Int?||
+|SPEC-0019-TBL-001-COL-006|sortOrder|Int|@default(0)|
+|SPEC-0019-TBL-001-COL-007|active|Boolean|@default(true)|
+|SPEC-0019-TBL-001-COL-008|metadata|Json?||
+|SPEC-0019-TBL-001-COL-009|createdAt|DateTime|@default(now())|
+|SPEC-0019-TBL-001-COL-010|updatedAt|DateTime|@updatedAt|
+
+### Relations and model constraints
+
+- SPEC-0019-REL-001 entity → Entity? (SPEC-0003-TBL-001) @relation(fields: [entityId], references: [id])
+
+- Constraint: @@unique([category, code, entityId])
+
+- Constraint: @@index([category])
+
+- Constraint: @@index([entityId])
+
+## SPEC-0019-TBL-002 · RequirementCategory
+
+|Column ID|Name|Type|Attributes|
+|---|---|---|---|
+|SPEC-0019-TBL-002-COL-001|id|Int|@id @default(autoincrement())|
+|SPEC-0019-TBL-002-COL-002|code|String|@unique|
+|SPEC-0019-TBL-002-COL-003|label|String||
+|SPEC-0019-TBL-002-COL-004|sortOrder|Int|@default(0)|
+|SPEC-0019-TBL-002-COL-005|active|Boolean|@default(true)|
+
+### Relations and model constraints
+
+- subcategories → RequirementSubcategory[] (SPEC-0019-TBL-003) 
+
+- questionnaireMappings → QuestionnaireMapping[] (SPEC-0019-TBL-004) 
+
+## SPEC-0019-TBL-003 · RequirementSubcategory
+
+|Column ID|Name|Type|Attributes|
+|---|---|---|---|
+|SPEC-0019-TBL-003-COL-001|id|Int|@id @default(autoincrement())|
+|SPEC-0019-TBL-003-COL-002|categoryId|Int||
+|SPEC-0019-TBL-003-COL-003|code|String||
+|SPEC-0019-TBL-003-COL-004|label|String||
+|SPEC-0019-TBL-003-COL-005|sortOrder|Int|@default(0)|
+|SPEC-0019-TBL-003-COL-006|active|Boolean|@default(true)|
+
+### Relations and model constraints
+
+- SPEC-0019-REL-002 category → RequirementCategory (SPEC-0019-TBL-002) @relation(fields: [categoryId], references: [id])
+
+- questionnaireMappings → QuestionnaireMapping[] (SPEC-0019-TBL-004) 
+
+- Constraint: @@unique([categoryId, code])
+
+- Constraint: @@unique([categoryId, id])
+
+## SPEC-0019-TBL-004 · QuestionnaireMapping
+
+|Column ID|Name|Type|Attributes|
+|---|---|---|---|
+|SPEC-0019-TBL-004-COL-001|id|Int|@id @default(autoincrement())|
+|SPEC-0019-TBL-004-COL-002|formCode|String|@unique|
+|SPEC-0019-TBL-004-COL-003|title|String||
+|SPEC-0019-TBL-004-COL-004|categoryId|Int||
+|SPEC-0019-TBL-004-COL-005|subcategoryId|Int?||
+|SPEC-0019-TBL-004-COL-006|sortOrder|Int|@default(0)|
+|SPEC-0019-TBL-004-COL-007|active|Boolean|@default(true)|
+|SPEC-0019-TBL-004-COL-008|createdAt|DateTime|@default(now())|
+
+### Relations and model constraints
+
+- SPEC-0019-REL-003 category → RequirementCategory (SPEC-0019-TBL-002) @relation(fields: [categoryId], references: [id])
+
+- SPEC-0019-REL-004 subcategory → RequirementSubcategory? (SPEC-0019-TBL-003) @relation(fields: [categoryId, subcategoryId], references: [categoryId, id])
+
+- Constraint: @@index([categoryId])

@@ -10,7 +10,6 @@ import {
 import {
   documentSectionSchema,
   resolveDraftTax,
-  quotationCommercialTextSchema,
   quotationIssuerFieldsSchema,
   quotationLineItemInputSchema,
   type QuotationLineItemInput,

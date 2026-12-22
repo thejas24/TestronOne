@@ -1,0 +1,112 @@
+erDiagram
+    Company {
+        Int id PK
+        Int entityId
+        String reference
+        String legalName
+        String tradingName
+        String normalizedName
+        String industry
+        String country
+        String website
+        String phone
+        String email
+        String classification
+        Int ownerId
+        Int parentCompanyId
+        DateTime archivedAt
+        Int archivedBy
+        String archiveReason
+        Int createdBy
+        DateTime createdAt
+        Int updatedBy
+        DateTime updatedAt
+        Int version
+    }
+    Entity ||--o{ Company : entity
+    User ||--o{ Company : owner
+    Company |o--o{ Company : parentCompany
+    CompanyAddress {
+        Int id PK
+        Int companyId
+        String purpose
+        String line1
+        String line2
+        String city
+        String state
+        String country
+        String postalCode
+        Boolean isDefault
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    Company ||--o{ CompanyAddress : company
+    CompanyFacility {
+        Int id PK
+        Int companyId
+        String name
+        String line1
+        String line2
+        String city
+        String state
+        String country
+        String postalCode
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    Company ||--o{ CompanyFacility : company
+    CompanyContact {
+        Int id PK
+        Int companyId
+        Int facilityId
+        String name
+        String role
+        String department
+        String email
+        String phone
+        Boolean active
+        Boolean isPrimary
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    Company ||--o{ CompanyContact : company
+    CompanyFacility |o--o{ CompanyContact : facility
+    CompanyTaxRegistration {
+        Int id PK
+        Int companyId
+        String type
+        String number
+        String country
+        String jurisdiction
+        DateTime issuedAt
+        DateTime expiresAt
+        Boolean verified
+        DateTime verifiedAt
+        Int verifiedBy
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    Company ||--o{ CompanyTaxRegistration : company
+    CompanyComplianceDocument {
+        Int id PK
+        Int companyId
+        Int registrationId
+        String originalName
+        String storedName
+        String path
+        String mimeType
+        Int size
+        Int uploadedBy
+        DateTime createdAt
+    }
+    Company ||--o{ CompanyComplianceDocument : company
+    CompanyTaxRegistration |o--o{ CompanyComplianceDocument : registration
+    CompanyAuditLog {
+        Int id PK
+        Int companyId
+        Int editedBy
+        String editKind
+        Json changes
+        DateTime createdAt
+    }
+    Company ||--o{ CompanyAuditLog : company

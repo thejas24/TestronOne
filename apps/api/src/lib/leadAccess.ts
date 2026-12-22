@@ -85,7 +85,7 @@ export async function findOwnerCandidate(
     where: {
       id: ownerId,
       active: true,
-      role: { in: ["admin", "sales"] },
+      role: { in: ["admin", "sales", "super_admin"] },
       entityAccess: { some: { entityId } },
     },
   });
@@ -106,7 +106,7 @@ export function ownerCandidatesQuery(entityId: number) {
   return prisma.user.findMany({
     where: {
       active: true,
-      role: { in: ["admin", "sales"] },
+      role: { in: ["admin", "sales", "super_admin"] },
       entityAccess: { some: { entityId } },
     },
     orderBy: { name: "asc" },

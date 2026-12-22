@@ -191,7 +191,15 @@ export function getFallbackEntity(): CachedEntity | undefined {
 
 export async function getFallbackEntityId(): Promise<number> {
   if (!entitiesById) {
-    await ensureEntities();
+    // DB-C03 closure §2: request-time code must never silently create entity records. An
+    // unprimed cache here means ordinary startup's refreshEntityCache() call did not run (or
+    // ran against a database with no entities configured yet, which startup itself already
+    // rejects) — fail closed instead of lazily calling the write-capable ensureEntities().
+    throw new Error(
+      "Entity cache is not initialized. Entity configuration must already exist and be loaded " +
+        "by refreshEntityCache() before requests are served; automatic entity creation at " +
+        "request time is not permitted.",
+    );
   }
   const id = getFallbackEntity()?.id;
   if (!id) {

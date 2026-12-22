@@ -3,6 +3,7 @@ import type { EntityCode } from "@testron/shared";
 import { isEntityCode } from "@testron/shared";
 import { buildQuotationNumber } from "./leadNumber.js";
 import { prisma } from "./prisma.js";
+import { findSoleQuotationForLead } from "./mutationAuthorization.js";
 import {
   entityCodeById,
   quotationDefaultsForEntity,
@@ -63,7 +64,7 @@ export async function ensureDraftQuotation(
   const code = resolvedIssuingCode(lead, issuingEntityCode);
   const snapshot = quotationEntityReseedData(code);
 
-  const existing = await client.quotation.findUnique({ where: { leadId: lead.id } });
+  const existing = await findSoleQuotationForLead(client, lead.id);
   if (!existing) {
     return client.quotation.create({
       data: {

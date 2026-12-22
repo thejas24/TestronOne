@@ -77,6 +77,7 @@ export const APP_MODULES = [
   "quotations",
   "users",
   "quotation_sheets",
+  "masters",
 ] as const;
 export type AppModule = (typeof APP_MODULES)[number];
 
@@ -88,10 +89,13 @@ export const MODULE_LABELS: Record<AppModule, string> = {
   quotations: "Quotations",
   users: "Users",
   quotation_sheets: "Quotation sheets",
+  /** DB-B01/B02/B03: entity configuration, numbering configuration and master-data mutation.
+   * No route exists yet (service-only this phase) — reserved for the future administrative UI. */
+  masters: "Masters",
 };
 
 /** Super Admin always has these. Admin/Sales do not get them unless granted. */
-export const SUPER_ADMIN_ONLY_MODULES: readonly AppModule[] = ["quotation_sheets"];
+export const SUPER_ADMIN_ONLY_MODULES: readonly AppModule[] = ["quotation_sheets", "masters"];
 
 export function isSuperAdminOnlyModule(module: AppModule): boolean {
   return SUPER_ADMIN_ONLY_MODULES.includes(module);
@@ -235,6 +239,7 @@ export const PIPELINE_STAGE_WEIGHTS: Record<LeadStatus, number> = {
 };
 
 export function needsQuoteDocument(_next: LeadStatus) {
+  void _next;
   return false;
 }
 
@@ -298,6 +303,8 @@ export type LeadDocument = {
   size: number;
   documentType: "quote";
   quotationRevision: number | null;
+  /** Owner-editable details of the file; empty when none. */
+  description: string;
   uploadedBy: number;
   uploader: ActivityActor;
   createdAt: string;
@@ -329,10 +336,17 @@ export type LeadOwner = {
   name: string;
 };
 
+/** Compact company reference attached to lead list and detail responses (SPEC-0004-ADD-001-A12, A13). */
+export type LeadCompanyRef = { id: number; reference: string; legalName: string; country: string; archived: boolean };
+
 export type Lead = {
   id: number;
   /** Permanent business identifier, e.g. TE-20260801. Assigned once at creation. */
   leadNumber: string;
+  /** Mandatory same-entity Company association (CRM-P0-DB). */
+  companyId: number;
+  /** Present on list and detail responses. */
+  company?: LeadCompanyRef;
   customerName: string;
   companyName: string;
   companyAddress: string;
@@ -363,10 +377,16 @@ export type Lead = {
 export type LeadWorkspace = Lead & {
   activities: LeadActivity[];
   documents: LeadDocument[];
-  /** Present when a quotation row exists for this lead (draft or released). */
+  /** Present when exactly one quotation row exists for this lead (draft or released). */
   quotation: QuotationSummary | null;
   /** Sorted revision numbers that have a commercial snapshot. Used for Changes visibility. */
   quotationSnapshotRevisions: number[];
+  /**
+   * True when more than one quotation row exists for this lead, so `quotation` and
+   * `quotationSnapshotRevisions` were deliberately withheld (not an arbitrary first-row pick).
+   * Always false today under the current one-quotation-per-lead invariant; exists for CRM-P6.
+   */
+  quotationAmbiguous: boolean;
 };
 
 /** Lightweight quotation fields on the lead workspace (full editor in Phase 21). */
@@ -706,12 +726,14 @@ export type ReportSummary = {
   leadSources: LeadSourceRow[];
 };
 
-export const EDIT_KINDS = ["activity", "follow_up"] as const;
+export const EDIT_KINDS = ["activity", "follow_up", "company_change", "company_merge"] as const;
 export type EditKind = (typeof EDIT_KINDS)[number];
 
 export const EDIT_KIND_LABELS: Record<EditKind, string> = {
   activity: "Activity edit",
   follow_up: "Follow-up change",
+  company_change: "Company change",
+  company_merge: "Company merge",
 };
 
 export function isEditKind(value: string): value is EditKind {

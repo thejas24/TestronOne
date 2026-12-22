@@ -1,0 +1,19 @@
+erDiagram
+    Enquiry {
+        Int id PK
+        Int entityId
+        Int companyId
+        String sourceName
+        String sourceCompanyName
+        String sourceEmail
+        String sourcePhone
+        String sourceCountry
+        Json rawPayload
+        String status
+        Int qualifiedLeadId UK
+        DateTime submittedAt
+        DateTime createdAt
+    }
+    Entity ||--o{ Enquiry : entity
+    Company |o--o{ Enquiry : company
+    Lead |o--o| Enquiry : qualifiedLead

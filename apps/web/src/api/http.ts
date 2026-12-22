@@ -10,7 +10,7 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  * mutating request — the same mechanism the recovered frontend already uses (confirmed in
  * FE-0.1's bundle inspection), not a new one.
  */
-function readCsrfCookie(): string | undefined {
+export function readCsrfCookie(): string | undefined {
   const match = document.cookie.match(new RegExp(`(?:^|; )${CSRF_COOKIE_NAME}=([^;]*)`));
   return match ? decodeURIComponent(match[1]) : undefined;
 }

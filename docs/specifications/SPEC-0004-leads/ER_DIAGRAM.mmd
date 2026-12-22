@@ -1,0 +1,71 @@
+erDiagram
+    Lead {
+        Int id PK
+        Int entityId
+        Int companyId
+        String leadNumber UK
+        String customerName
+        String companyName
+        String companyAddress
+        String city
+        String state
+        String country
+        String contactPerson
+        String contactPersonDesignation
+        String email
+        String phone
+        String website
+        String industryType
+        String reference
+        String status
+        Int ownerId
+        String notes
+        DateTime nextFollowUpAt
+        String followUpTimezone
+        DateTime createdAt
+        DateTime updatedAt
+        DateTime openedAt
+        String lostReason
+        String lostReasonNotes
+        DateTime wonAt
+        DateTime lostAt
+    }
+    Entity ||--o{ Lead : entity
+    Company ||--o{ Lead : company
+    User ||--o{ Lead : owner
+    LeadOpen {
+        Int leadId
+        Int userId
+        DateTime openedAt
+    }
+    Lead ||--o{ LeadOpen : lead
+    User ||--o{ LeadOpen : user
+    Activity {
+        Int id PK
+        Int leadId
+        String type
+        String summary
+        Int createdBy
+        DateTime editedAt
+        Int editedBy
+        DateTime createdAt
+    }
+    Lead ||--o{ Activity : lead
+    User ||--o{ Activity : creator
+    User |o--o{ Activity : editor
+    LeadDocument {
+        Int id PK
+        Int leadId
+        Int uploadedBy
+        String originalName
+        String storedName
+        String path
+        String mimeType
+        Int size
+        String documentType
+        Int quotationRevision
+        DateTime createdAt
+        String description
+    }
+    Lead ||--o{ LeadDocument : lead
+    User ||--o{ LeadDocument : uploader

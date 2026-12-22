@@ -1,9 +1,11 @@
-import { unlink } from "node:fs/promises";
+import { mkdir, rename, unlink } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
 import type { Lead, Prisma } from "@prisma/client";
 import { QUOTE_DELETE_SUMMARY_PREFIX, QUOTE_UPLOAD_SUMMARY_PREFIX, type PublicUser } from "@testron/shared";
 import { prisma } from "./prisma.js";
 import { recordActivity } from "./leadStatus.js";
-import { absoluteUploadPath, storeQuoteUpload, UploadError } from "./uploads.js";
+import { absoluteUploadPath, storeQuoteUpload, UploadError, UPLOAD_ROOT } from "./uploads.js";
 
 /**
  * final-verification-correction item 3: distinguishes "the file was already gone" (ENOENT —
@@ -96,6 +98,62 @@ export async function storeQuoteDocument(
     // Authorization rejected, or the transaction failed for any other reason: the file written
     // above has no DB row and must not be left behind as an orphaned, unauthorized artifact.
     await unlinkStoredFile(stored.path);
+    throw cause;
+  }
+}
+
+/**
+ * Lead document panel (owner decision 2026-12-22): any file type and size. The upload already sits
+ * on disk under a random name (middleware/leadFileUpload.ts); after fresh authorization inside the
+ * transaction it is moved to its lead folder and the row is created. The temp and final files are
+ * both removed if anything fails. Delivery is always as an attachment (see sendLeadDocument).
+ */
+export async function storeLeadFile(
+  options: { lead: Lead; actor: PublicUser; originalName: string; mimeType: string; tempPath: string; size: number; details?: string },
+  authorize: (tx: Prisma.TransactionClient) => Promise<void>,
+) {
+  const originalName = options.originalName.replaceAll("\0", "").split(/[\\/]/).pop()?.trim() ?? "";
+  if (!originalName || originalName === "." || originalName === "..") {
+    await unlink(options.tempPath).catch(() => undefined);
+    throw new UploadError("The file needs a name.");
+  }
+  if (options.size <= 0) {
+    await unlink(options.tempPath).catch(() => undefined);
+    throw new UploadError("The file is empty.");
+  }
+  const storedName = randomUUID();
+  const relativePath = join("lead-documents", String(options.lead.id), storedName).replaceAll("\\", "/");
+  const absolute = join(UPLOAD_ROOT, relativePath);
+  let moved = false;
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await authorize(tx);
+      await mkdir(dirname(absolute), { recursive: true });
+      await rename(options.tempPath, absolute);
+      moved = true;
+      const document = await tx.leadDocument.create({
+        data: {
+          leadId: options.lead.id,
+          uploadedBy: options.actor.id,
+          originalName,
+          storedName,
+          path: relativePath,
+          mimeType: (options.mimeType || "application/octet-stream").split(";")[0].trim().toLowerCase(),
+          size: options.size,
+          documentType: "quote",
+          quotationRevision: null,
+          description: options.details ?? "",
+        },
+      });
+      await recordActivity(
+        { leadId: options.lead.id, type: "note", summary: `${QUOTE_UPLOAD_SUMMARY_PREFIX} ${originalName}${options.details ? ` — ${options.details}` : ""}`, actorId: options.actor.id },
+        tx,
+      );
+      return document;
+    });
+  } catch (cause) {
+    await unlink(options.tempPath).catch(() => undefined);
+    if (moved) await unlinkStoredFile(relativePath);
     throw cause;
   }
 }

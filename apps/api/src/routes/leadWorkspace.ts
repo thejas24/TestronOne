@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
-import type { Router } from "express";
+import { stat, unlink } from "node:fs/promises";
+import type { RequestHandler, Router } from "express";
 import {
   LEAD_STATUS_LABELS,
   allowedTransitions,
@@ -10,7 +10,7 @@ import {
   type PublicUser,
 } from "@testron/shared";
 import { z } from "zod";
-import { storeQuoteDocument, deleteLeadDocument, UploadError } from "../lib/documents.js";
+import { storeLeadFile, storeQuoteDocument, deleteLeadDocument, UploadError } from "../lib/documents.js";
 import { isDueOrOverdue, rescheduleFollowUp } from "../lib/followUp.js";
 import { fieldError } from "../lib/http.js";
 import { loadAccessibleLead, parseLeadId } from "../lib/leadAccess.js";
@@ -21,8 +21,10 @@ import {
   MutationAuthorizationError,
 } from "../lib/mutationAuthorization.js";
 import { prisma } from "../lib/prisma.js";
+import { recordActivity } from "../lib/leadStatus.js";
 import { isActivityEditable, toWorkspace, workspaceInclude } from "../lib/toLead.js";
 import { absoluteUploadPath } from "../lib/uploads.js";
+import { leadFileUpload } from "../middleware/leadFileUpload.js";
 import { multerErrorHandler, optionalQuoteFile } from "../middleware/quoteUpload.js";
 
 const followUpSchema = z
@@ -30,6 +32,13 @@ const followUpSchema = z
     nextFollowUpAt: z.union([z.string().datetime(), z.literal(""), z.null()]).optional(),
     followUpTimezone: z.string().trim().max(64).optional().nullable(),
     clearNextFollowUp: z.boolean().optional(),
+  })
+  .strict();
+
+const documentEditSchema = z
+  .object({
+    originalName: z.string().trim().min(1, "The name cannot be empty.").max(255).refine((v) => !/[\\/\0]/.test(v), "The name cannot contain slashes.").optional(),
+    description: z.string().trim().max(2000).optional(),
   })
   .strict();
 
@@ -78,7 +87,8 @@ function quoteFile(req: import("express").Request) {
   return file;
 }
 
-export function registerLeadWorkspace(router: Router) {
+/** `moveCompany` (SPEC-0004-ADD-001-A15) is passed in so the route is declared last in this file and existing route ids do not shift. */
+export function registerLeadWorkspace(router: Router, moveCompany: RequestHandler) {
   router.patch("/:id/status", optionalQuoteFile, async (req, res, next) => {
     const id = parseLeadId(req.params.id);
     if (id === null) {
@@ -359,35 +369,37 @@ export function registerLeadWorkspace(router: Router) {
     res.json({ lead: await reloadWorkspace(id, user.id) });
   });
 
-  router.post("/:id/documents", optionalQuoteFile, async (req, res, next) => {
+  router.post("/:id/documents", leadFileUpload, async (req, res, next) => {
+    const upload = (req as unknown as { file?: { originalname: string; mimetype: string; path: string; size: number } }).file;
+    const discard = async () => {
+      if (upload) await unlink(upload.path).catch(() => undefined);
+    };
     const id = parseLeadId(req.params.id);
     if (id === null) {
+      await discard();
       res.status(400).json({ error: "Invalid lead" });
       return;
     }
     const lead = await loadAccessibleLead(res, id);
     if (!lead) {
+      await discard();
       return;
     }
-    const file = quoteFile(req);
-    if (!file) {
-      fieldError(res, "quoteDocument", "Upload the quote document.");
+    if (!upload) {
+      fieldError(res, "quoteDocument", "Choose a file to upload.");
+      return;
+    }
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const displayName = typeof body.displayName === "string" ? body.displayName.trim() : "";
+    const details = typeof body.details === "string" ? body.details.trim() : "";
+    if (displayName.length > 255 || details.length > 2000) {
+      await discard();
+      fieldError(res, displayName.length > 255 ? "displayName" : "details", displayName.length > 255 ? "The name must be 255 characters or fewer." : "The details must be 2000 characters or fewer.");
       return;
     }
     try {
-      // storeQuoteDocument writes the file first (inert bytes under a random filename, not yet
-      // referenced by any row), then runs `authorize` and the DB create inside ONE transaction —
-      // fresh authorization and the metadata that grants the document's existence commit
-      // atomically together, not in a separate, earlier transaction. On rejection or failure,
-      // storeQuoteDocument itself deletes the just-written file; no orphaned artifact remains.
-      await storeQuoteDocument(
-        {
-          lead,
-          actor: actor(res),
-          originalName: file.originalname,
-          mimeType: file.mimetype,
-          buffer: file.buffer,
-        },
+      await storeLeadFile(
+        { lead, actor: actor(res), originalName: displayName || upload.originalname, mimeType: upload.mimetype, tempPath: upload.path, size: upload.size, details },
         async (tx) => {
           const authorized = await authorizeMutation(tx, {
             actorId: actor(res).id,
@@ -464,6 +476,53 @@ export function registerLeadWorkspace(router: Router) {
   });
 
   router.use(multerErrorHandler);
+
+  router.post("/:id/company", moveCompany);
+
+  // SPEC-0004 documents table: edit a document's name and details (owner request 2026-12-22).
+  router.patch("/:id/documents/:documentId", async (req, res) => {
+    const id = parseLeadId(req.params.id);
+    const documentId = parseLeadId(req.params.documentId);
+    if (id === null || documentId === null) {
+      res.status(400).json({ error: "Invalid document" });
+      return;
+    }
+    const parsed = documentEditSchema.safeParse(req.body);
+    if (!parsed.success || (parsed.data.originalName === undefined && parsed.data.description === undefined)) {
+      fieldError(res, parsed.success ? "originalName" : String(parsed.error.issues[0]?.path[0] ?? "originalName"), parsed.success ? "Provide a name or details to change." : parsed.error.issues[0]?.message ?? "Invalid value");
+      return;
+    }
+    if (!(await loadAccessibleLead(res, id))) {
+      return;
+    }
+    const user = actor(res);
+    try {
+      await prisma.$transaction(async (tx) => {
+        const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
+        await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+        const existing = await tx.leadDocument.findFirst({ where: { id: documentId, leadId: id } });
+        if (!existing) {
+          throw new MutationAuthorizationError("Document not found", 404);
+        }
+        const data = {
+          ...(parsed.data.originalName !== undefined ? { originalName: parsed.data.originalName } : {}),
+          ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {}),
+        };
+        await tx.leadDocument.update({ where: { id: documentId }, data });
+        await recordActivity(
+          { leadId: id, type: "note", summary: `Document details edited: ${parsed.data.originalName ?? existing.originalName}`, actorId: user.id },
+          tx,
+        );
+      });
+      res.json({ lead: await reloadWorkspace(id, user.id) });
+    } catch (error) {
+      if (error instanceof MutationAuthorizationError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
+  });
 }
 
 async function sendLeadDocument(
@@ -493,9 +552,11 @@ async function sendLeadDocument(
   try {
     const absolute = absoluteUploadPath(document.path);
     await stat(absolute);
-    res.setHeader("Content-Type", document.mimeType || "application/octet-stream");
+    // Any file type can be stored, so only PDFs may open in the browser; everything else downloads.
+    const inlineOk = disposition === "inline" && document.mimeType === "application/pdf";
+    res.setHeader("Content-Type", inlineOk ? "application/pdf" : "application/octet-stream");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Content-Disposition", `${disposition}; filename="${filename}"`);
+    res.setHeader("Content-Disposition", `${inlineOk ? "inline" : "attachment"}; filename="${filename}"`);
     createReadStream(absolute).pipe(res);
   } catch (error) {
     if (error instanceof UploadError) {

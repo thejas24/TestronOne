@@ -1,0 +1,42 @@
+erDiagram
+    MasterList {
+        Int id PK
+        String category
+        String code
+        String label
+        Int entityId
+        Int sortOrder
+        Boolean active
+        Json metadata
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    Entity |o--o{ MasterList : entity
+    RequirementCategory {
+        Int id PK
+        String code UK
+        String label
+        Int sortOrder
+        Boolean active
+    }
+    RequirementSubcategory {
+        Int id PK
+        Int categoryId
+        String code
+        String label
+        Int sortOrder
+        Boolean active
+    }
+    RequirementCategory ||--o{ RequirementSubcategory : category
+    QuestionnaireMapping {
+        Int id PK
+        String formCode UK
+        String title
+        Int categoryId
+        Int subcategoryId
+        Int sortOrder
+        Boolean active
+        DateTime createdAt
+    }
+    RequirementCategory ||--o{ QuestionnaireMapping : category
+    RequirementSubcategory |o--o{ QuestionnaireMapping : subcategory

@@ -1,27 +1,17 @@
-import { resolve } from "node:path";
 import { PrismaClient } from "@prisma/client";
+import { assertConnectedToLegacyActiveDevDatabase } from "../src/lib/devScriptDatabaseGuard.js";
 
 const prisma = new PrismaClient();
 
 const DUMMY_CODE_PREFIX = "DUMMY-";
 
 /**
- * Refuses to run against anything but the local dev database file, by path — not by
- * trusting NODE_ENV or any other value that could be misconfigured. Mirrors
- * seed-dummy-leads.ts's assertLocalDevDatabase() and
- * security-tests/setup/dbGuard.ts's assertSecurityTestDatabase().
+ * DB-C02.7: see seed-dummy-leads.ts for the rationale — dev.local.sqlite is environment
+ * A-LEGACY-ACTIVE (write=true) in the environment registry, guarded here by PRAGMA identity
+ * (devScriptDatabaseGuard.ts), not by an environment-variable override.
  */
 async function assertLocalDevDatabase(): Promise<void> {
-  const expected = resolve(import.meta.dirname, "..", "prisma", "dev.local.sqlite").toLowerCase();
-  const rows = await prisma.$queryRawUnsafe<Array<{ name: string; file: string }>>("PRAGMA database_list;");
-  const main = rows.find((row) => row.name === "main");
-  const actual = main?.file ? resolve(main.file).toLowerCase() : "";
-  if (actual !== expected) {
-    throw new Error(
-      `Refusing to seed dummy products: connected database is "${actual || "(unknown)"}", ` +
-        `expected exactly "${expected}". This script only ever runs against the local dev database.`,
-    );
-  }
+  await assertConnectedToLegacyActiveDevDatabase(prisma);
 }
 
 type ProductSpec = {

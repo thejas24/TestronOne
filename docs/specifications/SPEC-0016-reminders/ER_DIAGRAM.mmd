@@ -1,0 +1,11 @@
+erDiagram
+    ReminderDigestSend {
+        Int id PK
+        String sentOn
+        Int ownerId
+        Int entityId
+        Int leadCount
+        DateTime createdAt
+    }
+    User ||--o{ ReminderDigestSend : owner
+    Entity ||--o{ ReminderDigestSend : entity

@@ -38,6 +38,7 @@ export function referenceLead(): Lead {
   return {
     id: 1,
     entityId: 1,
+    companyId: 1,
     leadNumber: "LD-2026-0001",
     customerName: "Mohammed Abdul Basith",
     companyName: "Packaging Products Company",

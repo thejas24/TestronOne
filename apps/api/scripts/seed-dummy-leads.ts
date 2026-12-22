@@ -1,5 +1,5 @@
-import { resolve } from "node:path";
 import { PrismaClient } from "@prisma/client";
+import { assertConnectedToLegacyActiveDevDatabase } from "../src/lib/devScriptDatabaseGuard.js";
 import { reserveLeadNumbers } from "../src/lib/numberSequence.js";
 
 const prisma = new PrismaClient();
@@ -7,21 +7,18 @@ const prisma = new PrismaClient();
 const DUMMY_DATA_REFERENCE = "manual-acceptance-dummy-data";
 
 /**
- * Refuses to run against anything but the local dev database file, by path — not by
- * trusting NODE_ENV or any other value that could be misconfigured. Mirrors the same
- * fail-closed approach as security-tests/setup/dbGuard.ts's assertSecurityTestDatabase().
+ * DB-C02.7: dev.local.sqlite is environment A-LEGACY-ACTIVE in the environment registry
+ * (apps/api/prisma/environmentRegistry.cjs) — the current active local dev database
+ * (write=true), distinct from the frozen environment-A preserved historical/verification
+ * databases it must never be aliased with. This script is superseded by the owner-approved
+ * Company-centric model (it creates Leads directly, bypassing the now-mandatory Company
+ * association) and is kept for recovery/reference only; it still refuses to run against
+ * anything but that one database, by PRAGMA identity (devScriptDatabaseGuard.ts), not by an
+ * environment-variable override that could simply be left on. See seed-local-dev.ts /
+ * seed-dummy-products.ts / update-dummy-products.ts for the same pattern.
  */
 async function assertLocalDevDatabase(): Promise<void> {
-  const expected = resolve(import.meta.dirname, "..", "prisma", "dev.local.sqlite").toLowerCase();
-  const rows = await prisma.$queryRawUnsafe<Array<{ name: string; file: string }>>("PRAGMA database_list;");
-  const main = rows.find((row) => row.name === "main");
-  const actual = main?.file ? resolve(main.file).toLowerCase() : "";
-  if (actual !== expected) {
-    throw new Error(
-      `Refusing to seed dummy leads: connected database is "${actual || "(unknown)"}", ` +
-        `expected exactly "${expected}". This script only ever runs against the local dev database.`,
-    );
-  }
+  await assertConnectedToLegacyActiveDevDatabase(prisma);
 }
 
 const COMPANIES_UAE = [

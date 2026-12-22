@@ -41,6 +41,7 @@ import { requireRole } from "../middleware/requireRole.js";
 import { LIST_PAGE_SIZE, listPaginationMeta, parseListPage } from "../lib/listPagination.js";
 import { StaleActorAuthorizationError } from "../lib/staleActorAuthorization.js";
 import {
+  authorizeCompanyTarget,
   authorizeLeadTarget,
   authorizeMutation,
   authorizeOwnerCandidate,
@@ -98,16 +99,41 @@ const captureFields = {
   followUpTimezone: z.string().trim().max(64).optional().nullable().or(z.literal("")),
 };
 
+/**
+ * SPEC-0004-ADD-001-A11: a lead is created against a chosen Company. The Company is the source
+ * of truth for identity (Rule 005): name, address, city, state, country, website and industry are
+ * copied from it. The identity fields below are therefore optional on create and only used as a
+ * fallback for a value the Company does not hold; if one is still missing the request is refused.
+ */
 const createSchema = z
   .object({
     ...captureFields,
+    companyName: z.string().trim().max(255).optional().default(""),
+    companyAddress: z.string().trim().optional().default(""),
+    city: z.string().trim().max(255).optional().default(""),
+    state: z.string().trim().max(255).optional().default(""),
+    country: z.string().trim().max(255).optional().default(""),
     ownerId: z.number().int().positive().optional(),
+    companyId: z.number().int().positive(),
   })
   .strict();
 
+/**
+ * SPEC-0004-ADD-001-A14 / Rule 006: company identity (name, address, city, state, country,
+ * website, industry) is changed on the Company, not on the lead. These fields are optional here;
+ * if sent they must equal what the lead already holds, otherwise the request is refused.
+ */
+const IDENTITY_FIELDS = ["companyName", "companyAddress", "city", "state", "country", "website", "industryType"] as const;
 const updateSchema = z
   .object({
     ...captureFields,
+    companyName: z.string().trim().max(255).optional(),
+    companyAddress: z.string().trim().optional(),
+    city: z.string().trim().max(255).optional(),
+    state: z.string().trim().max(255).optional(),
+    country: z.string().trim().max(255).optional(),
+    website: z.string().trim().max(255).optional(),
+    industryType: z.string().trim().max(255).optional(),
     ownerId: z.number().int().positive().optional(),
     clearNextFollowUp: z.boolean().optional(),
   })
@@ -155,7 +181,7 @@ function followUpDataForUpdate(input: {
   return {};
 }
 
-function captureData(input: z.infer<typeof createSchema>) {
+function captureData(input: Omit<z.infer<typeof createSchema>, "companyId">) {
   return {
     customerName: input.customerName,
     companyName: input.companyName,
@@ -172,6 +198,16 @@ function captureData(input: z.infer<typeof createSchema>) {
     reference: input.reference,
     notes: input.notes?.trim() ? input.notes.trim() : null,
   };
+}
+
+/** Adds the compact company reference to lead responses (SPEC-0004-ADD-001-A12, A13). */
+async function attachCompanies<T extends { companyId: number }>(leads: T[]) {
+  const ids = [...new Set(leads.map((l) => l.companyId))];
+  const rows = ids.length
+    ? await prisma.company.findMany({ where: { id: { in: ids } }, select: { id: true, reference: true, legalName: true, country: true, archivedAt: true } })
+    : [];
+  const byId = new Map(rows.map((c) => [c.id, { id: c.id, reference: c.reference, legalName: c.legalName, country: c.country, archived: !!c.archivedAt }]));
+  return leads.map((l) => ({ ...l, company: byId.get(l.companyId) }));
 }
 
 async function loadVisibleLead(res: import("express").Response, id: number) {
@@ -199,7 +235,9 @@ leadsRouter.get("/duplicates", async (req, res) => {
   const excludeRaw = typeof req.query.excludeId === "string" ? req.query.excludeId.trim() : "";
   const excludeId = excludeRaw ? Number(excludeRaw) : undefined;
 
-  if (!email && !phone && !companyName) {
+  const companyIdRaw = typeof req.query.companyId === "string" ? Number(req.query.companyId) : NaN;
+  const companyId = Number.isSafeInteger(companyIdRaw) && companyIdRaw > 0 ? companyIdRaw : undefined;
+  if (!email && !phone && !companyName && !companyId) {
     fieldError(res, "email", "Provide an email, phone, or company name to check for duplicates.");
     return;
   }
@@ -208,12 +246,27 @@ leadsRouter.get("/duplicates", async (req, res) => {
     return;
   }
 
-  const duplicates = await findLeadDuplicates(
-    activeEntityId(res),
-    { email, phone, companyName },
-    excludeId,
-  );
-  res.json({ duplicates });
+  const duplicates =
+    email || phone || companyName
+      ? await findLeadDuplicates(activeEntityId(res), { email, phone, companyName }, excludeId)
+      : [];
+
+  // SPEC-0004-ADD-001-A16 / Rule 008: soft warning listing open leads already under the chosen
+  // company (entity-scoped; each user sees only the leads they may already see; the total counts all).
+  let openLeadsUnderCompany: Array<{ id: number; leadNumber: string; status: string; ownerName: string }> = [];
+  let openLeadsUnderCompanyTotal = 0;
+  if (companyId) {
+    const openWhere = { entityId: activeEntityId(res), companyId, status: { notIn: ["won", "lost"] }, ...(excludeId ? { id: { not: excludeId } } : {}) };
+    openLeadsUnderCompanyTotal = await prisma.lead.count({ where: openWhere });
+    const visible = await prisma.lead.findMany({
+      where: { ...openWhere, ...visibleLeadWhere(actor(res), activeEntityId(res)) },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: { id: true, leadNumber: true, status: true, owner: { select: { name: true } } },
+    });
+    openLeadsUnderCompany = visible.map((l) => ({ id: l.id, leadNumber: l.leadNumber, status: l.status, ownerName: l.owner.name }));
+  }
+  res.json({ duplicates, openLeadsUnderCompany, openLeadsUnderCompanyTotal });
 });
 
 leadsRouter.get("/import/template", (_req, res) => {
@@ -238,12 +291,12 @@ leadsRouter.post("/import", (req, res, next) => {
       if (raw) {
         const parsedOwner = Number(raw);
         if (!Number.isInteger(parsedOwner)) {
-          fieldError(res, "ownerId", "Owner must be an active Admin or Sales user");
+          fieldError(res, "ownerId", "Owner must be an active Admin, Sales or Super Admin user");
           return;
         }
         const owner = await findOwnerCandidate(parsedOwner, activeEntityId(res));
         if (!owner) {
-          fieldError(res, "ownerId", "Owner must be an active Admin or Sales user");
+          fieldError(res, "ownerId", "Owner must be an active Admin, Sales or Super Admin user");
           return;
         }
         ownerId = owner.id;
@@ -309,6 +362,15 @@ leadsRouter.get("/", async (req, res) => {
     where.status = status;
   }
 
+  const companyFilterRaw = typeof req.query.companyId === "string" ? Number(req.query.companyId) : NaN;
+  if (typeof req.query.companyId === "string" && req.query.companyId.trim() !== "") {
+    if (!Number.isSafeInteger(companyFilterRaw) || companyFilterRaw <= 0) {
+      fieldError(res, "companyId", "Invalid company");
+      return;
+    }
+    where.companyId = companyFilterRaw;
+  }
+
   if (search) {
     where.OR = [
       { leadNumber: { contains: search } },
@@ -365,7 +427,7 @@ leadsRouter.get("/", async (req, res) => {
       .filter((lead): lead is NonNullable<typeof lead> => lead !== undefined)
       .map(toLead);
     res.json({
-      leads: ordered,
+      leads: await attachCompanies(ordered),
       ...listPaginationMeta(total, pageRaw),
     });
     return;
@@ -383,7 +445,7 @@ leadsRouter.get("/", async (req, res) => {
   ]);
 
   res.json({
-    leads: leads.map(toLead),
+    leads: await attachCompanies(leads.map(toLead)),
     ...listPaginationMeta(total, pageRaw),
   });
 });
@@ -403,7 +465,41 @@ leadsRouter.post("/", async (req, res) => {
     return;
   }
 
-  const resolvedEntityId = await resolveEntityIdFromCountry(parsed.data.country);
+  // SPEC-0004-ADD-001-A11 / Rule 005: read the company (entity-scoped) and copy its identity into
+  // the lead. This pre-read is only for building the record and the early errors; the
+  // authoritative company check is re-run inside the transaction below.
+  const preCompany = await prisma.company.findFirst({
+    where: { id: parsed.data.companyId, entityId: activeEntityId(res) },
+    include: { addresses: { where: { isDefault: true }, take: 1 } },
+  });
+  if (!preCompany) {
+    fieldError(res, "companyId", "Company not found", 404);
+    return;
+  }
+  if (preCompany.archivedAt) {
+    fieldError(res, "companyId", "This company is archived");
+    return;
+  }
+  const addr = preCompany.addresses[0];
+  const addrText = [addr?.line1, addr?.line2].filter((x) => x && x.trim()).join(", ");
+  const input = {
+    ...parsed.data,
+    companyName: preCompany.legalName || parsed.data.companyName,
+    companyAddress: addrText || parsed.data.companyAddress,
+    city: addr?.city || parsed.data.city,
+    state: addr?.state || parsed.data.state,
+    country: preCompany.country || addr?.country || parsed.data.country,
+    website: preCompany.website ? normalizeLeadWebsite(preCompany.website) : parsed.data.website,
+    industryType: preCompany.industry || parsed.data.industryType,
+  };
+  for (const [field, label] of [["companyAddress", "address"], ["city", "city"], ["state", "state"], ["country", "country"]] as const) {
+    if (!input[field].trim()) {
+      fieldError(res, field, `The company has no ${label}. Add it on the company first.`);
+      return;
+    }
+  }
+
+  const resolvedEntityId = await resolveEntityIdFromCountry(input.country);
   if (resolvedEntityId !== activeEntityId(res)) {
     fieldError(res, "country", countryEntityMismatchMessage(resolvedEntityId, activeEntityId(res)));
     return;
@@ -433,16 +529,22 @@ leadsRouter.post("/", async (req, res) => {
       if (isAdminRole(authorized.actor.role)) {
         const owner = await authorizeOwnerCandidate(tx, requestedOwnerId!, authorized.entityId);
         if (!owner) {
-          throw new MutationAuthorizationError("Owner must be an active Admin or Sales user", 400, "ownerId");
+          throw new MutationAuthorizationError("Owner must be an active Admin, Sales or Super Admin user", 400, "ownerId");
         }
         ownerId = owner.id;
+      }
+
+      const company = await authorizeCompanyTarget(tx, parsed.data.companyId, authorized.entityId);
+      if (company.version !== preCompany.version) {
+        throw new MutationAuthorizationError("The company changed while you were saving. Reload and try again.", 409, "companyId");
       }
 
       const created = await tx.lead.create({
         data: {
           leadNumber,
           entityId: authorized.entityId,
-          ...captureData(parsed.data),
+          companyId: company.id,
+          ...captureData(input),
           status: "new",
           ownerId,
           ...followUpDataForCreate(parsed.data),
@@ -477,7 +579,7 @@ leadsRouter.post("/", async (req, res) => {
   res.status(201).json({ lead: toLead(lead) });
 });
 
-registerLeadWorkspace(leadsRouter);
+registerLeadWorkspace(leadsRouter, moveCompanyHandler);
 
 leadsRouter.get("/:id", async (req, res) => {
   const id = parseLeadId(req.params.id);
@@ -509,7 +611,8 @@ leadsRouter.get("/:id", async (req, res) => {
   if (!lead) {
     return;
   }
-  res.json({ lead: toWorkspace(lead) });
+  const workspace = toWorkspace(lead);
+  res.json({ lead: (await attachCompanies([workspace]))[0] });
 });
 
 leadsRouter.patch("/:id", async (req, res) => {
@@ -537,11 +640,18 @@ leadsRouter.patch("/:id", async (req, res) => {
   const user = actor(res);
   const requestedOwnerId = isAdminRole(user.role) ? parsed.data.ownerId : undefined;
 
-  const resolvedEntityId = await resolveEntityIdFromCountry(parsed.data.country);
-  if (resolvedEntityId !== activeEntityId(res)) {
-    fieldError(res, "country", countryEntityMismatchMessage(resolvedEntityId, activeEntityId(res)));
-    return;
+  // Rule 006: company identity cannot be edited on the lead. Sent values must equal the stored ones.
+  for (const field of IDENTITY_FIELDS) {
+    const sent = parsed.data[field];
+    if (sent === undefined) continue;
+    const stored = initialCheck[field] ?? "";
+    const same = field === "website" ? normalizeLeadWebsite(sent) === normalizeLeadWebsite(stored) : sent.trim() === stored.trim();
+    if (!same) {
+      fieldError(res, field, "Company details are changed on the company, not on the lead.");
+      return;
+    }
   }
+  const resolvedEntityId = activeEntityId(res);
 
   // SEC-A: every authorization input this write depends on — actor active/role, actor's grant
   // on the entity, the TARGET LEAD's current entity/ownership (not a pre-transaction read), and
@@ -566,7 +676,7 @@ leadsRouter.patch("/:id", async (req, res) => {
       if (isReassignment) {
         const owner = await authorizeOwnerCandidate(tx, requestedOwnerId!, authorized.entityId);
         if (!owner) {
-          throw new MutationAuthorizationError("Owner must be an active Admin or Sales user", 400, "ownerId");
+          throw new MutationAuthorizationError("Owner must be an active Admin, Sales or Super Admin user", 400, "ownerId");
         }
         ownerId = owner.id;
       }
@@ -575,7 +685,16 @@ leadsRouter.patch("/:id", async (req, res) => {
         where: { id },
         data: {
           entityId: authorized.entityId,
-          ...captureData(parsed.data),
+          ...captureData({
+            ...parsed.data,
+            companyName: existing.companyName,
+            companyAddress: existing.companyAddress,
+            city: existing.city,
+            state: existing.state,
+            country: existing.country,
+            website: existing.website,
+            industryType: existing.industryType,
+          }),
           ownerId,
           ...followUpDataForUpdate(parsed.data),
         },
@@ -671,3 +790,93 @@ leadsRouter.delete("/:id", async (req, res) => {
   await unlinkStoredFiles(documentPaths);
   res.json({ ok: true });
 });
+
+// SPEC-0004-ADD-001-A15 / Rule 007: move a lead to another company of the same entity. Admin tier
+// only (owner default), reason required, audited, identity re-copied from the new company.
+const moveCompanySchema = z.object({ companyId: z.number().int().positive(), reason: z.string().trim().min(1).max(500) }).strict();
+
+async function moveCompanyHandler(req: import("express").Request, res: import("express").Response) {
+  const id = parseLeadId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ error: "Invalid lead" });
+    return;
+  }
+  const parsed = moveCompanySchema.safeParse(req.body);
+  if (!parsed.success) {
+    const issue = parseIssue(parsed);
+    fieldError(res, issue.field === "customerName" ? "companyId" : issue.field, issue.message);
+    return;
+  }
+  const user = actor(res);
+  // Resolved before the transaction: SQLite allows one connection inside it.
+  const preTarget = await prisma.company.findUnique({ where: { id: parsed.data.companyId }, select: { country: true } });
+  const preEntity = preTarget ? await resolveEntityIdFromCountry(preTarget.country || "") : null;
+  try {
+    const moved = await prisma.$transaction(async (tx) => {
+      const authorized = await authorizeMutation(tx, {
+        actorId: user.id,
+        explicitEntityId: activeEntityId(res),
+        allowedRoles: ["admin", "super_admin"],
+        requiredModule: "leads",
+      });
+      const existing = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+      if (existing.companyId === parsed.data.companyId) {
+        throw new MutationAuthorizationError("The lead is already under this company", 400, "companyId");
+      }
+      const target = await authorizeCompanyTarget(tx, parsed.data.companyId, authorized.entityId);
+      const addr = await tx.companyAddress.findFirst({ where: { companyId: target.id, isDefault: true } });
+      const addrText = [addr?.line1, addr?.line2].filter((x) => x && x.trim()).join(", ");
+      const identity = {
+        companyName: target.legalName,
+        companyAddress: addrText,
+        city: addr?.city ?? "",
+        state: addr?.state ?? "",
+        country: target.country || addr?.country || "",
+        website: target.website ? normalizeLeadWebsite(target.website) : "",
+        industryType: target.industry,
+      };
+      for (const [field, label] of [["companyAddress", "address"], ["city", "city"], ["state", "state"], ["country", "country"]] as const) {
+        if (!identity[field].trim()) {
+          throw new MutationAuthorizationError(`The company has no ${label}. Add it on the company first.`, 400, "companyId");
+        }
+      }
+      const identityEntity = identity.country === (target.country || "") ? preEntity : await resolveEntityIdFromCountry(identity.country);
+      if (identityEntity !== authorized.entityId) {
+        throw new MutationAuthorizationError(countryEntityMismatchMessage(identityEntity ?? 0, authorized.entityId), 400, "companyId");
+      }
+      const previous = await tx.company.findUnique({ where: { id: existing.companyId }, select: { reference: true, legalName: true } });
+      const updated = await tx.lead.update({
+        where: { id },
+        data: { companyId: target.id, ...identity },
+        include: leadListInclude(user.id),
+      });
+      await tx.editAuditLog.create({
+        data: {
+          leadId: id,
+          editedBy: user.id,
+          editKind: "company_change",
+          changes: {
+            company: { from: `${previous?.reference ?? existing.companyId} ${previous?.legalName ?? ""}`.trim(), to: `${target.reference} ${target.legalName}` },
+            reason: { from: "", to: parsed.data.reason },
+          },
+        },
+      });
+      await recordActivity(
+        { leadId: id, type: "note", summary: `Company changed from ${previous?.legalName ?? "unknown"} to ${target.legalName}. Reason: ${parsed.data.reason}`, actorId: user.id },
+        tx,
+      );
+      return updated;
+    });
+    res.json({ lead: (await attachCompanies([toLead(moved)]))[0] });
+  } catch (cause) {
+    if (cause instanceof MutationAuthorizationError) {
+      res.status(cause.status).json(cause.field ? { error: cause.message, field: cause.field } : { error: cause.message });
+      return;
+    }
+    if (cause instanceof StaleActorAuthorizationError) {
+      res.status(403).json({ error: cause.message });
+      return;
+    }
+    throw cause;
+  }
+}

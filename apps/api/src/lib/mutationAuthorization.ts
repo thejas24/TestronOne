@@ -1,5 +1,5 @@
-import type { Prisma, PrismaClient, User, Lead } from "@prisma/client";
-import type { AppModule, PublicUser, Role } from "@testron/shared";
+import type { PrismaClient, User, Lead } from "@prisma/client";
+import type { AppModule, Role } from "@testron/shared";
 import { isAdminRole } from "@testron/shared";
 import { toPublicUser } from "./publicUser.js";
 import { resolveEntityContext, type EntityAccessClient } from "../middleware/requireEntity.js";
@@ -195,12 +195,61 @@ export async function authorizeProductTarget(
 }
 
 /**
+ * CRM-P0-DB (DB-A, item 1/2): confirms, inside the transaction, that a candidate Company
+ * is still valid for the just-reconfirmed entity: exists, belongs to that same entity (also
+ * enforced at the DB level by the composite FK, but re-checked here for the same reason
+ * `authorizeProductTarget` re-checks entity membership — a concurrent change cannot slip
+ * past a stale pre-transaction read), and is not archived. Every manual Lead-creation path
+ * that accepts a caller-supplied `companyId` must re-validate it through this helper, not a
+ * bare `findFirst`, so a mutation never silently attaches a Lead to an archived or wrong-
+ * entity Company.
+ */
+export async function authorizeCompanyTarget(
+  tx: Pick<PrismaClient, "company">,
+  companyId: number,
+  entityId: number,
+) {
+  const company = await tx.company.findFirst({ where: { id: companyId, entityId } });
+  if (!company) {
+    throw new MutationAuthorizationError("Company not found", 404, "companyId");
+  }
+  if (company.archivedAt) {
+    throw new MutationAuthorizationError("This company is archived", 400, "companyId");
+  }
+  return company;
+}
+
+/**
+ * CRM-P0-DB (DB-A06): `Quotation.leadId` is no longer `@unique` (schema groundwork for
+ * CRM-P6's multiple-independent-quotations-per-lead). Every call site that resolves "the"
+ * quotation for a lead by `leadId` alone must go through this helper rather than calling
+ * `findFirst`/`findUnique` directly: it rejects the request outright, rather than silently
+ * picking an arbitrary row, if more than one Quotation row ever exists for the lead. Today
+ * the application never creates a second row per lead (`bumpReleasedQuote` mutates the
+ * existing row in place), so this check is a no-op in current behaviour — it exists purely
+ * so that a future, not-yet-built multi-quote write path cannot make an existing read/update
+ * call site silently ambiguous. CRM-P6 owns the real multi-quote selection/UI/API; until then,
+ * ambiguity here is always a defect, never a legitimate choice to make for the caller.
+ */
+export async function findSoleQuotationForLead(tx: Pick<PrismaClient, "quotation">, leadId: number) {
+  const matches = await tx.quotation.findMany({ where: { leadId }, take: 2 });
+  if (matches.length > 1) {
+    throw new MutationAuthorizationError(
+      "Multiple quotations exist for this lead; this operation cannot select one unambiguously",
+      409,
+    );
+  }
+  return matches[0] ?? null;
+}
+
+/**
  * Route-specific target-record re-check for a Quotation reached via its Lead: confirms, inside
  * the transaction, that the lead still belongs to the just-reconfirmed entity, that the acting
  * user still has object-level authorization over that lead (admin/super_admin, or its own
  * owner), and that a Quotation row still exists for it. Reads both rows through `tx`, mirroring
  * `authorizeLeadTarget`, so a concurrent reassignment, entity change or quotation deletion
- * cannot slip past a stale pre-transaction read.
+ * cannot slip past a stale pre-transaction read. Uses `findSoleQuotationForLead` so a future
+ * multi-quote lead is rejected here rather than authorizing against an arbitrary row.
  */
 export async function authorizeQuotationTarget(
   tx: Pick<PrismaClient, "lead" | "quotation">,
@@ -209,7 +258,7 @@ export async function authorizeQuotationTarget(
   entityId: number,
 ) {
   const lead = await authorizeLeadTarget(tx, leadId, authorizedActor, entityId);
-  const quotation = await tx.quotation.findFirst({ where: { leadId } });
+  const quotation = await findSoleQuotationForLead(tx, leadId);
   if (!quotation) {
     throw new MutationAuthorizationError("Quotation not found", 404);
   }
@@ -231,7 +280,7 @@ export async function authorizeOwnerCandidate(
     where: {
       id: ownerId,
       active: true,
-      role: { in: ["admin", "sales"] },
+      role: { in: ["admin", "sales", "super_admin"] },
       entityAccess: { some: { entityId } },
     },
   });

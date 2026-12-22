@@ -1,0 +1,33 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SPEC-0014 public-enquiries",
+    "version": "0.0.0-draft",
+    "description": "Observed routes only. Confirm permissions, entity scope, validation, payloads and responses before use. No acceptance implied."
+  },
+  "paths": {
+    "/api/public/enquiries": {
+      "post": {
+        "operationId": "SPEC-0014-API-001",
+        "x-source": "apps/api/src/routes/publicEnquiries.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "401": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "503": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    }
+  }
+}

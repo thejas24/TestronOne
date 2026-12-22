@@ -5,14 +5,18 @@ import request from "supertest";
 import { CookieAccessInfo } from "cookiejar";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/lib/prisma.js";
+import { deriveSessionCookieName } from "../src/app.js";
 import { refreshEntityCache } from "../src/lib/entity.js";
 import { assertActorStillAuthorized, StaleActorAuthorizationError } from "../src/lib/staleActorAuthorization.js";
-import { syncModuleGrantsForRole, grantModules, grantAllEntityAccess } from "../src/lib/userPermissions.js";
+import { syncModuleGrantsForRole, grantModules } from "../src/lib/userPermissions.js";
 import { applyAdminTierChange } from "../src/lib/lastAdmin.js";
 import { storeQuoteUpload, absoluteUploadPath } from "../src/lib/uploads.js";
 import { unlinkStoredFiles } from "../src/lib/documents.js";
 import { access as fsAccess } from "node:fs/promises";
 import { seedSecurityTestData, type SeededContext } from "./fixtures/seedSecurityTestData.js";
+import { freezeQuotationRevisionSnapshot, quotationRevisionSnapshotExists } from "../src/lib/quotationRevisionSnapshot.js";
+import { findSoleQuotationForLead } from "../src/lib/mutationAuthorization.js";
+import { toWorkspace, workspaceInclude, type WorkspaceLead } from "../src/lib/toLead.js";
 import { PERSONAS, TEST_PASSWORD, type PersonaKey } from "./fixtures/personas.js";
 import { buildTestApp, closeTestServer, loginAs, refreshCsrfToken } from "./setup/testApp.js";
 
@@ -50,6 +54,12 @@ afterAll(async () => {
 async function currentEntityId(agent: request.Agent): Promise<number> {
   const me = await agent.get("/api/auth/me");
   return me.body.user.activeEntityId as number;
+}
+
+/** SPEC-0004 Rule 006: company identity is no longer editable through PATCH /api/leads/:id, so update payloads omit it. */
+function stripIdentity(payload: Record<string, unknown>) {
+  const { companyName: _a, companyAddress: _b, city: _c, state: _d, country: _e, website: _f, industryType: _g, ...rest } = payload;
+  return rest;
 }
 
 function emailOf(key: PersonaKey): string {
@@ -116,6 +126,27 @@ describe("2. CSRF enforcement", () => {
     const csrf = await refreshCsrfToken(agent);
     const res = await agent.patch("/api/auth/entity").set("X-CSRF-Token", csrf).send({ entityId: ctx.entityIds.uae });
     expect(res.status).toBe(200);
+  });
+
+  // DB-C04 §9 — "verify that shared CSRF cookie naming does not permit cross-environment
+  // authenticated mutations." The CSRF cookie's NAME is unnamespaced across environments (only
+  // the session cookie is, via deriveSessionCookieName), but its VALUE is a secret stored in
+  // req.session.csrfSecret, not shared global state — so a CSRF secret that is valid for one
+  // session (one environment's own session store, in practice, since session-cookie namespacing
+  // means two environments never share a session) is never valid for a different session, even
+  // against the exact same application instance. This demonstrates that binding directly, using
+  // two ordinary same-environment sessions as the simplest reproducible stand-in for "two
+  // incompatible concurrent runs": if a secret bound to session A is already rejected under
+  // session B here, it is equally rejected across two different environments' own distinct
+  // sessions, since those are never more alike than two sessions in the same environment.
+  it("a CSRF token valid for one session is rejected under a different session, even same-origin", async () => {
+    const agentA = await loginAs(app, emailOf("adminUae"));
+    const csrfA = await refreshCsrfToken(agentA);
+    const agentB = await loginAs(app, emailOf("salesIndia"));
+
+    const res = await agentB.patch("/api/auth/entity").set("X-CSRF-Token", csrfA).send({ entityId: ctx.entityIds.india });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toMatch(/session expired/i);
   });
 });
 
@@ -985,8 +1016,12 @@ describe("11. P0-004 — quotation-sheets preview authorization (Sprint 0.2D)", 
 describe("12. P0-R01 — shared activeEntityId across multiple browser tabs", () => {
   it("switching entity in one agent (tab) changes it for a second agent sharing the same session cookie", async () => {
     const tabA = await loginAs(app, emailOf("superAdmin"));
+    // DB-C03 closure §3: the session-cookie name is now environment-scoped
+    // (`deriveSessionCookieName`), not the literal "testron.sid" — derive the same name this
+    // test's own app instance actually used instead of hardcoding the old constant.
+    const sessionCookieName = deriveSessionCookieName(process.env.STARTUP_ENVIRONMENT_ID?.trim() ?? "TEST-UNSPECIFIED");
     const sidCookie = (tabA as unknown as { jar: { getCookie: (name: string, info: unknown) => { name: string; value: string } | null } })
-      .jar.getCookie("testron.sid", CookieAccessInfo.All);
+      .jar.getCookie(sessionCookieName, CookieAccessInfo.All);
     expect(sidCookie).not.toBeNull();
 
     const csrfA = await refreshCsrfToken(tabA);
@@ -1020,6 +1055,18 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
     };
   }
 
+  // CRM-P0-DB (DB-A): every qualified Lead now requires a same-entity Company — but only for
+  // CREATE requests; the update schema deliberately does not accept `companyId` (DB-A does not
+  // add Company reassignment to Lead edits), so this is layered on top of `leadPayload(...)`
+  // only at POST call sites, not baked into the shared helper used by both POST and PATCH.
+  function leadCreatePayload(country: string, overrides: Record<string, unknown> = {}) {
+    return {
+      ...leadPayload(country, overrides),
+      companyId: country.toLowerCase().includes("india") ? ctx.companyIds.india : ctx.companyIds.uae,
+      ...overrides,
+    };
+  }
+
   it("SCENARIO A/B (REVISED, CRM-P0-SEC completion) — a lead-create request explicitly bound to one entity is honoured even after the SHARED SESSION switches to another entity (the actual P0-R01 fix: explicit tab-bound context, not session state, is authoritative)", async () => {
     const tabA = await loginAs(app, emailOf("superAdmin"));
     // Tab A captures its own intended entity (UAE) BEFORE any switch — exactly what a real
@@ -1045,7 +1092,7 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
       .post("/api/leads")
       .query({ entityId: tabAIntendedEntityId })
       .set("X-CSRF-Token", csrfCreate)
-      .send(leadPayload("united arab emirates", { ownerId: ctx.userIds.adminUae }));
+      .send(leadCreatePayload("united arab emirates", { ownerId: ctx.userIds.adminUae }));
     expect(createRes.status).toBe(201);
     const createdLead = await prisma.lead.findUniqueOrThrow({ where: { id: createRes.body.lead.id } });
     expect(createdLead.entityId).toBe(ctx.entityIds.uae);
@@ -1059,9 +1106,11 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
         .post("/api/leads")
         .query({ entityId: ctx.entityIds.india })
         .set("X-CSRF-Token", csrfCreateB)
-        .send(leadPayload("united arab emirates", { ownerId: ctx.userIds.salesIndia }));
-      expect(createResB.status).toBe(400);
-      expect(createResB.body.field).toBe("country");
+        .send(leadCreatePayload("united arab emirates", { ownerId: ctx.userIds.salesIndia }));
+      // SPEC-0004-ADD-001-A11: the (UAE) company is looked up under the India context first, so the
+      // cross-entity attempt is now refused as "company not found" before the country check runs.
+      expect(createResB.status).toBe(404);
+      expect(createResB.body.field).toBe("companyId");
     } finally {
       await prisma.lead.delete({ where: { id: createRes.body.lead.id } });
       const csrfRestore = await refreshCsrfToken(tabA);
@@ -1084,7 +1133,7 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
       .patch(`/api/leads/${ctx.leadIds.uae}`)
       .query({ entityId: ctx.entityIds.uae })
       .set("X-CSRF-Token", csrfUpdate)
-      .send(leadPayload("united arab emirates", { notes: "Updated via tab A's own bound UAE context" }));
+      .send(stripIdentity(leadPayload("united arab emirates", { notes: "Updated via tab A's own bound UAE context" })));
     expect(updateRes.status).toBe(200);
     expect(updateRes.body.lead.notes).toBe("Updated via tab A's own bound UAE context");
 
@@ -1185,7 +1234,7 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
         .post("/api/leads")
         .query({ entityId: ctx.entityIds.uae })
         .set("X-CSRF-Token", csrf)
-        .send(leadPayload("india", { companyName: "Investigation Co Fallback", ownerId: ctx.userIds.salesIndia }));
+        .send(leadCreatePayload("india", { companyName: "Investigation Co Fallback", ownerId: ctx.userIds.salesIndia }));
       expect(res.status).toBe(403);
       // The grant row was deleted outright (not merely deactivated), so this is architecturally
       // indistinguishable from "never granted" — resolveEntityContext correctly reports it as
@@ -1609,9 +1658,6 @@ describe("15. Sprint 0.2E.3 — simultaneous operation consistency (deterministi
           customerName: lead.customerName,
           companyName: lead.companyName,
           companyAddress: lead.companyAddress,
-          city: lead.city,
-          state: lead.state,
-          country: "uae",
           contactPerson: lead.contactPerson,
           email: lead.email,
           phone: lead.phone,
@@ -1650,6 +1696,7 @@ describe("16. Sprint 0.2E.4 — cross-module integration verification (normal bu
         email: "e2e4-create@security-test.invalid",
         phone: "+000000001",
         ownerId: ctx.userIds.adminUae,
+        companyId: ctx.companyIds.uae,
       });
     expect(res.status).toBe(201);
     try {
@@ -1735,7 +1782,7 @@ describe("16. Sprint 0.2E.4 — cross-module integration verification (normal bu
     // release/submit workflow, which is out of this verification sprint's scope), exercises the
     // real route, then restores the original fixture state exactly.
     const originalLead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
-    const originalQuotation = await prisma.quotation.findUniqueOrThrow({ where: { leadId: ctx.leadIds.uae } });
+    const originalQuotation = await prisma.quotation.findFirstOrThrow({ where: { leadId: ctx.leadIds.uae } });
     await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { status: "quotation_released" } });
     await prisma.quotation.update({ where: { id: originalQuotation.id }, data: { status: "released" } });
 
@@ -1758,7 +1805,7 @@ describe("16. Sprint 0.2E.4 — cross-module integration verification (normal bu
       expect(afterLead.entityId).toBe(ctx.entityIds.uae);
       expect(afterLead.status).toBe("quotation");
     } finally {
-      await prisma.quotationRevisionSnapshot.deleteMany({ where: { leadId: ctx.leadIds.uae } });
+      await prisma.quotationRevisionSnapshot.deleteMany({ where: { quotationId: originalQuotation.id } });
       await prisma.quotation.update({
         where: { id: originalQuotation.id },
         data: {
@@ -1799,6 +1846,12 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       phone: "+000000003",
       ...overrides,
     };
+  }
+
+  // See the identically-named helper's comment near the other `leadPayload` definition: kept
+  // separate from `leadPayload` itself since the update schema does not accept `companyId`.
+  function leadCreatePayload(overrides: Record<string, unknown> = {}) {
+    return { ...leadPayload(overrides), companyId: ctx.companyIds.india, ...overrides };
   }
 
   describe("17.1 explicit entity context — required, strictly validated, no fallback", () => {
@@ -1936,7 +1989,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
         const res = await agent
           .post("/api/leads").query({ entityId: ctx.entityIds.india })
           .set("X-CSRF-Token", csrf)
-          .send(leadPayload({ email }));
+          .send(leadCreatePayload({ email }));
         expect(res.status).toBe(403);
         const leaked = await prisma.lead.findFirst({ where: { email } });
         expect(leaked).toBeNull();
@@ -1950,7 +2003,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       const csrf = await refreshCsrfToken(agent);
       const email = `p0r04-b-${Math.random().toString(36).slice(2)}@security-test.invalid`;
 
-      const res = await agent.post("/api/leads").query({ entityId: ctx.entityIds.india }).set("X-CSRF-Token", csrf).send(leadPayload({ email }));
+      const res = await agent.post("/api/leads").query({ entityId: ctx.entityIds.india }).set("X-CSRF-Token", csrf).send(leadCreatePayload({ email }));
       expect(res.status).toBe(201);
 
       // Revoke only after the write has already fully committed.
@@ -1975,8 +2028,8 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       const emailTwo = `p0r04-c2-${Math.random().toString(36).slice(2)}@security-test.invalid`;
 
       const [resOne, resTwo] = await Promise.all([
-        agent.post("/api/leads").query({ entityId: ctx.entityIds.india }).set("X-CSRF-Token", csrf).send(leadPayload({ email: emailOne })),
-        agent.post("/api/leads").query({ entityId: ctx.entityIds.india }).set("X-CSRF-Token", csrf).send(leadPayload({ email: emailTwo })),
+        agent.post("/api/leads").query({ entityId: ctx.entityIds.india }).set("X-CSRF-Token", csrf).send(leadCreatePayload({ email: emailOne })),
+        agent.post("/api/leads").query({ entityId: ctx.entityIds.india }).set("X-CSRF-Token", csrf).send(leadCreatePayload({ email: emailTwo })),
       ]);
 
       try {
@@ -2109,7 +2162,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
         const agent = await loginAs(app, emailOf("salesIndia"));
         const csrf = await refreshCsrfToken(agent);
         const email = `p0r04-entitydeact-${Math.random().toString(36).slice(2)}@security-test.invalid`;
-        const res = await agent.post("/api/leads").query({ entityId: ctx.entityIds.india }).set("X-CSRF-Token", csrf).send(leadPayload({ email }));
+        const res = await agent.post("/api/leads").query({ entityId: ctx.entityIds.india }).set("X-CSRF-Token", csrf).send(leadCreatePayload({ email }));
         expect(res.status).toBe(403);
         const leaked = await prisma.lead.findFirst({ where: { email } });
         expect(leaked).toBeNull();
@@ -2140,7 +2193,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
           .patch(`/api/leads/${ctx.leadIds.uae}`)
           .query({ entityId: ctx.entityIds.uae })
           .set("X-CSRF-Token", adminCsrf)
-          .send({ ...leadPayload({ email: "uae-fixture@security-test.invalid", country: "united arab emirates" }), ownerId: ctx.userIds.salesUae });
+          .send({ ...stripIdentity(leadPayload({ email: "uae-fixture@security-test.invalid", country: "united arab emirates" })), ownerId: ctx.userIds.salesUae });
         expect(res.status).toBe(200);
         const after = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
         expect(after.ownerId).toBe(original.ownerId);
@@ -2224,7 +2277,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
           .patch(`/api/leads/${ctx.leadIds.uae}`)
           .query({ entityId: ctx.entityIds.uae })
           .set("X-CSRF-Token", csrf)
-          .send({ ...leadPayload({ email: "uae-fixture@security-test.invalid", country: "united arab emirates" }), ownerId: ctx.userIds.salesUae });
+          .send({ ...stripIdentity(leadPayload({ email: "uae-fixture@security-test.invalid", country: "united arab emirates" })), ownerId: ctx.userIds.salesUae });
         expect(res.status).toBe(400);
         expect(res.body.field).toBe("ownerId");
         const unchanged = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
@@ -2576,6 +2629,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       const lead = await prisma.lead.create({
         data: {
           entityId: ctx.entityIds.india,
+          companyId: ctx.companyIds.india,
           leadNumber: `TE-SECFINAL-${Date.now()}`,
           customerName: "Final Verification Contact",
           companyName: "Final Verification Pvt Ltd",
@@ -2632,6 +2686,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       const lead = await prisma.lead.create({
         data: {
           entityId: ctx.entityIds.india,
+          companyId: ctx.companyIds.india,
           leadNumber: `TE-SECFINAL-REJ-${Date.now()}`,
           customerName: "Final Verification Reject Contact",
           companyName: "Final Verification Reject Pvt Ltd",
@@ -2699,6 +2754,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       const lead = await prisma.lead.create({
         data: {
           entityId: ctx.entityIds.india,
+          companyId: ctx.companyIds.india,
           leadNumber: `TE-SECR2-${Date.now()}`,
           customerName: "Round-2 Correction Contact",
           companyName: "Round-2 Correction Pvt Ltd",
@@ -2783,7 +2839,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       expect(releasedQuotation.status).toBe("released");
 
       const snapshot = await prisma.quotationRevisionSnapshot.findUnique({
-        where: { leadId_revision: { leadId: lead.id, revision: 1 } },
+        where: { quotationId_revision: { quotationId: quotation.id, revision: 1 } },
       });
       // The actual regression assertion: the winning submission's snapshot must exist and must
       // NOT have been removed by the losing submission's failure-cleanup path.
@@ -2806,6 +2862,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       const sourceLead = await prisma.lead.create({
         data: {
           entityId: ctx.entityIds.india,
+          companyId: ctx.companyIds.india,
           leadNumber: "TE-SECTEST-IN-SECC-SRC",
           customerName: "SEC-C Source Contact",
           companyName: "SEC-C Source Co",
@@ -2882,4 +2939,1508 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       }
     });
   });
+});
+
+/**
+ * CRM-P0-DB (DB-A, round 2 — instruction 7): proves the new Company-domain DB-level
+ * constraints directly through Prisma (not just raw SQL — see
+ * docs/06-planning/SESSION_HANDOVER.md's DB-A entry for the earlier raw-SQL verification
+ * pass this duplicates at the Prisma-client layer). These are DB-level invariants
+ * (composite foreign keys, partial unique indexes); there is no application route yet that
+ * exercises them (Company has no CRM-P1 implementation), so these tests go directly through
+ * `prisma`, mirroring how section 17 above exercises PRAGMA-backed invariants.
+ *
+ * Deliberately kept in THIS file, reusing the module-level `ctx` from the single
+ * `seedSecurityTestData()` call above, rather than as its own test file: each test *file* in
+ * this suite reseeds the shared `crm.security.test.sqlite` database independently, and running
+ * two or more such files back to back inside one Vitest process produced spurious unique-
+ * constraint and foreign-key errors (a Prisma-connection/module-isolation artifact of Vitest
+ * running multiple files against one shared SQLite file, not a real defect — confirmed by the
+ * same seed logic succeeding reliably standalone). Keeping every test in this one file avoids
+ * the inter-file reseed race entirely.
+ */
+describe("18. CRM-P0-DB Company-domain DB-level constraints", () => {
+  it("fixture: UAE lead references a UAE company, India lead references an India company", async () => {
+    const uaeLead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+    const indiaLead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.india } });
+    expect(uaeLead.companyId).toBe(ctx.companyIds.uae);
+    expect(indiaLead.companyId).toBe(ctx.companyIds.india);
+
+    const uaeCompany = await prisma.company.findUniqueOrThrow({ where: { id: ctx.companyIds.uae } });
+    const indiaCompany = await prisma.company.findUniqueOrThrow({ where: { id: ctx.companyIds.india } });
+    expect(uaeCompany.entityId).toBe(ctx.entityIds.uae);
+    expect(indiaCompany.entityId).toBe(ctx.entityIds.india);
+  });
+
+  /**
+   * DB-A, item 3 (independent review correction): the two tests immediately below prove
+   * `Lead.companyId` itself is mandatory — a Lead with no `companyId` at all, and a Lead with
+   * `companyId` explicitly set to `null`, are both rejected. This is distinct from, and in
+   * addition to, "rejects a Lead referencing a non-existent Company" further down, which only
+   * proves an *invalid* company id is rejected — not that an *absent* one is. Both are needed:
+   * rejecting an invalid foreign key does not, by itself, prove the column disallows NULL.
+   */
+  it("rejects a Lead created with no companyId field at all (via raw SQL — Prisma's generated types make a required relation's scalar FK optional at compile time, so this must be proven against the DB itself, not merely via a TypeScript omission)", async () => {
+    await expect(
+      prisma.$executeRawUnsafe(
+        `INSERT INTO Lead (entityId, leadNumber, customerName, companyName, companyAddress, city, state, country, contactPerson, contactPersonDesignation, email, phone, website, industryType, reference, status, ownerId, createdAt, updatedAt)
+         VALUES (?, 'TE-SECTEST-NULLCOMP-01', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'nullcomp1@security-test.invalid', 'x', 'x', 'x', 'x', 'new', ?, datetime('now'), datetime('now'))`,
+        ctx.entityIds.uae,
+        ctx.userIds.adminUae,
+      ),
+      // DB-B-Corrections §8: asserts the specific NOT NULL violation message, not a generic
+      // rejection — proves this is the intended constraint, not some other failure.
+    ).rejects.toThrow(/NOT NULL constraint failed: Lead\.companyId/);
+  });
+
+  it("rejects a Lead with companyId explicitly set to NULL (via raw SQL, for the same reason as above)", async () => {
+    await expect(
+      prisma.$executeRawUnsafe(
+        `INSERT INTO Lead (entityId, companyId, leadNumber, customerName, companyName, companyAddress, city, state, country, contactPerson, contactPersonDesignation, email, phone, website, industryType, reference, status, ownerId, createdAt, updatedAt)
+         VALUES (?, NULL, 'TE-SECTEST-NULLCOMP-02', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'nullcomp2@security-test.invalid', 'x', 'x', 'x', 'x', 'new', ?, datetime('now'), datetime('now'))`,
+        ctx.entityIds.uae,
+        ctx.userIds.adminUae,
+      ),
+    ).rejects.toThrow(/NOT NULL constraint failed: Lead\.companyId/);
+  });
+
+  it("accepts a valid same-entity Lead-Company association (positive control for the two rejections above)", async () => {
+    const lead = await prisma.lead.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        companyId: ctx.companyIds.uae,
+        leadNumber: "TE-SECTEST-VALIDCOMP-01",
+        customerName: "x",
+        companyName: "x",
+        companyAddress: "x",
+        city: "x",
+        state: "x",
+        country: "x",
+        contactPerson: "x",
+        contactPersonDesignation: "x",
+        email: "validcomp@security-test.invalid",
+        phone: "x",
+        website: "x",
+        industryType: "x",
+        reference: "x",
+        status: "new",
+        ownerId: ctx.userIds.adminUae,
+      },
+    });
+    expect(lead.companyId).toBe(ctx.companyIds.uae);
+    await prisma.lead.delete({ where: { id: lead.id } });
+  });
+
+  it("accepts an unqualified Enquiry with no Company association (Enquiry.companyId stays optional, unlike Lead's)", async () => {
+    const enquiry = await prisma.enquiry.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        sourceName: "x",
+        sourceEmail: "enquiry-no-company@security-test.invalid",
+        rawPayload: { note: "unqualified website enquiry, no company yet" },
+        status: "new",
+      },
+    });
+    expect(enquiry.companyId).toBeNull();
+    await prisma.enquiry.delete({ where: { id: enquiry.id } });
+  });
+
+  it("rejects a cross-entity Lead-Company association (lead's entity differs from company's entity)", async () => {
+    await expect(
+      prisma.lead.create({
+        data: {
+          entityId: ctx.entityIds.uae,
+          companyId: ctx.companyIds.india, // wrong entity for this lead
+          leadNumber: "TE-SECTEST-XENT-01",
+          customerName: "x",
+          companyName: "x",
+          companyAddress: "x",
+          city: "x",
+          state: "x",
+          country: "x",
+          contactPerson: "x",
+          contactPersonDesignation: "x",
+          email: "xent@security-test.invalid",
+          phone: "x",
+          website: "x",
+          industryType: "x",
+          reference: "x",
+          status: "new",
+          ownerId: ctx.userIds.adminUae,
+        },
+      }),
+      // DB-B-Corrections §8: asserts the specific composite-FK constraint failure (P2003), not a
+      // generic rejection — the composite FK on (entityId, companyId) is exactly what rejects
+      // this, not some other validation path that would also throw.
+    ).rejects.toMatchObject({ code: "P2003" });
+  });
+
+  it("rejects a Lead referencing a non-existent Company", async () => {
+    await expect(
+      prisma.lead.create({
+        data: {
+          entityId: ctx.entityIds.uae,
+          companyId: 999999,
+          leadNumber: "TE-SECTEST-NOCOMP-01",
+          customerName: "x",
+          companyName: "x",
+          companyAddress: "x",
+          city: "x",
+          state: "x",
+          country: "x",
+          contactPerson: "x",
+          contactPersonDesignation: "x",
+          email: "nocomp@security-test.invalid",
+          phone: "x",
+          website: "x",
+          industryType: "x",
+          reference: "x",
+          status: "new",
+          ownerId: ctx.userIds.adminUae,
+        },
+      }),
+      // DB-B-Corrections §8: the composite FK on (entityId, companyId) rejects a non-existent
+      // companyId the same way it rejects a cross-entity one — asserted specifically here too.
+    ).rejects.toMatchObject({ code: "P2003" });
+  });
+
+  it("rejects a cross-entity parent-Company association", async () => {
+    await expect(
+      prisma.company.create({
+        data: {
+          entityId: ctx.entityIds.uae,
+          reference: "TE-UAE-CMP-SECTEST-XPARENT",
+          legalName: "Cross-entity parent attempt",
+          normalizedName: "cross-entity parent attempt",
+          classification: "prospect",
+          ownerId: ctx.userIds.adminUae,
+          createdBy: ctx.userIds.adminUae,
+          parentCompanyId: ctx.companyIds.india, // wrong entity for a UAE company's parent
+        },
+      }),
+      // DB-B-Corrections §8: the composite FK on (entityId, parentCompanyId) is the specific
+      // mechanism rejecting this, asserted directly rather than via a generic toThrow().
+    ).rejects.toMatchObject({ code: "P2003" });
+  });
+
+  it("allows a same-entity parent-Company association", async () => {
+    const child = await prisma.company.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        reference: "TE-UAE-CMP-SECTEST-CHILD",
+        legalName: "Same-entity child company",
+        normalizedName: "same-entity child company",
+        classification: "prospect",
+        ownerId: ctx.userIds.adminUae,
+        createdBy: ctx.userIds.adminUae,
+        parentCompanyId: ctx.companyIds.uae,
+      },
+    });
+    expect(child.parentCompanyId).toBe(ctx.companyIds.uae);
+    await prisma.company.delete({ where: { id: child.id } });
+  });
+
+  /**
+   * DB-A corrections (independent review item 5): direct self-parent rejection via the
+   * triggers in prisma/sql/crm_p0_db_initial_constraints.sql. Longer ancestor cycles
+   * (A -> B -> A) are NOT covered by these triggers and remain an explicit CRM-P1 acceptance
+   * requirement for the Company mutation service (a transactional, multi-row check), not
+   * something resolved here.
+   */
+  it("rejects a Company whose parentCompanyId is set to its own id on INSERT (self-parent, via raw SQL — an app-level INSERT can never know its own autoincrement id in advance, so this must be proven by explicitly supplying it)", async () => {
+    const row = await prisma.company.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        reference: "TE-UAE-CMP-SECTEST-SELFPARENT-SEED",
+        legalName: "Self-parent seed row",
+        normalizedName: "self-parent seed row",
+        classification: "prospect",
+        ownerId: ctx.userIds.adminUae,
+        createdBy: ctx.userIds.adminUae,
+      },
+    });
+    const nextId = row.id + 1;
+    await expect(
+      prisma.$executeRawUnsafe(
+        `INSERT INTO Company (id, entityId, reference, legalName, normalizedName, classification, ownerId, createdBy, parentCompanyId, createdAt, updatedAt)
+         VALUES (?, ?, 'TE-UAE-CMP-SECTEST-SELFPARENT-INS', 'x', 'x', 'prospect', ?, ?, ?, datetime('now'), datetime('now'))`,
+        nextId,
+        ctx.entityIds.uae,
+        ctx.userIds.adminUae,
+        ctx.userIds.adminUae,
+        nextId,
+      ),
+    ).rejects.toThrow();
+    await prisma.company.delete({ where: { id: row.id } });
+  });
+
+  it("rejects a Company whose parentCompanyId is UPDATEd to its own id (self-parent on the update path)", async () => {
+    const row = await prisma.company.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        reference: "TE-UAE-CMP-SECTEST-SELFPARENT-UPD",
+        legalName: "Self-parent update attempt",
+        normalizedName: "self-parent update attempt",
+        classification: "prospect",
+        ownerId: ctx.userIds.adminUae,
+        createdBy: ctx.userIds.adminUae,
+      },
+    });
+    await expect(
+      prisma.company.update({ where: { id: row.id }, data: { parentCompanyId: row.id } }),
+    ).rejects.toThrow();
+    await prisma.company.delete({ where: { id: row.id } });
+  });
+
+  it("rejects a second default address for the same company and purpose (partial unique index)", async () => {
+    await prisma.companyAddress.create({
+      data: { companyId: ctx.companyIds.uae, purpose: "billing", isDefault: true },
+    });
+    await expect(
+      prisma.companyAddress.create({
+        data: { companyId: ctx.companyIds.uae, purpose: "billing", isDefault: true },
+      }),
+      // DB-B-Corrections §8: this is the raw SQL partial unique index, which SQLite (and thus
+      // Prisma) surfaces as a unique-constraint violation (P2002), not a foreign-key failure.
+    ).rejects.toMatchObject({ code: "P2002" });
+    await prisma.companyAddress.deleteMany({ where: { companyId: ctx.companyIds.uae } });
+  });
+
+  it("rejects a second primary contact for the same company (partial unique index)", async () => {
+    await prisma.companyContact.create({
+      data: { companyId: ctx.companyIds.uae, name: "First Contact", isPrimary: true },
+    });
+    await expect(
+      prisma.companyContact.create({
+        data: { companyId: ctx.companyIds.uae, name: "Second Contact", isPrimary: true },
+      }),
+      // DB-B-Corrections §8: same partial-unique-index mechanism as the address test above.
+    ).rejects.toMatchObject({ code: "P2002" });
+    await prisma.companyContact.deleteMany({ where: { companyId: ctx.companyIds.uae } });
+  });
+
+  it("each entity's fixture quotation has its own distinct identity (independent, not shared)", async () => {
+    const uaeQuotation = await prisma.quotation.findUniqueOrThrow({ where: { id: ctx.quotationIds.uae } });
+    const indiaQuotation = await prisma.quotation.findUniqueOrThrow({ where: { id: ctx.quotationIds.india } });
+    expect(uaeQuotation.id).not.toBe(indiaQuotation.id);
+    expect(uaeQuotation.leadId).toBe(ctx.leadIds.uae);
+    expect(indiaQuotation.leadId).toBe(ctx.leadIds.india);
+  });
+});
+
+/**
+ * CRM-P0-DB (DB-A, item 4): proves the `QuotationRevisionSnapshot` identity foundation is
+ * correct for a future lead with more than one independent Quotation (CRM-P6, REQ-CRM-11).
+ * There is no application API yet that creates a second Quotation per lead — the app itself
+ * still only ever maintains one row per lead (`createQuotationRevision.ts`'s
+ * `bumpReleasedQuote` mutates in place) — so this goes directly through `prisma`, the same
+ * way section 18 above proves DB-level invariants ahead of their own CRM-P phase. Kept in
+ * this file for the same reseed-race reason explained in section 18's leading comment.
+ */
+describe("19. CRM-P0-DB quotation/snapshot identity foundation", () => {
+  let secondQuotationId: number;
+
+  beforeAll(async () => {
+    // A second, independent Quotation for the SAME lead as the fixture's own quotation — the
+    // exact CRM-P6 scenario this identity foundation must support. Both quotations are allowed
+    // to use revision 1; only `(quotationId, revision)` is unique, not `(leadId, revision)`.
+    const second = await prisma.quotation.create({
+      data: {
+        leadId: ctx.leadIds.uae,
+        quotationNumber: `${ctx.leadIds.uae}-ALT-QUOTE-01`,
+        revision: 1,
+        status: "draft",
+        currency: "AED",
+        incoterms: "",
+        validityDays: 15,
+        paymentTerms: "",
+        deliveryTerms: "",
+        warrantyTerms: "",
+        packingTerms: "",
+        inspectionTerms: "",
+        originCountry: "",
+        documentContent: {},
+        preparedById: ctx.userIds.adminUae,
+        issuingEntityCode: "uae",
+      },
+    });
+    secondQuotationId = second.id;
+  });
+
+  afterAll(async () => {
+    await prisma.quotation.deleteMany({ where: { id: secondQuotationId } });
+  });
+
+  it("a lead can have two independent Quotation rows (schema groundwork for CRM-P6)", async () => {
+    const quotations = await prisma.quotation.findMany({ where: { leadId: ctx.leadIds.uae } });
+    expect(quotations.length).toBe(2);
+    expect(new Set(quotations.map((q) => q.id)).size).toBe(2);
+  });
+
+  it("two independent quotations for the same lead can each freeze their own revision 1 snapshot with distinct identities", async () => {
+    const original = await prisma.quotation.findUniqueOrThrow({ where: { id: ctx.quotationIds.uae } });
+    expect(original.revision).toBe(1);
+
+    await freezeQuotationRevisionSnapshot(ctx.quotationIds.uae);
+    await freezeQuotationRevisionSnapshot(secondQuotationId);
+
+    const snapshotOne = await prisma.quotationRevisionSnapshot.findUniqueOrThrow({
+      where: { quotationId_revision: { quotationId: ctx.quotationIds.uae, revision: 1 } },
+    });
+    const snapshotTwo = await prisma.quotationRevisionSnapshot.findUniqueOrThrow({
+      where: { quotationId_revision: { quotationId: secondQuotationId, revision: 1 } },
+    });
+
+    expect(snapshotOne.id).not.toBe(snapshotTwo.id);
+    expect(snapshotOne.quotationId).toBe(ctx.quotationIds.uae);
+    expect(snapshotTwo.quotationId).toBe(secondQuotationId);
+
+    // DB-A corrections (independent review item 4): QuotationRevisionSnapshot no longer
+    // carries its own independent `leadId` FK (removed — it was never read by any consumer and
+    // was a second, uncoordinated ownership source). Lead association is derived via each
+    // snapshot's own quotation instead.
+    const quotationOne = await prisma.quotation.findUniqueOrThrow({ where: { id: snapshotOne.quotationId } });
+    const quotationTwo = await prisma.quotation.findUniqueOrThrow({ where: { id: snapshotTwo.quotationId } });
+    expect(quotationOne.leadId).toBe(ctx.leadIds.uae);
+    expect(quotationTwo.leadId).toBe(ctx.leadIds.uae);
+
+    // The old, now-removed `(leadId, revision)` identity could not have distinguished these —
+    // both rows' quotations share the same leadId AND the same revision number.
+    expect(snapshotOne.revision).toBe(snapshotTwo.revision);
+
+    expect(await quotationRevisionSnapshotExists(ctx.quotationIds.uae, 1)).toBe(true);
+    expect(await quotationRevisionSnapshotExists(secondQuotationId, 1)).toBe(true);
+
+    await prisma.quotationRevisionSnapshot.deleteMany({ where: { id: { in: [snapshotOne.id, snapshotTwo.id] } } });
+  });
+
+  it("a snapshot cannot reference a mismatched Lead, because it no longer stores a separate leadId at all (item 4 direct proof)", async () => {
+    // Removing the independent `leadId` column (rather than reconciling it with a composite
+    // FK) eliminates the mismatch class of bug by construction: there is no second ownership
+    // source left to drift from `quotation.leadId`. `$queryRawUnsafe` against the actual table
+    // confirms the column itself is gone from the live schema, not merely unused in this code.
+    const columns = await prisma.$queryRawUnsafe<Array<{ name: string }>>(
+      "PRAGMA table_info(QuotationRevisionSnapshot);",
+    );
+    expect(columns.some((c) => c.name === "leadId")).toBe(false);
+  });
+
+  it("rejects a duplicate (quotationId, revision) snapshot (partial foundation for the concurrent-draft-duplication concern)", async () => {
+    await prisma.quotationRevisionSnapshot.create({
+      data: {
+        quotationId: secondQuotationId,
+        revision: 1,
+        quotationNumber: "x",
+        issuingEntityCode: "uae",
+        currency: "AED",
+        subtotal: 0,
+        grandTotal: 0,
+        paymentTerms: "",
+        deliveryTerms: "",
+        warrantyTerms: "",
+        validityDays: 15,
+        lineItems: [],
+        releasedAt: new Date(),
+      },
+    });
+    await expect(
+      prisma.quotationRevisionSnapshot.create({
+        data: {
+          quotationId: secondQuotationId,
+          revision: 1,
+          quotationNumber: "y",
+          issuingEntityCode: "uae",
+          currency: "AED",
+          subtotal: 0,
+          grandTotal: 0,
+          paymentTerms: "",
+          deliveryTerms: "",
+          warrantyTerms: "",
+          validityDays: 15,
+          lineItems: [],
+          releasedAt: new Date(),
+        },
+      }),
+    ).rejects.toThrow();
+    await prisma.quotationRevisionSnapshot.deleteMany({ where: { quotationId: secondQuotationId } });
+  });
+});
+
+/**
+ * DB-A corrections (independent review item 7): focused integration coverage for public intake
+ * and mandatory Company verification through the real HTTP routes (not direct `prisma` calls),
+ * since these are the actual caller-facing contracts the brief asked to be documented and
+ * tested, not only the underlying DB constraints (already covered in section 18).
+ */
+describe("20. CRM-P0-DB public intake and mandatory Company verification (independent review item 7)", () => {
+  it("manual Lead creation without a companyId is refused with a clear companyId field error (SPEC-0004-ADD-001-A11 replaced the 503 gate)", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent
+      .post("/api/leads")
+      .query({ entityId: ctx.entityIds.uae })
+      .set("X-CSRF-Token", csrf)
+      .send({
+        customerName: "No Company Attempt",
+        ownerId: ctx.userIds.adminUae,
+        companyName: "x",
+        companyAddress: "x",
+        city: "x",
+        state: "x",
+        country: "United Arab Emirates",
+        contactPerson: "x",
+        contactPersonDesignation: "x",
+        email: "no-company-route@security-test.invalid",
+        phone: "x",
+        website: "x",
+        industryType: "x",
+        reference: "x",
+      });
+    expect(res.status).toBe(400);
+    expect(res.body.field).toBe("companyId");
+  });
+
+  it("manual Lead creation with a wrong-entity Company is rejected (404, via authorizeCompanyTarget)", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent
+      .post("/api/leads")
+      .query({ entityId: ctx.entityIds.uae })
+      .set("X-CSRF-Token", csrf)
+      .send({
+        customerName: "Wrong Entity Company Attempt",
+        ownerId: ctx.userIds.adminUae,
+        companyId: ctx.companyIds.india,
+        companyName: "x",
+        companyAddress: "x",
+        city: "x",
+        state: "x",
+        country: "United Arab Emirates",
+        contactPerson: "x",
+        contactPersonDesignation: "x",
+        email: "wrong-entity-company-route@security-test.invalid",
+        phone: "x",
+        website: "x",
+        industryType: "x",
+        reference: "x",
+      });
+    expect(res.status).toBe(404);
+  });
+
+  it("manual Lead creation with an archived Company is rejected (400, via authorizeCompanyTarget)", async () => {
+    const archived = await prisma.company.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        reference: "TE-UAE-CMP-SECTEST-ARCHIVED",
+        legalName: "Archived company",
+        normalizedName: "archived company",
+        classification: "prospect",
+        ownerId: ctx.userIds.adminUae,
+        createdBy: ctx.userIds.adminUae,
+        archivedAt: new Date(),
+      },
+    });
+    try {
+      const agent = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(agent);
+      const res = await agent
+        .post("/api/leads")
+        .query({ entityId: ctx.entityIds.uae })
+        .set("X-CSRF-Token", csrf)
+        .send({
+          customerName: "Archived Company Attempt",
+          ownerId: ctx.userIds.adminUae,
+          companyId: archived.id,
+          companyName: "x",
+          companyAddress: "x",
+          city: "x",
+          state: "x",
+          country: "United Arab Emirates",
+          contactPerson: "x",
+          contactPersonDesignation: "x",
+          email: "archived-company-route@security-test.invalid",
+          phone: "x",
+          website: "x",
+          industryType: "x",
+          reference: "x",
+        });
+      // DB-B preflight correction (2.1): asserts the SPECIFIC archived-Company rejection
+      // (authorizeCompanyTarget's own error, field-attributed to companyId), not merely a
+      // generic 400 — the prior version of this test supplied no ownerId, so the admin-owner
+      // validation in routes/leads.ts rejected the request with its own unrelated 400 before
+      // ever reaching Company authorization, and never actually exercised the archived check.
+      expect(res.status).toBe(400);
+      expect(res.body.field).toBe("companyId");
+      expect(res.body.error).toBe("This company is archived");
+      const created = await prisma.lead.findFirst({
+        where: { email: "archived-company-route@security-test.invalid" },
+      });
+      expect(created).toBeNull();
+    } finally {
+      await prisma.company.delete({ where: { id: archived.id } });
+    }
+  });
+
+  it("manual Lead creation with a valid same-entity Company succeeds and the created Lead carries that companyId", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent
+      .post("/api/leads")
+      .query({ entityId: ctx.entityIds.uae })
+      .set("X-CSRF-Token", csrf)
+      .send({
+        customerName: "Valid Company Route Attempt",
+        ownerId: ctx.userIds.adminUae,
+        companyId: ctx.companyIds.uae,
+        companyName: "x",
+        companyAddress: "x",
+        city: "x",
+        state: "x",
+        country: "United Arab Emirates",
+        contactPerson: "x",
+        contactPersonDesignation: "x",
+        email: "valid-company-route@security-test.invalid",
+        phone: "x",
+        website: "x",
+        industryType: "x",
+        reference: "x",
+      });
+    expect(res.status).toBe(201);
+    expect(res.body.lead.companyId).toBe(ctx.companyIds.uae);
+    await prisma.lead.delete({ where: { id: res.body.lead.id } });
+  });
+
+  it("CSV lead import is explicitly gated off end to end (the route surfaces ImportFileError as a clean 4xx, not a 500)", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent
+      .post("/api/leads/import")
+      .query({ entityId: ctx.entityIds.uae })
+      .set("X-CSRF-Token", csrf)
+      .attach("file", Buffer.from("leadNumber,customerName\nTE-X,Someone\n"), "leads.csv");
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(res.status).toBeLessThan(500);
+  });
+
+  it("public enquiry route rejects a missing/wrong X-Enquiry-Secret (401), and rejects when unconfigured would be 503 — confirms the secret is actually enforced, not merely present in code", async () => {
+    const res = await request(app)
+      .post("/api/public/enquiries")
+      .set("X-Enquiry-Secret", "definitely-the-wrong-secret")
+      .send({ name: "Public Test", company: "Public Co", email: "public@security-test.invalid", phone: "x", country: "United Arab Emirates" });
+    expect(res.status).toBe(401);
+  });
+
+  it("public enquiry route validates its payload (400 on missing required fields)", async () => {
+    const res = await request(app)
+      .post("/api/public/enquiries")
+      .set("X-Enquiry-Secret", "security-test-only-enquiry-secret")
+      .send({});
+    expect(res.status).toBe(400);
+  });
+
+  it("a valid public enquiry persists as an Enquiry, not a qualified Lead — the response carries enquiryId, never leadNumber/leadId/crmUrl (old-contract fields must not be fabricated)", async () => {
+    const res = await request(app)
+      .post("/api/public/enquiries")
+      .set("X-Enquiry-Secret", "security-test-only-enquiry-secret")
+      .send({
+        name: "Public Intake Test",
+        company: "Public Intake Co",
+        email: "public-intake@security-test.invalid",
+        phone: "+971500000000",
+        country: "United Arab Emirates",
+      });
+    expect(res.status).toBe(201);
+    expect(res.body.ok).toBe(true);
+    expect(typeof res.body.enquiryId).toBe("number");
+    expect(res.body.leadNumber).toBeUndefined();
+    expect(res.body.leadId).toBeUndefined();
+    expect(res.body.crmUrl).toBeUndefined();
+
+    const enquiry = await prisma.enquiry.findUniqueOrThrow({ where: { id: res.body.enquiryId } });
+    expect(enquiry.entityId).toBe(ctx.entityIds.uae);
+    expect(enquiry.qualifiedLeadId).toBeNull();
+    await prisma.enquiry.delete({ where: { id: enquiry.id } });
+  });
+
+  it("public enquiry routing is server-controlled: the client cannot choose its own entity, only a country, and an unrecognized/inactive-entity country still resolves (to the fallback entity) rather than failing", async () => {
+    const res = await request(app)
+      .post("/api/public/enquiries")
+      .set("X-Enquiry-Secret", "security-test-only-enquiry-secret")
+      .send({
+        name: "Unrecognized Country Test",
+        company: "x",
+        email: "unrecognized-country@security-test.invalid",
+        phone: "+971500000001",
+        country: "Nowhereland",
+      });
+    expect(res.status).toBe(201);
+    const enquiry = await prisma.enquiry.findUniqueOrThrow({ where: { id: res.body.enquiryId } });
+    // Routed to whichever entity is configured as the fallback — never left unset/ambiguous.
+    expect(typeof enquiry.entityId).toBe("number");
+    await prisma.enquiry.delete({ where: { id: enquiry.id } });
+  });
+});
+
+/**
+ * DB-A corrections (independent review item 8): quotation compatibility disposition —
+ * verifies `findSoleQuotationForLead`'s ambiguity response directly, and documents (via the
+ * assertion itself, not merely a comment) that `Quotation.quotationNumber`'s own `@unique`
+ * constraint is the thing actually preventing a concurrent duplicate-draft race, so no
+ * redundant mechanism was added on top of it.
+ */
+describe("21. CRM-P0-DB quotation compatibility disposition (independent review item 8)", () => {
+  it("findSoleQuotationForLead returns a 409 MutationAuthorizationError with the specific ambiguity message when two independent quotations exist for one lead", async () => {
+    const second = await prisma.quotation.create({
+      data: {
+        leadId: ctx.leadIds.uae,
+        quotationNumber: `${ctx.leadIds.uae}-AMBIG-TEST-01`,
+        revision: 1,
+        status: "draft",
+        currency: "AED",
+        incoterms: "",
+        validityDays: 15,
+        paymentTerms: "",
+        deliveryTerms: "",
+        warrantyTerms: "",
+        packingTerms: "",
+        inspectionTerms: "",
+        originCountry: "",
+        documentContent: {},
+        preparedById: ctx.userIds.adminUae,
+        issuingEntityCode: "uae",
+      },
+    });
+    try {
+      await expect(prisma.$transaction((tx) => findSoleQuotationForLead(tx, ctx.leadIds.uae))).rejects.toMatchObject({
+        status: 409,
+        message: "Multiple quotations exist for this lead; this operation cannot select one unambiguously",
+      });
+    } finally {
+      await prisma.quotation.delete({ where: { id: second.id } });
+    }
+  });
+
+  it("Quotation.quotationNumber's own unique constraint — not a new mechanism — is what rejects a concurrent duplicate-draft race", async () => {
+    const dup = `${ctx.leadIds.uae}-DUP-NUMBER-TEST`;
+    await prisma.quotation.create({
+      data: {
+        leadId: ctx.leadIds.uae,
+        quotationNumber: dup,
+        revision: 1,
+        status: "draft",
+        currency: "AED",
+        incoterms: "",
+        validityDays: 15,
+        paymentTerms: "",
+        deliveryTerms: "",
+        warrantyTerms: "",
+        packingTerms: "",
+        inspectionTerms: "",
+        originCountry: "",
+        documentContent: {},
+        preparedById: ctx.userIds.adminUae,
+        issuingEntityCode: "uae",
+      },
+    });
+    try {
+      await expect(
+        prisma.quotation.create({
+          data: {
+            leadId: ctx.leadIds.uae,
+            quotationNumber: dup,
+            revision: 1,
+            status: "draft",
+            currency: "AED",
+            incoterms: "",
+            validityDays: 15,
+            paymentTerms: "",
+            deliveryTerms: "",
+            warrantyTerms: "",
+            packingTerms: "",
+            inspectionTerms: "",
+            originCountry: "",
+            documentContent: {},
+            preparedById: ctx.userIds.adminUae,
+            issuingEntityCode: "uae",
+          },
+        }),
+      ).rejects.toThrow();
+    } finally {
+      await prisma.quotation.deleteMany({ where: { quotationNumber: dup } });
+    }
+  });
+});
+
+describe("22. Lead workspace serialization — quotation ambiguity (DB-A final verification item 3)", () => {
+  it("presents the sole quotation, unambiguously, when exactly one exists", async () => {
+    const lead = (await prisma.lead.findUnique({
+      where: { id: ctx.leadIds.uae },
+      include: workspaceInclude(ctx.userIds.adminUae),
+    })) as unknown as WorkspaceLead;
+    expect(lead.quotations.length).toBe(1);
+
+    const workspace = toWorkspace(lead);
+    expect(workspace.quotationAmbiguous).toBe(false);
+    expect(workspace.quotation).not.toBeNull();
+    expect(workspace.quotation?.quotationNumber).toBe(lead.quotations[0].quotationNumber);
+  });
+
+  it("withholds quotation data without throwing when zero quotations exist", async () => {
+    const lead = (await prisma.lead.findUnique({
+      where: { id: ctx.leadIds.uae },
+      include: workspaceInclude(ctx.userIds.adminUae),
+    })) as unknown as WorkspaceLead;
+    const zeroQuotationLead: WorkspaceLead = { ...lead, quotations: [] };
+
+    const workspace = toWorkspace(zeroQuotationLead);
+    expect(workspace.quotationAmbiguous).toBe(false);
+    expect(workspace.quotation).toBeNull();
+    expect(workspace.quotationSnapshotRevisions).toEqual([]);
+  });
+
+  it("withholds quotation data (does not pick an arbitrary one) when multiple quotations exist", async () => {
+    const lead = (await prisma.lead.findUnique({
+      where: { id: ctx.leadIds.uae },
+      include: workspaceInclude(ctx.userIds.adminUae),
+    })) as unknown as WorkspaceLead;
+    expect(lead.quotations.length).toBe(1);
+    const ambiguousLead: WorkspaceLead = {
+      ...lead,
+      quotations: [lead.quotations[0], { ...lead.quotations[0], quotationNumber: `${lead.quotations[0].quotationNumber}-DUP` }],
+    };
+
+    const workspace = toWorkspace(ambiguousLead);
+    expect(workspace.quotationAmbiguous).toBe(true);
+    expect(workspace.quotation).toBeNull();
+    expect(workspace.quotationSnapshotRevisions).toEqual([]);
+  });
+});
+
+/**
+ * DB-B preflight correction (2.2): focused, direct tests for every composite foreign key
+ * introduced/corrected during DB-A's independent-review round, which the submitted test source
+ * did not yet cover individually. Each test asserts the specific constraint violation path
+ * (not merely "throws"), with a positive control alongside each negative case.
+ */
+describe("23. CRM-P0-DB composite foreign-key focused coverage (DB-B preflight correction 2.2)", () => {
+  it("rejects a Lead created with no companyId field at all, specifically on the NOT NULL constraint (raw SQL)", async () => {
+    await expect(
+      prisma.$executeRawUnsafe(
+        `INSERT INTO Lead (entityId, leadNumber, customerName, companyName, companyAddress, city, state, country, contactPerson, contactPersonDesignation, email, phone, website, industryType, reference, status, ownerId, createdAt, updatedAt)
+         VALUES (?, 'TE-SECTEST-NOTNULL-01', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'notnull1@security-test.invalid', 'x', 'x', 'x', 'x', 'new', ?, datetime('now'), datetime('now'))`,
+        ctx.entityIds.uae,
+        ctx.userIds.adminUae,
+      ),
+    ).rejects.toThrowError(/NOT NULL constraint failed/i);
+  });
+
+  it("accepts a Lead created via raw SQL with a valid companyId (positive control for the NOT NULL check above)", async () => {
+    await prisma.$executeRawUnsafe(
+      `INSERT INTO Lead (entityId, companyId, leadNumber, customerName, companyName, companyAddress, city, state, country, contactPerson, contactPersonDesignation, email, phone, website, industryType, reference, status, ownerId, createdAt, updatedAt)
+       VALUES (?, ?, 'TE-SECTEST-RAWVALID-01', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'x', 'rawvalid1@security-test.invalid', 'x', 'x', 'x', 'x', 'new', ?, datetime('now'), datetime('now'))`,
+      ctx.entityIds.uae,
+      ctx.companyIds.uae,
+      ctx.userIds.adminUae,
+    );
+    const created = await prisma.lead.findFirstOrThrow({ where: { leadNumber: "TE-SECTEST-RAWVALID-01" } });
+    expect(created.companyId).toBe(ctx.companyIds.uae);
+    await prisma.lead.delete({ where: { id: created.id } });
+  });
+
+  it("accepts a valid same-entity Enquiry qualification (qualifiedLeadId -> a Lead in the same entity)", async () => {
+    const enquiry = await prisma.enquiry.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        sourceEmail: "qualify-same-entity@security-test.invalid",
+        rawPayload: {},
+        status: "qualified",
+        qualifiedLeadId: ctx.leadIds.uae,
+      },
+    });
+    expect(enquiry.qualifiedLeadId).toBe(ctx.leadIds.uae);
+    await prisma.enquiry.delete({ where: { id: enquiry.id } });
+  });
+
+  it("rejects a cross-entity Enquiry qualification (qualifiedLeadId -> a Lead in a different entity)", async () => {
+    await expect(
+      prisma.enquiry.create({
+        data: {
+          entityId: ctx.entityIds.uae,
+          sourceEmail: "qualify-cross-entity@security-test.invalid",
+          rawPayload: {},
+          status: "qualified",
+          qualifiedLeadId: ctx.leadIds.india, // wrong entity for a UAE enquiry
+        },
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("accepts an optional, unqualified Enquiry with qualifiedLeadId left null", async () => {
+    const enquiry = await prisma.enquiry.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        sourceEmail: "unqualified-optional@security-test.invalid",
+        rawPayload: {},
+        status: "new",
+      },
+    });
+    expect(enquiry.qualifiedLeadId).toBeNull();
+    await prisma.enquiry.delete({ where: { id: enquiry.id } });
+  });
+
+  it("accepts a valid same-company compliance-document/registration association", async () => {
+    const registration = await prisma.companyTaxRegistration.create({
+      data: { companyId: ctx.companyIds.uae, type: "vat", number: "SECTEST-REG-01" },
+    });
+    const doc = await prisma.companyComplianceDocument.create({
+      data: {
+        companyId: ctx.companyIds.uae,
+        registrationId: registration.id,
+        originalName: "x",
+        storedName: "x",
+        path: "x",
+        mimeType: "application/pdf",
+        size: 1,
+        uploadedBy: ctx.userIds.adminUae,
+      },
+    });
+    expect(doc.registrationId).toBe(registration.id);
+    await prisma.companyComplianceDocument.delete({ where: { id: doc.id } });
+    await prisma.companyTaxRegistration.delete({ where: { id: registration.id } });
+  });
+
+  it("accepts an optional compliance document with no registration association", async () => {
+    const doc = await prisma.companyComplianceDocument.create({
+      data: {
+        companyId: ctx.companyIds.uae,
+        originalName: "x",
+        storedName: "x",
+        path: "x",
+        mimeType: "application/pdf",
+        size: 1,
+        uploadedBy: ctx.userIds.adminUae,
+      },
+    });
+    expect(doc.registrationId).toBeNull();
+    await prisma.companyComplianceDocument.delete({ where: { id: doc.id } });
+  });
+
+  it("rejects a compliance document whose registration belongs to a DIFFERENT company in the same entity", async () => {
+    const otherCompany = await prisma.company.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        reference: "TE-UAE-CMP-SECTEST-OTHERCOMP",
+        legalName: "Other same-entity company",
+        normalizedName: "other same-entity company",
+        classification: "prospect",
+        ownerId: ctx.userIds.adminUae,
+        createdBy: ctx.userIds.adminUae,
+      },
+    });
+    const registration = await prisma.companyTaxRegistration.create({
+      data: { companyId: otherCompany.id, type: "vat", number: "SECTEST-REG-02" },
+    });
+    await expect(
+      prisma.companyComplianceDocument.create({
+        data: {
+          companyId: ctx.companyIds.uae, // different company than the registration above
+          registrationId: registration.id,
+          originalName: "x",
+          storedName: "x",
+          path: "x",
+          mimeType: "application/pdf",
+          size: 1,
+          uploadedBy: ctx.userIds.adminUae,
+        },
+      }),
+    ).rejects.toThrow();
+    await prisma.companyTaxRegistration.delete({ where: { id: registration.id } });
+    await prisma.company.delete({ where: { id: otherCompany.id } });
+  });
+
+  it("rejects a compliance document whose registration belongs to a company in a DIFFERENT entity", async () => {
+    const registration = await prisma.companyTaxRegistration.create({
+      data: { companyId: ctx.companyIds.india, type: "gst", number: "SECTEST-REG-03" },
+    });
+    await expect(
+      prisma.companyComplianceDocument.create({
+        data: {
+          companyId: ctx.companyIds.uae, // cross-entity vs. the India registration above
+          registrationId: registration.id,
+          originalName: "x",
+          storedName: "x",
+          path: "x",
+          mimeType: "application/pdf",
+          size: 1,
+          uploadedBy: ctx.userIds.adminUae,
+        },
+      }),
+    ).rejects.toThrow();
+    await prisma.companyTaxRegistration.delete({ where: { id: registration.id } });
+  });
+
+  it("accepts a CompanyContact linked to a CompanyFacility belonging to the same company", async () => {
+    const facility = await prisma.companyFacility.create({
+      data: { companyId: ctx.companyIds.uae, name: "Same-company facility" },
+    });
+    const contact = await prisma.companyContact.create({
+      data: { companyId: ctx.companyIds.uae, facilityId: facility.id, name: "Same-company contact" },
+    });
+    expect(contact.facilityId).toBe(facility.id);
+    await prisma.companyContact.delete({ where: { id: contact.id } });
+    await prisma.companyFacility.delete({ where: { id: facility.id } });
+  });
+
+  it("rejects a CompanyContact whose facility belongs to a DIFFERENT company", async () => {
+    const otherCompany = await prisma.company.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        reference: "TE-UAE-CMP-SECTEST-OTHERCOMP2",
+        legalName: "Other company for facility mismatch",
+        normalizedName: "other company for facility mismatch",
+        classification: "prospect",
+        ownerId: ctx.userIds.adminUae,
+        createdBy: ctx.userIds.adminUae,
+      },
+    });
+    const facility = await prisma.companyFacility.create({
+      data: { companyId: otherCompany.id, name: "Other company's facility" },
+    });
+    await expect(
+      prisma.companyContact.create({
+        data: { companyId: ctx.companyIds.uae, facilityId: facility.id, name: "Mismatched contact" },
+      }),
+    ).rejects.toThrow();
+    await prisma.companyFacility.delete({ where: { id: facility.id } });
+    await prisma.company.delete({ where: { id: otherCompany.id } });
+  });
+});
+
+/**
+ * SPEC-0002-ADD-001 / ADD-002: delegated permission management and the append-only
+ * PermissionAuditLog. Super Admin: entities + modules. Admin: modules only, only ones held.
+ */
+describe("SPEC-0002 delegated permission management", () => {
+  // Earlier tests in this file change roles and grants; start this block from the persona definitions.
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["superAdmin", "adminUae", "adminIndia", "raceAdmin", "salesUae", "salesIndia"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+  });
+
+  async function put(who: PersonaKey, targetId: number, body: Record<string, unknown>) {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    return agent.put(`/api/permissions/users/${targetId}`).set("X-CSRF-Token", csrf).send(body);
+  }
+  const modulesOf = async (userId: number) =>
+    (await prisma.userModuleGrant.findMany({ where: { userId } })).map((g) => g.module).sort();
+  const entitiesOf = async (userId: number) =>
+    (await prisma.userEntityAccess.findMany({ where: { userId } })).map((r) => r.entityId).sort();
+  const auditCount = (targetUserId: number) => prisma.permissionAuditLog.count({ where: { targetUserId } });
+
+  it("Admin grants and removes an allowed module for a same-entity Sales user, with audit rows", async () => {
+    const id = ctx.userIds.salesUae;
+    const before = await modulesOf(id);
+    const entities = await entitiesOf(id);
+    const a = await put("adminUae", id, { entityIds: entities, modules: [...before, "reports"] });
+    expect(a.status, JSON.stringify(a.body) + JSON.stringify(await modulesOf(ctx.userIds.adminUae))).toBe(200);
+    expect(await modulesOf(id)).toContain("reports");
+    const b = await put("adminUae", id, { entityIds: entities, modules: before });
+    expect(b.status).toBe(200);
+    expect(await modulesOf(id)).toEqual(before);
+    const rows = await prisma.permissionAuditLog.findMany({ where: { targetUserId: id, subject: "reports" }, orderBy: { id: "asc" } });
+    expect(rows.map((r) => r.action)).toEqual(["grant", "revoke"]);
+    expect(rows[0]!.actorUserId).toBe(ctx.userIds.adminUae);
+    expect(rows[0]!.scope).toBe("module");
+  });
+
+  it("Admin cannot change entity access", async () => {
+    const id = ctx.userIds.salesUae;
+    const modules = await modulesOf(id);
+    const auditBefore = await auditCount(id);
+    const res = await put("adminUae", id, { entityIds: [ctx.entityIds.uae, ctx.entityIds.india], modules, reason: "x test" });
+    expect(res.status).toBe(403);
+    expect(await entitiesOf(id)).toEqual([ctx.entityIds.uae]);
+    expect(await auditCount(id)).toBe(auditBefore);
+  });
+
+  it("Admin cannot grant users, masters or quotation_sheets", async () => {
+    const id = ctx.userIds.salesUae;
+    const modules = await modulesOf(id);
+    for (const m of ["users", "masters", "quotation_sheets"]) {
+      const res = await put("adminUae", id, { entityIds: await entitiesOf(id), modules: [...modules, m], reason: "test reason" });
+      expect(res.status).toBe(403);
+    }
+    expect(await modulesOf(id)).toEqual(modules);
+  });
+
+  it("Admin cannot grant a module the Admin does not hold", async () => {
+    const adminId = ctx.userIds.adminUae;
+    await prisma.userModuleGrant.deleteMany({ where: { userId: adminId, module: "reports" } });
+    const id = ctx.userIds.salesUae;
+    const modules = await modulesOf(id);
+    const res = await put("adminUae", id, { entityIds: await entitiesOf(id), modules: [...modules, "reports"] });
+    expect(res.status).toBe(403);
+    expect(await modulesOf(id)).toEqual(modules);
+    await prisma.userModuleGrant.create({ data: { userId: adminId, module: "reports" } });
+  });
+
+  it("nobody edits self; Admin cannot edit Admin or Super Admin; no overlap is hidden as 404", async () => {
+    const ok = { entityIds: [ctx.entityIds.uae], modules: ["dashboard"] };
+    expect((await put("adminUae", ctx.userIds.adminUae, ok)).status).toBe(403);
+    expect((await put("superAdmin", ctx.userIds.superAdmin, ok)).status).toBe(403);
+    expect((await put("adminUae", ctx.userIds.raceAdmin, ok)).status).toBe(403);
+    expect((await put("adminUae", ctx.userIds.superAdmin, ok)).status).toBe(403);
+    expect((await put("adminUae", ctx.userIds.salesIndia, { entityIds: [ctx.entityIds.india], modules: ["dashboard"] })).status).toBe(404);
+  });
+
+  it("Sales cannot use the permission routes", async () => {
+    const agent = await loginAs(app, emailOf("salesUae"));
+    expect((await agent.get("/api/permissions/users")).status).toBe(403);
+    expect((await agent.get("/api/permissions/audit")).status).toBe(403);
+  });
+
+  it("Admin lists only same-entity non-admin users and only their own entities", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const res = await agent.get("/api/permissions/users");
+    expect(res.status).toBe(200);
+    const ids = res.body.users.map((u: { id: number }) => u.id);
+    expect(ids).toContain(ctx.userIds.salesUae);
+    expect(ids).not.toContain(ctx.userIds.salesIndia);
+    expect(ids).not.toContain(ctx.userIds.superAdmin);
+    expect(res.body.entities.map((e: { id: number }) => e.id)).toEqual([ctx.entityIds.uae]);
+  });
+
+  it("Super Admin changing entity access needs a reason, writes audit rows, and can be read only by Super Admin", async () => {
+    const id = ctx.userIds.salesUae;
+    const modules = await modulesOf(id);
+    const both = [ctx.entityIds.uae, ctx.entityIds.india];
+    const noReason = await put("superAdmin", id, { entityIds: both, modules });
+    expect(noReason.status).toBe(400);
+    expect(noReason.body.field).toBe("reason");
+    expect(await entitiesOf(id)).toEqual([ctx.entityIds.uae]);
+    const ok = await put("superAdmin", id, { entityIds: both, modules, reason: "covers India accounts" });
+    expect(ok.status).toBe(200);
+    const row = await prisma.permissionAuditLog.findFirst({ where: { targetUserId: id, scope: "entity", action: "grant" } });
+    expect(row?.reason).toBe("covers India accounts");
+    expect(row?.entityId).toBe(ctx.entityIds.india);
+    await put("superAdmin", id, { entityIds: [ctx.entityIds.uae], modules, reason: "restore fixture" });
+    expect(await entitiesOf(id)).toEqual([ctx.entityIds.uae]);
+
+    const adminRead = await (await loginAs(app, emailOf("adminUae"))).get("/api/permissions/audit");
+    expect(adminRead.status).toBe(403);
+    const superRead = await (await loginAs(app, emailOf("superAdmin"))).get(`/api/permissions/audit?userId=${id}`);
+    expect(superRead.status).toBe(200);
+    expect(superRead.body.entries.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("audit rows are append-only and a failed change leaves no partial audit row", async () => {
+    const row = await prisma.permissionAuditLog.findFirstOrThrow({});
+    await expect(prisma.permissionAuditLog.update({ where: { id: row.id }, data: { reason: "tamper" } })).rejects.toThrow();
+    await expect(prisma.permissionAuditLog.delete({ where: { id: row.id } })).rejects.toThrow();
+    const id = ctx.userIds.salesUae;
+    const before = await auditCount(id);
+    await put("adminUae", id, { entityIds: await entitiesOf(id), modules: [...(await modulesOf(id)), "masters"] });
+    expect(await auditCount(id)).toBe(before);
+  });
+});
+
+/**
+ * SPEC-0017-ADD-001: Company Master slice 1 (routes, duplicate warning, owner-only edits,
+ * admin-tier archive / restore / merge, entity isolation, master lists).
+ */
+describe("SPEC-0017 Company Master slice 1", () => {
+  const base = (code: "uae" | "india") => `entityId=${ctx.entityIds[code]}`;
+  async function call(who: PersonaKey, method: "get" | "post" | "patch" | "put", path: string, entity: "uae" | "india", body?: Record<string, unknown>) {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    const url = `/api/companies${path}${path.includes("?") ? "&" : "?"}${base(entity)}`;
+    const req = agent[method](url);
+    return method === "get" ? req : req.set("X-CSRF-Token", csrf).send(body ?? {});
+  }
+  let uaeCompanyId = 0;
+  let salesOwnedId = 0;
+
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["superAdmin", "adminUae", "adminIndia", "salesUae", "salesIndia"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+    const { setNumberingConfiguration } = await import("../src/lib/numberingEngine.js");
+    for (const [code, prefix] of [["uae", "TE-UAE-CMP-"], ["india", "TE-IN-CMP-"]] as const) {
+      await setNumberingConfiguration(prisma, { entityId: ctx.entityIds[code], documentType: "company", prefix, padding: 6, createdBy: ctx.userIds.superAdmin });
+    }
+  });
+
+  it("creates with a numbering reference, only name and country required, audit row written", async () => {
+    const res = await call("adminUae", "post", "", "uae", { legalName: "Alfa Plast LLC", country: "United Arab Emirates" });
+    expect(res.status).toBe(201);
+    expect(res.body.company.reference).toMatch(/^TE-UAE-CMP-\d{6}$/);
+    uaeCompanyId = res.body.company.id;
+    expect(await prisma.companyAuditLog.count({ where: { companyId: uaeCompanyId, editKind: "create" } })).toBe(1);
+    const created = await prisma.company.findUniqueOrThrow({ where: { id: uaeCompanyId } });
+    expect(created.entityId).toBe(ctx.entityIds.uae);
+    expect(created.ownerId).toBe(ctx.userIds.adminUae);
+  });
+
+  it("two concurrent creates never share a reference", async () => {
+    const [a, b] = await Promise.all([
+      call("adminUae", "post", "", "uae", { legalName: "Concurrent One", country: "United Arab Emirates" }),
+      call("adminUae", "post", "", "uae", { legalName: "Concurrent Two", country: "United Arab Emirates" }),
+    ]);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(a.body.company.reference).not.toBe(b.body.company.reference);
+  });
+
+  it("creates with one default address and contacts; two primary contacts are refused", async () => {
+    const ok = await call("salesUae", "post", "", "uae", {
+      legalName: "Sales Owned Pack", country: "United Arab Emirates",
+      address: { line1: "Plot 1", city: "Dubai" },
+      contacts: [{ name: "A Person", email: "a@example.com", isPrimary: true }, { name: "B Person" }],
+    });
+    expect(ok.status).toBe(201);
+    salesOwnedId = ok.body.company.id;
+    expect(ok.body.company.ownerId).toBe(ctx.userIds.salesUae);
+    expect(ok.body.company.address.line1).toBe("Plot 1");
+    expect(ok.body.company.contacts).toHaveLength(2);
+    const bad = await call("salesUae", "post", "", "uae", { legalName: "Two Primaries", country: "X", contacts: [{ name: "a", isPrimary: true }, { name: "b", isPrimary: true }] });
+    expect(bad.status).toBe(400);
+  });
+
+  it("duplicate check finds strong and possible matches in the same entity only", async () => {
+    const strong = await call("salesUae", "get", `/duplicates?legalName=${encodeURIComponent("ALFA PLAST L.L.C.")}&country=${encodeURIComponent("united arab emirates")}`, "uae");
+    expect(strong.body.matches.find((m: { id: number }) => m.id === uaeCompanyId)?.tier).toBe("strong");
+    const possible = await call("salesUae", "get", `/duplicates?legalName=${encodeURIComponent("Alfa Plast FZE")}&country=${encodeURIComponent("United Arab Emirates")}`, "uae");
+    expect(possible.body.matches.find((m: { id: number }) => m.id === uaeCompanyId)?.tier).toBe("possible");
+    const other = await call("adminIndia", "post", "", "india", { legalName: "Alfa Plast LLC", country: "United Arab Emirates" });
+    expect(other.status).toBe(201);
+    const inUae = await call("salesUae", "get", `/duplicates?legalName=${encodeURIComponent("Alfa Plast LLC")}&country=${encodeURIComponent("United Arab Emirates")}`, "uae");
+    expect(inUae.body.matches.every((m: { id: number }) => m.id !== other.body.company.id)).toBe(true);
+  });
+
+  it("stale version returns 409 and leaves the row unchanged; matching version bumps it", async () => {
+    const before = await prisma.company.findUniqueOrThrow({ where: { id: uaeCompanyId } });
+    const stale = await call("adminUae", "patch", `/${uaeCompanyId}`, "uae", { expectedVersion: before.version + 5, phone: "999" });
+    expect(stale.status).toBe(409);
+    expect((await prisma.company.findUniqueOrThrow({ where: { id: uaeCompanyId } })).phone).toBe(before.phone);
+    const ok = await call("adminUae", "patch", `/${uaeCompanyId}`, "uae", { expectedVersion: before.version, phone: "050 111" });
+    expect(ok.status).toBe(200);
+    expect(ok.body.company.version).toBe(before.version + 1);
+    expect(await prisma.companyAuditLog.count({ where: { companyId: uaeCompanyId, editKind: "edit" } })).toBeGreaterThanOrEqual(1);
+  });
+
+  it("another entity cannot read, edit, archive or merge a UAE company", async () => {
+    const v = (await prisma.company.findUniqueOrThrow({ where: { id: uaeCompanyId } })).version;
+    expect((await call("adminIndia", "get", `/${uaeCompanyId}`, "india")).status).toBe(404);
+    expect((await call("adminIndia", "patch", `/${uaeCompanyId}`, "india", { expectedVersion: v, phone: "1" })).status).toBe(404);
+    expect((await call("adminIndia", "post", `/${uaeCompanyId}/archive`, "india", { expectedVersion: v, reason: "no way" })).status).toBe(404);
+    expect((await call("adminIndia", "get", `/${uaeCompanyId}`, "uae")).status).toBe(403);
+    const list = await call("adminIndia", "get", "", "india");
+    expect(list.body.items.every((c: { id: number }) => c.id !== uaeCompanyId)).toBe(true);
+    expect((await prisma.company.findUniqueOrThrow({ where: { id: uaeCompanyId } })).archivedAt).toBeNull();
+  });
+
+  it("Sales: edits only own companies, cannot change owner, archive, restore or merge", async () => {
+    const mine = await prisma.company.findUniqueOrThrow({ where: { id: salesOwnedId } });
+    const notMine = await prisma.company.findUniqueOrThrow({ where: { id: uaeCompanyId } });
+    expect((await call("salesUae", "patch", `/${uaeCompanyId}`, "uae", { expectedVersion: notMine.version, phone: "7" })).status).toBe(403);
+    expect((await call("salesUae", "patch", `/${salesOwnedId}`, "uae", { expectedVersion: mine.version, phone: "7" })).status).toBe(200);
+    const v = mine.version + 1;
+    expect((await call("salesUae", "patch", `/${salesOwnedId}`, "uae", { expectedVersion: v, ownerId: ctx.userIds.adminUae })).status).toBe(403);
+    expect((await call("salesUae", "post", `/${salesOwnedId}/archive`, "uae", { expectedVersion: v, reason: "owner tries" })).status).toBe(403);
+    expect((await call("salesUae", "post", `/${salesOwnedId}/restore`, "uae", { expectedVersion: v })).status).toBe(403);
+    expect((await call("salesUae", "post", `/${salesOwnedId}/merge`, "uae", { expectedVersion: v, targetCompanyId: uaeCompanyId, confirm: true, reason: "owner tries" })).status).toBe(403);
+    expect((await call("noAccess", "get", "", "uae")).status).toBe(403);
+  });
+
+  it("Admin archives with a reason, archived companies are read-only, restore re-enables", async () => {
+    const dupe = await call("adminUae", "post", "", "uae", { legalName: "To Archive Co", country: "United Arab Emirates" });
+    const id = dupe.body.company.id as number;
+    const v = dupe.body.company.version as number;
+    expect((await call("adminUae", "post", `/${id}/archive`, "uae", { expectedVersion: v })).status).toBe(400);
+    const arch = await call("adminUae", "post", `/${id}/archive`, "uae", { expectedVersion: v, reason: "duplicate record" });
+    expect(arch.status).toBe(200);
+    expect(arch.body.company.archivedAt).not.toBeNull();
+    expect((await call("adminUae", "patch", `/${id}`, "uae", { expectedVersion: v + 1, phone: "1" })).status).toBe(400);
+    const rest = await call("adminUae", "post", `/${id}/restore`, "uae", { expectedVersion: v + 1 });
+    expect(rest.status).toBe(200);
+    expect(rest.body.company.archivedAt).toBeNull();
+    const kinds = (await prisma.companyAuditLog.findMany({ where: { companyId: id } })).map((r) => r.editKind);
+    expect(kinds).toEqual(expect.arrayContaining(["create", "archive", "restore"]));
+  });
+
+  it("merge moves leads, archives the duplicate, audits both sides; bad merges change nothing", async () => {
+    const src = (await call("adminUae", "post", "", "uae", { legalName: "Merge Source", country: "United Arab Emirates" })).body.company;
+    const tgt = (await call("adminUae", "post", "", "uae", { legalName: "Merge Target", country: "United Arab Emirates" })).body.company;
+    const leadId = ctx.leadIds.uae;
+    const originalCompany = (await prisma.lead.findUniqueOrThrow({ where: { id: leadId } })).companyId;
+    await prisma.lead.update({ where: { id: leadId }, data: { companyId: src.id } });
+    const body = { expectedVersion: src.version, targetCompanyId: tgt.id, reason: "same customer" };
+    expect((await call("adminUae", "post", `/${src.id}/merge`, "uae", body)).status).toBe(400); // no confirm
+    expect((await call("adminUae", "post", `/${src.id}/merge`, "uae", { ...body, confirm: true, targetCompanyId: src.id })).status).toBe(400);
+    const foreign = (await call("adminIndia", "post", "", "india", { legalName: "India Only", country: "India" })).body.company;
+    expect((await call("adminUae", "post", `/${src.id}/merge`, "uae", { ...body, confirm: true, targetCompanyId: foreign.id })).status).toBe(404);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: leadId } })).companyId).toBe(src.id);
+    const ok = await call("adminUae", "post", `/${src.id}/merge`, "uae", { ...body, confirm: true });
+    expect(ok.status).toBe(200);
+    expect(ok.body.merged.leads).toBe(1);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: leadId } })).companyId).toBe(tgt.id);
+    expect((await prisma.company.findUniqueOrThrow({ where: { id: src.id } })).archivedAt).not.toBeNull();
+    expect(await prisma.companyAuditLog.count({ where: { companyId: src.id, editKind: "merge_out" } })).toBe(1);
+    expect(await prisma.companyAuditLog.count({ where: { companyId: tgt.id, editKind: "merge_in" } })).toBe(1);
+    expect(await prisma.editAuditLog.count({ where: { leadId, editKind: "company_merge" } })).toBe(1);
+    const leads = await call("adminUae", "get", `/${tgt.id}/leads`, "uae");
+    expect(leads.body.leads.map((l: { id: number }) => l.id)).toContain(leadId);
+    await prisma.lead.update({ where: { id: leadId }, data: { companyId: originalCompany } });
+  });
+
+  it("master lists: admin manages, Sales reads and cannot manage, deactivated value is not selectable", async () => {
+    const admin = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(admin);
+    const add = await admin.post("/api/master-lists/industry").set("X-CSRF-Token", csrf).send({ code: "plastics", label: "Plastics" });
+    expect(add.status).toBe(201);
+    expect((await admin.post("/api/master-lists/industry").set("X-CSRF-Token", csrf).send({ code: "plastics", label: "Again" })).status).toBe(409);
+    const sales = await loginAs(app, emailOf("salesUae"));
+    const read = await sales.get("/api/master-lists/industry");
+    expect(read.body.values.map((v: { code: string }) => v.code)).toContain("plastics");
+    const salesCsrf = await refreshCsrfToken(sales);
+    expect((await sales.post("/api/master-lists/industry").set("X-CSRF-Token", salesCsrf).send({ code: "nope", label: "Nope" })).status).toBe(403);
+    expect((await admin.delete("/api/master-lists/industry/plastics").set("X-CSRF-Token", csrf)).status).toBe(404);
+    const withValue = await call("adminUae", "post", "", "uae", { legalName: "Plastic User", country: "United Arab Emirates", industry: "plastics" });
+    expect(withValue.status).toBe(201);
+    expect((await call("adminUae", "post", "", "uae", { legalName: "Bad Industry", country: "United Arab Emirates", industry: "unknown" })).status).toBe(400);
+    expect((await admin.patch("/api/master-lists/industry/plastics").set("X-CSRF-Token", csrf).send({ active: false })).status).toBe(200);
+    expect((await call("adminUae", "post", "", "uae", { legalName: "After Deactivation", country: "United Arab Emirates", industry: "plastics" })).status).toBe(400);
+    const stored = withValue.body.company;
+    const edit = await call("adminUae", "patch", `/${stored.id}`, "uae", { expectedVersion: stored.version, phone: "1" });
+    expect(edit.status).toBe(200);
+    expect(edit.body.company.industry).toBe("plastics");
+  });
+});
+
+/** SPEC-0004-ADD-001 (A11, A16): lead creation against a chosen company, identity copied from it. */
+describe("SPEC-0004 lead creation with a company", () => {
+  const leadBody = (companyId: number, extra: Record<string, unknown> = {}) => ({
+    customerName: "Picker Customer", contactPerson: "Contact One", email: "picker@security-test.invalid", phone: "123",
+    ownerId: ctx.userIds.adminUae, companyId, ...extra,
+  });
+  async function postLead(who: PersonaKey, entity: "uae" | "india", body: Record<string, unknown>) {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    return agent.post("/api/leads").query({ entityId: ctx.entityIds[entity] }).set("X-CSRF-Token", csrf).send(body);
+  }
+  async function newCompany(name: string, withAddress = true) {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent.post("/api/companies").query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send({
+      legalName: name, country: "United Arab Emirates", website: "https://picker.example.com",
+      ...(withAddress ? { address: { line1: "Plot 9", city: "Dubai", state: "Dubai" } } : {}),
+    });
+    expect(res.status).toBe(201);
+    return res.body.company as { id: number; legalName: string; version: number };
+  }
+
+  it("creates a lead and copies the company's identity into it; many leads can share one company", async () => {
+    const co = await newCompany("Picker Co LLC");
+    const a = await postLead("adminUae", "uae", leadBody(co.id, { companyName: "ignored name" }));
+    expect(a.status).toBe(201);
+    const row = await prisma.lead.findUniqueOrThrow({ where: { id: a.body.lead.id } });
+    expect(row.companyId).toBe(co.id);
+    expect(row.companyName).toBe("Picker Co LLC");
+    expect(row.companyAddress).toBe("Plot 9");
+    expect(row.city).toBe("Dubai");
+    expect(row.website).toContain("picker.example.com");
+    const b = await postLead("adminUae", "uae", leadBody(co.id));
+    expect(b.status).toBe(201);
+    expect(await prisma.lead.count({ where: { companyId: co.id } })).toBe(2);
+  });
+
+  it("refuses a company with no address, an archived company and another entity's company, creating nothing", async () => {
+    const bare = await newCompany("Bare Co", false);
+    const before = await prisma.lead.count();
+    const noAddr = await postLead("adminUae", "uae", leadBody(bare.id));
+    expect(noAddr.status).toBe(400);
+    expect(noAddr.body.field).toBe("companyAddress");
+    const admin = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(admin);
+    expect((await admin.post(`/api/companies/${bare.id}/archive`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send({ expectedVersion: bare.version, reason: "test archive" })).status).toBe(200);
+    expect((await postLead("adminUae", "uae", leadBody(bare.id))).status).toBe(400);
+    expect((await postLead("adminUae", "uae", leadBody(ctx.companyIds.india))).status).toBe(404);
+    expect(await prisma.lead.count()).toBe(before);
+  });
+
+  it("a Super Admin with entity access is an eligible owner and can own a lead", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const owners = await agent.get("/api/leads/owners").query({ entityId: ctx.entityIds.uae });
+    expect(owners.body.owners.map((o: { id: number }) => o.id)).toContain(ctx.userIds.superAdmin);
+    const co = await newCompany("Super Owner Co");
+    const res = await postLead("adminUae", "uae", leadBody(co.id, { ownerId: ctx.userIds.superAdmin }));
+    expect(res.status).toBe(201);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: res.body.lead.id } })).ownerId).toBe(ctx.userIds.superAdmin);
+  });
+
+  it("duplicate check lists open leads under the company and ignores closed ones", async () => {
+    const co = await newCompany("Open Leads Co");
+    const first = await postLead("adminUae", "uae", leadBody(co.id));
+    const closed = await postLead("adminUae", "uae", leadBody(co.id));
+    await prisma.lead.update({ where: { id: closed.body.lead.id }, data: { status: "lost" } });
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const res = await agent.get("/api/leads/duplicates").query({ entityId: ctx.entityIds.uae, companyId: co.id });
+    expect(res.status).toBe(200);
+    expect(res.body.openLeadsUnderCompany.map((l: { id: number }) => l.id)).toEqual([first.body.lead.id]);
+    expect(res.body.openLeadsUnderCompanyTotal).toBe(1);
+    const india = await (await loginAs(app, emailOf("adminIndia"))).get("/api/leads/duplicates").query({ entityId: ctx.entityIds.india, companyId: co.id });
+    expect(india.body.openLeadsUnderCompanyTotal).toBe(0);
+  });
+});
+
+/** SPEC-0004-ADD-001 A12-A15: company on lead list/detail, read-only identity, audited company move. */
+describe("SPEC-0004 leads list, detail and company move", () => {
+  async function api(who: PersonaKey, method: "get" | "post" | "patch", path: string, entity: "uae" | "india", body?: Record<string, unknown>, query: Record<string, unknown> = {}) {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    const req = agent[method](path).query({ entityId: ctx.entityIds[entity], ...query });
+    return method === "get" ? req : req.set("X-CSRF-Token", csrf).send(body ?? {});
+  }
+  async function company(name: string, address = true) {
+    const res = await api("adminUae", "post", "/api/companies", "uae", { legalName: name, country: "United Arab Emirates", ...(address ? { address: { line1: "Unit 4", city: "Sharjah", state: "Sharjah" } } : {}) });
+    expect(res.status).toBe(201);
+    return res.body.company as { id: number; reference: string; legalName: string; version: number };
+  }
+  async function lead(companyId: number) {
+    const res = await api("adminUae", "post", "/api/leads", "uae", { customerName: "C", contactPerson: "P", email: "list@security-test.invalid", phone: "1", ownerId: ctx.userIds.adminUae, companyId });
+    expect(res.status).toBe(201);
+    return res.body.lead as { id: number };
+  }
+
+  it("list and detail carry the company; list filters by company", async () => {
+    const a = await company("List Co A");
+    const b = await company("List Co B");
+    const la = await lead(a.id);
+    await lead(b.id);
+    const list = await api("adminUae", "get", "/api/leads", "uae", undefined, { companyId: a.id });
+    expect(list.status).toBe(200);
+    expect(list.body.leads.map((l: { id: number }) => l.id)).toEqual([la.id]);
+    expect(list.body.leads[0].company).toMatchObject({ id: a.id, reference: a.reference, legalName: "List Co A", archived: false });
+    const detail = await api("adminUae", "get", `/api/leads/${la.id}`, "uae");
+    expect(detail.body.lead.company.id).toBe(a.id);
+    expect((await api("adminUae", "get", "/api/leads", "uae", undefined, { companyId: "abc" })).status).toBe(400);
+  }, 60_000);
+
+  it("company identity is read-only on edit: a changed value is refused, contact fields still save", async () => {
+    const co = await company("Readonly Co");
+    const l = await lead(co.id);
+    const base = { customerName: "C", contactPerson: "New Contact", email: "list@security-test.invalid", phone: "2" };
+    const refused = await api("adminUae", "patch", `/api/leads/${l.id}`, "uae", { ...base, companyName: "Renamed On Lead" });
+    expect(refused.status).toBe(400);
+    expect(refused.body.field).toBe("companyName");
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).companyName).toBe("Readonly Co");
+    const same = await api("adminUae", "patch", `/api/leads/${l.id}`, "uae", { ...base, companyName: "Readonly Co", ownerId: ctx.userIds.adminUae });
+    expect(same.status).toBe(200);
+    expect(same.body.lead.contactPerson).toBe("New Contact");
+    expect((await api("adminUae", "patch", `/api/leads/${l.id}`, "uae", base)).status).toBe(200);
+  }, 60_000);
+
+  it("moves a lead to another company: admin tier only, reason required, audited, identity re-copied", async () => {
+    const from = await company("Move From");
+    const to = await company("Move To");
+    const l = await lead(from.id);
+    const body = { companyId: to.id, reason: "Merged customer account" };
+    expect((await api("salesUae", "post", `/api/leads/${l.id}/company`, "uae", body)).status).toBe(403);
+    expect((await api("adminUae", "post", `/api/leads/${l.id}/company`, "uae", { companyId: to.id })).status).toBe(400);
+    expect((await api("adminUae", "post", `/api/leads/${l.id}/company`, "uae", { companyId: from.id, reason: "same" })).status).toBe(400);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).companyId).toBe(from.id);
+    const ok = await api("adminUae", "post", `/api/leads/${l.id}/company`, "uae", body);
+    expect(ok.status).toBe(200);
+    expect(ok.body.lead.company.id).toBe(to.id);
+    const row = await prisma.lead.findUniqueOrThrow({ where: { id: l.id } });
+    expect(row.companyId).toBe(to.id);
+    expect(row.companyName).toBe("Move To");
+    const audit = await prisma.editAuditLog.findMany({ where: { leadId: l.id, editKind: "company_change" } });
+    expect(audit).toHaveLength(1);
+    expect(JSON.stringify(audit[0]!.changes)).toContain("Merged customer account");
+    expect(await prisma.activity.count({ where: { leadId: l.id, summary: { contains: "Company changed" } } })).toBe(1);
+  }, 60_000);
+
+  it("a move to an archived, address-less, other-entity or missing company changes nothing", async () => {
+    const from = await company("Move Source");
+    const l = await lead(from.id);
+    const bare = await company("Bare Target", false);
+    const archived = await company("Archived Target");
+    const admin = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(admin);
+    expect((await admin.post(`/api/companies/${archived.id}/archive`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send({ expectedVersion: archived.version, reason: "test archive" })).status).toBe(200);
+    const attempts = [bare.id, archived.id, ctx.companyIds.india, 99999999];
+    const statuses: number[] = [];
+    for (const companyId of attempts) statuses.push((await api("adminUae", "post", `/api/leads/${l.id}/company`, "uae", { companyId, reason: "try" })).status);
+    expect(statuses).toEqual([400, 400, 404, 404]);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).companyId).toBe(from.id);
+    expect(await prisma.editAuditLog.count({ where: { leadId: l.id, editKind: "company_change" } })).toBe(0);
+    // another entity's admin cannot move this lead at all
+    expect((await api("adminIndia", "post", `/api/leads/${l.id}/company`, "india", { companyId: ctx.companyIds.india, reason: "x" })).status).toBe(404);
+  }, 60_000);
+
+  it("document panel takes any file type and delivers it only as a download; another entity's admin is refused", async () => {
+    const co = await company("Upload Co");
+    const l = await lead(co.id);
+    const admin = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(admin);
+    const up = await admin.post(`/api/leads/${l.id}/documents`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf)
+      .attach("quoteDocument", Buffer.from("MZ\u0000binary"), { filename: "tool.exe", contentType: "application/x-msdownload" });
+    expect(up.status).toBe(201);
+    const doc = up.body.lead.documents[0];
+    expect(doc.originalName).toBe("tool.exe");
+    const noExt = await admin.post(`/api/leads/${l.id}/documents`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf)
+      .attach("quoteDocument", Buffer.from("<html><script>1</script></html>"), { filename: "page.html", contentType: "text/html" });
+    expect(noExt.status).toBe(201);
+    const html = noExt.body.lead.documents.find((d: { originalName: string }) => d.originalName === "page.html");
+    const view = await admin.get(`/api/leads/${l.id}/documents/${html.id}`).query({ entityId: ctx.entityIds.uae });
+    expect(view.status).toBe(200);
+    expect(view.headers["content-type"]).toContain("application/octet-stream");
+    expect(view.headers["content-disposition"]).toContain("attachment");
+    expect(view.headers["x-content-type-options"]).toBe("nosniff");
+    const other = await loginAs(app, emailOf("adminIndia"));
+    const csrf2 = await refreshCsrfToken(other);
+    const denied = await other.post(`/api/leads/${l.id}/documents`).query({ entityId: ctx.entityIds.india }).set("X-CSRF-Token", csrf2)
+      .attach("quoteDocument", Buffer.from("x"), { filename: "a.txt", contentType: "text/plain" });
+    expect(denied.status).toBe(404);
+    expect(await prisma.leadDocument.count({ where: { leadId: l.id } })).toBe(2);
+    const named = await admin.post(`/api/leads/${l.id}/documents`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf)
+      .field("displayName", "Site drawing rev B").field("details", "Signed by customer")
+      .attach("quoteDocument", Buffer.from("x"), { filename: "scan001.dwg", contentType: "application/octet-stream" });
+    expect(named.status).toBe(201);
+    expect(named.body.lead.documents.map((d: { originalName: string }) => d.originalName)).toContain("Site drawing rev B");
+    expect(await prisma.activity.count({ where: { leadId: l.id, summary: { contains: "Site drawing rev B — Signed by customer" } } })).toBe(1);
+  }, 60_000);
+
+  it("document name and details can be edited by someone with access, and not by another entity or with a bad value", async () => {
+    const co = await company("Edit Doc Co");
+    const l = await lead(co.id);
+    const admin = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(admin);
+    const up = await admin.post(`/api/leads/${l.id}/documents`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf)
+      .field("details", "First").attach("quoteDocument", Buffer.from("x"), { filename: "a.bin" });
+    expect(up.status).toBe(201);
+    const doc = up.body.lead.documents[0];
+    expect(doc.description).toBe("First");
+    const url = `/api/leads/${l.id}/documents/${doc.id}`;
+    const ok = await admin.patch(url).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send({ originalName: "Renamed", description: "Second" });
+    expect(ok.status).toBe(200);
+    expect(ok.body.lead.documents[0]).toMatchObject({ originalName: "Renamed", description: "Second" });
+    expect((await admin.patch(url).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send({ originalName: "a/b" })).status).toBe(400);
+    expect((await admin.patch(url).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send({})).status).toBe(400);
+    expect((await admin.patch(`/api/leads/${l.id}/documents/99999999`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send({ description: "x" })).status).toBe(404);
+    const other = await loginAs(app, emailOf("adminIndia"));
+    const csrf2 = await refreshCsrfToken(other);
+    expect((await other.patch(url).query({ entityId: ctx.entityIds.india }).set("X-CSRF-Token", csrf2).send({ description: "hack" })).status).toBe(404);
+    expect((await prisma.leadDocument.findUniqueOrThrow({ where: { id: doc.id } })).description).toBe("Second");
+  }, 60_000);
 });

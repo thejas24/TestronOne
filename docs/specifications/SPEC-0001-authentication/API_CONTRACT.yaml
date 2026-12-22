@@ -1,0 +1,408 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SPEC-0001 authentication",
+    "version": "0.1.0",
+    "description": "Authentication module. Revision 003 (2026-12-19): reviewed against apps/api/src/routes/auth.ts and middleware by source reading only. Payload schemas for the nested user object and exhaustive error bodies remain pending (see SCREEN_REGISTRY.md open questions). No acceptance of security properties is implied."
+  },
+  "paths": {
+    "/api/auth/login": {
+      "post": {
+        "operationId": "SPEC-0001-API-001",
+        "x-source": "apps/api/src/routes/auth.ts",
+        "x-guard-hints": [],
+        "x-review": "Reviewed against source 2026-12-19 (revision 003). Nested user schema and full error bodies pending. Not executed.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success envelope. Nested fields pending review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "user"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input (generic message)"
+          },
+          "401": {
+            "description": "Invalid email or password (also inactive user)"
+          },
+          "429": {
+            "description": "Too many login attempts"
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "x-screens": [
+          "/login"
+        ],
+        "x-auth": "none",
+        "x-csrf-required": true,
+        "x-rate-limit": "5 failed attempts per 15 min per IP and per email; successful logins not counted; skipped when NODE_ENV=test",
+        "x-rules": [
+          "SPEC-0001-RULE-002",
+          "SPEC-0001-RULE-003",
+          "SPEC-0001-RULE-004",
+          "SPEC-0001-RULE-007"
+        ],
+        "x-entity-check": "Not applicable"
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "SPEC-0001-API-002",
+        "x-source": "apps/api/src/routes/auth.ts",
+        "x-guard-hints": [],
+        "x-review": "Reviewed against source 2026-12-19 (revision 003). Nested user schema and full error bodies pending. Not executed.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success envelope. Nested fields pending review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Could not log out"
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        },
+        "x-screens": [],
+        "x-auth": "none (no requireAuth); session regenerated",
+        "x-csrf-required": true,
+        "x-rules": [
+          "SPEC-0001-RULE-004",
+          "SPEC-0001-RULE-005"
+        ],
+        "x-entity-check": "Not applicable"
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "operationId": "SPEC-0001-API-003",
+        "x-source": "apps/api/src/routes/auth.ts",
+        "x-guard-hints": [],
+        "x-review": "Reviewed against source 2026-12-19 (revision 003). Nested user schema and full error bodies pending. Not executed.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success envelope. Nested fields pending review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "user"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        },
+        "x-screens": [],
+        "x-auth": "session userId; inactive or missing user destroys session",
+        "x-csrf-required": false,
+        "x-rules": [
+          "SPEC-0001-RULE-006"
+        ],
+        "x-entity-check": "Not applicable"
+      }
+    },
+    "/api/auth/entity": {
+      "patch": {
+        "operationId": "SPEC-0001-API-004",
+        "x-source": "apps/api/src/routes/auth.ts",
+        "x-guard-hints": [
+          "requireAuth"
+        ],
+        "x-review": "Reviewed against source 2026-12-19 (revision 003). Nested user schema and full error bodies pending. Not executed.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success envelope. Nested fields pending review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "user"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error with field"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "No grant, or entity inactive (no role bypass)"
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "entityId": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "entityId"
+                ]
+              }
+            }
+          }
+        },
+        "x-screens": [],
+        "x-auth": "requireAuth",
+        "x-csrf-required": true,
+        "x-rules": [
+          "SPEC-0001-RULE-008"
+        ],
+        "x-entity-check": "Grant and Entity.active verified on every switch"
+      }
+    },
+    "/api/auth/forgot-password": {
+      "post": {
+        "operationId": "SPEC-0001-API-005",
+        "x-source": "apps/api/src/routes/auth.ts",
+        "x-guard-hints": [],
+        "x-review": "Reviewed against source 2026-12-19 (revision 003). Nested user schema and full error bodies pending. Not executed.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success envelope. Nested fields pending review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Enter a valid email (field email)"
+          },
+          "429": {
+            "description": "Too many reset attempts"
+          },
+          "503": {
+            "description": "Email not configured, or send failed (previous password restored)"
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "x-screens": [
+          "/forgot-password"
+        ],
+        "x-auth": "none",
+        "x-csrf-required": true,
+        "x-rate-limit": "5 per 15 min per IP; not skipped on success; skipped when NODE_ENV=test",
+        "x-rules": [
+          "SPEC-0001-RULE-009",
+          "SPEC-0001-RULE-010"
+        ],
+        "x-entity-check": "Not applicable"
+      }
+    },
+    "/api/auth/profile": {
+      "patch": {
+        "operationId": "SPEC-0001-API-006",
+        "x-source": "apps/api/src/routes/auth.ts",
+        "x-guard-hints": [
+          "requireAuth"
+        ],
+        "x-review": "Reviewed against source 2026-12-19 (revision 003). Nested user schema and full error bodies pending. Not executed.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Success envelope. Nested fields pending review.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "user": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "user"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error with field (newPassword, newPasswordConfirm, currentPassword, name)"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "jobTitle": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "currentPassword": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "maxLength": 255
+                  },
+                  "newPasswordConfirm": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "x-screens": [
+          "/profile",
+          "/change-password"
+        ],
+        "x-auth": "requireAuth",
+        "x-csrf-required": true,
+        "x-rules": [
+          "SPEC-0001-RULE-011",
+          "SPEC-0001-RULE-012"
+        ],
+        "x-entity-check": "Not applicable"
+      }
+    }
+  }
+}

@@ -1,5 +1,13 @@
 # Master Development Roadmap — CRM-01 Stage E (Revised per Independent Review)
 
+## Current sequence | 19 December 2026
+
+Resume from [SESSION_HANDOVER.md](SESSION_HANDOVER.md). DB-C07C-A5-D1 design requires owner direction, followed by approved A5 implementation and focused disposable tests, then A6 integrated acceptance. Separately authorize real administrator provisioning, independent verification and startup/login acceptance. Review sensitive exclusions before owner-approved Git consolidation.
+
+Preserve DB-C08, DB-D and CRM-P phase identifiers and dependencies below. After foundation gates and consolidation, CRM-FLOW-01 is the first frontend workflow across applicable CRM phases, from lead creation through quotation readiness. Map actual screens, permissions, APIs and gaps with the owner. Require workflow acceptance before Quotation expansion, then Business.
+
+> **DB-C07B | CLOSED — ACCEPTED | 15 December 2026** Integrated regression 618/618. Both permanent verification commands exited 0. All grants closed on DEV-CRM-LOCAL. DB-C07C requires separate owner approval. [H5 record and DB-C07C proposal](DB_C07B_H2C_RUNBOOK.md)
+
 Status: PROPOSED sequencing only. Nothing below is scheduled or approved
 for implementation. Revised to insert the entity-security prerequisite,
 correct the CRM phase sequence per the corrected Company/Enquiry/Order/
@@ -67,6 +75,32 @@ operations (schema/config writes are themselves entity-scoped
 operations under the revised REQ-SEC-01 scope, §3.1 of
 ENTITY_SECURITY_FOUNDATION.md) — read-only schema design work may
 proceed in parallel.
+
+**Status (2026-12-12): IN_PROGRESS, sub-divided into DB-A through DB-D per the owner's DB-C
+implementation authorization — this is NOT a 26-point CRM-P0-DB ACCEPTED determination; see
+PHASE_ACCEPTANCE_MATRIX.md's CRM-P0-DB entry for the distinction between a local-development
+checkpoint and final phase acceptance.**
+
+| Work package | Status | Note |
+|---|---|---|
+| DB-A — Authoritative fresh database definition, initial schema | Core architecture accepted for continued local development | Not a standalone 26-point acceptance |
+| DB-B — Entity configuration + numbering engine foundation | Core foundation accepted for continued local development; targeted security/integrity closure assigned to DB-C00 | Not a standalone 26-point acceptance |
+| DB-C00 — Targeted Foundation Closure | ACCEPTED for continued local development (core implementation) | Mandatory Masters authorization, self-transacting configuration/numbering saves, `NumberingAllocation` composite FK, isolated test databases (including a fresh, disposable per-run database for the security suite) — see SESSION_HANDOVER.md and CRM_P0_DB_C00_COMPLETION_REPORT.md |
+| **DB-C01 — Authoritative fresh database definition (final)** | **IMPLEMENTED, NOT COMMITTED, REVIEW_PENDING** | Single authoritative `prisma/sql/initial_create.sql` (generated from Prisma 6.19.3 + custom constraints), `create_database.sh` adapted to consume it directly (retiring the former db-push-plus-separate-SQL path), a schema fingerprint tool proving two disposable databases match and detecting deliberate drift, `NumberingAllocation` append-only triggers, and a numbering integer-range fix (`MAX_PADDING` 10→9, guarding against an Int32 overflow in the `currentValue`/`sequenceValue` fields) — see SESSION_HANDOVER.md's DB-C01 entry |
+| **DB-C02 — Database and storage environment protection** | **IMPLEMENTED, NOT COMMITTED, REVIEW_PENDING** | Environment registry (`environmentRegistry.cjs`), fail-closed path/filesystem-identity guard (`databasePathGuard.ts`), every dev/test write path PRAGMA-identity-checked, atomic race-free database creation, safe failure/interrupt handling, obsolete `ALLOW_PRESERVED_DEV_DB_WRITE` override and dead `prisma/seed.ts` reference retired — see SESSION_HANDOVER.md's DB-C02.1–.8 entries and IMPLEMENTATION_STATUS_REGISTER.md's DB-C02 section |
+| **DB-C03 — Fail-closed application startup** | **COMPLETE, NOT COMMITTED, REVIEW_PENDING** | Startup database gate wired as the first startup operation, in-memory schema-fingerprint verification, legacy boot-migrator retirement, automatic entity-seeding removal, environment-scoped session-cookie isolation, loopback-only HOST enforcement, persisted real-process tests, shared-singleton FK/identity verification — see SESSION_HANDOVER.md's "DB-C03 Targeted Final Closure" entry and IMPLEMENTATION_STATUS_REGISTER.md's matching section |
+| **DB-C04 — Unified disposable testing lifecycle** | **NOT COMMITTED, REVIEW_PENDING — all 5 suites integrated (final STATIC/RUN_SCOPED architecture); independent-source-review targeted corrections complete (2026-12-13)** | Common run-owned manager built, hardened, and fully verified (`npm run test:dbc04`, 58 tests). Security, DB-B, DB-C00, DB-C01, and DB-C03 (via run-scoped `H-RUNSCOPED`/`dbc03startup`) all run through it, each with their old fixed-name recreate scripts retired. A direct independent-source-review execution of the authorization functions (2026-12-13) found and fixed two critical defects the prior narrative-evidence closure had missed — abandoned runs retained authorization (no owner-liveness check existed at all; fixed with an OS-queried process-start-time check defeating PID reuse) and filesystem aliases bypassed run-scoped authorization (no alias protection existed on that path; fixed with a corrected, shared hard-link/symlink guard) — plus three further hardenings: atomic no-clobber database publication, registry-cross-checked cleanup, retirement of a stale writable registry entry for environment C, and transport-level SMTP enforcement inside `sendMail()` itself. Fresh regression: 381 backend + 100 frontend = 481, all passing; genuine `tsc --noEmit` exit-code evidence from each project's own directory; checksums for every preserved/protected database verified byte-identical before and after — see SESSION_HANDOVER.md's and IMPLEMENTATION_STATUS_REGISTER.md's matching entries |
+| **DB-C05 — Clean system configuration initialization** | **IMPLEMENTED, NOT COMMITTED, REVIEW_PENDING** | `configurationInitializer.ts` — explicit, version-controlled configuration-initialization operation, separate from schema creation/ordinary startup/administrator provisioning/test fixtures; reuses the existing DB-C03/DB-C04 run-owned + capability-token authorization and schema-fingerprint verification unchanged; writes India/UAE entity defaults (code/currency/timezone), reuses the already-existing `seedApprovedRequirementTaxonomy()` (requirement categories + 5 questionnaire masters, unmodified), and initializes (never allocates) the 8 approved continuous-numbering configurations. Create-only/idempotent throughout; never invoked by ordinary startup (test-asserted); zero business-data/administrator-account verification passes. 19 new DB-C05 tests, full regression 404 backend passing — see SESSION_HANDOVER.md's DB-C05 entry. DB-C06 (administrator provisioning) and DB-C07 (permanent database) remain explicitly out of scope and NOT started. |
+| **DB-C06 — Secure administrator provisioning** | **IMPLEMENTED, NOT COMMITTED, REVIEW_PENDING** | `administratorProvisioning.ts` — explicit, version-controlled provisioning operation (separate from schema creation/DB-C05/ordinary startup/test fixtures/admin-led user management); reuses the existing DB-C03/DB-C04/DB-C05 run-owned + capability-token authorization and schema-fingerprint verification unchanged, plus a new required-configuration check (India/UAE entities + `EntityConfiguration`, DB-C05 must have run first); reuses existing `bcryptjs` hashing and the existing `super_admin` role unchanged; grants explicit `UserEntityAccess` for india+uae by entity code (not `grantAllEntityAccess()`, which would grant any future entity); one new additive Prisma model (`AdministratorProvisioningAuditLog`); an interactive hidden-password CLI (`provision-administrator.cjs`, no new dependency) for this phase's run-owned disposable databases only, designed for DB-C07 to extend (not bypass) later; historical `seed-local-dev.ts` bootstrap permanently disabled. 15 new DB-C06 tests (including a real login through the app with synthetic credentials), full regression 419 backend passing — see SESSION_HANDOVER.md's DB-C06 entry. DB-C07 (permanent database, real owner credential collection) remains explicitly out of scope and NOT started. |
+| DB-C07B - Permanent development database cutover | CLOSED — ACCEPTED | [H5 record and DB-C07C proposal](DB_C07B_H2C_RUNBOOK.md) |
+| DB-C07C - Initial administrator | PENDING OWNER APPROVAL | Provisioning and startup separately gated |
+| DB-C08 — Archive, recovery and final verification | PLANNED | Not started |
+| DB-D | PLANNED | Not started; scope not yet detailed |
+
+This execution sequence (DB-C00 through DB-C08, preceded by DB-A/DB-B) is the owner-approved
+subdivision from the DB-C implementation authorization; it is not renumbered or replaced here,
+and no CRM-P-phase dependency on CRM-P0-DB may be treated as satisfied until the relevant DB-C0x
+items above are themselves ACCEPTED.
 
 ## Phase CRM-P1 — Company Master (schema + read path; write path gated by CRM-P0-SEC, config gated by CRM-P0-DB)
 

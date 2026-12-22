@@ -1,0 +1,225 @@
+# SPEC-0004 · leads
+
+Module version: pending · API: 0.0.0-draft · Schema: pending · Registry revision: 003 (draft addendum proposed, not approved)
+
+Owner: Thejas Dharmaraj · Baseline acceptance pending
+
+[API contract](API_CONTRACT.yaml) · [Data dictionary](DATABASE_SCHEMA.md) · [Relationships](ER_DIAGRAM.mmd) · [Policy](../VERSIONING_POLICY.md)
+
+## Scope
+
+A Lead (shown as "Order" in the future UI, API paths unchanged) is one sales opportunity. It belongs to one entity and, from now on, to one Company of that entity. Many leads can belong to the same company. Its lifecycle is new, contacted, quotation, won or lost, with activities, follow-ups, documents and (today) at most one quotation.
+
+Current state, source-read (apps/api/src/routes/leads.ts, leadWorkspace.ts, lib/leadImport.ts, lib/toLead.ts, routes/publicEnquiries.ts, schema.prisma Lead and Enquiry):
+- The database requires Lead.companyId (not null) and checks it belongs to the same entity.
+- POST /api/leads answers 503 "Company selection is not yet available" unless a companyId is sent. No screen can send one, so no lead can be created from the product today.
+- CSV import always fails ("temporarily unavailable").
+- Website enquiries (/api/public) no longer create a lead. They create an Enquiry row that nothing can read or qualify yet (Enquiry Inbox is a later phase).
+- PATCH /api/leads/{id} edits the lead's own text copy of the company name, address and contact fields. It cannot change the lead's company.
+- Duplicate detection (GET /api/leads/duplicates) compares lead text fields only, not Companies.
+- The workspace shows the quotation only when exactly one exists; two or more are withheld (quotationAmbiguous) and some quotation helpers return 409. Multiple quotations per lead are a later phase.
+- No Leads screen exists. /leads is a placeholder.
+
+This revision drafts the lead side of Company Master slice 1 together with [SPEC-0017](../SPEC-0017-companies/SCREEN_REGISTRY.md). It is a proposal. Nothing below is approved or implemented.
+
+Boundaries: Company is owned by SPEC-0017; quotations by SPEC-0005; enquiries by SPEC-0014; reminders by SPEC-0016.
+
+## Screens
+
+Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not establish working integration.
+
+|Screen ID|Path|Frontend|API mapping|Permissions / entity|Tests / acceptance|
+|---|---|---|---|---|---|
+|SPEC-0004-SCR-001|/leads|Route present|SPEC-0004-API-005 (proposed use, plus filter by company)|leads module grant; active entity|Pending (screen to be built under ADD-001)|
+
+Proposed screens (not implemented; IDs reserved by this draft):
+
+|Screen ID|Path|Frontend|API mapping|Permissions / entity|Tests / acceptance|
+|---|---|---|---|---|---|
+|SPEC-0004-SCR-002|/leads/new|Proposed|SPEC-0004-API-006 and SPEC-0017 company search|leads module grant; active entity|Pending|
+|SPEC-0004-SCR-003|/leads/:id|Proposed|SPEC-0004-API-007, API-008, API-010 and workspace routes|leads module grant; owner or admin tier|Pending|
+|SPEC-0004-SCR-004|(company card inside lead detail)|Proposed|SPEC-0004-API-007 plus ADD-001-A13|leads module grant|Pending|
+
+## Backend and API register
+
+|API ID|Method|Path|Handler source|
+|---|---|---|---|
+|SPEC-0004-API-001|GET|/api/leads/owners|apps/api/src/routes/leads.ts|
+|SPEC-0004-API-002|GET|/api/leads/duplicates|apps/api/src/routes/leads.ts|
+|SPEC-0004-API-003|GET|/api/leads/import/template|apps/api/src/routes/leads.ts|
+|SPEC-0004-API-004|POST|/api/leads/import|apps/api/src/routes/leads.ts|
+|SPEC-0004-API-005|GET|/api/leads|apps/api/src/routes/leads.ts|
+|SPEC-0004-API-006|POST|/api/leads|apps/api/src/routes/leads.ts|
+|SPEC-0004-API-007|GET|/api/leads/{id}|apps/api/src/routes/leads.ts|
+|SPEC-0004-API-008|PATCH|/api/leads/{id}|apps/api/src/routes/leads.ts|
+|SPEC-0004-API-009|DELETE|/api/leads/{id}|apps/api/src/routes/leads.ts|
+|SPEC-0004-API-010|PATCH|/api/leads/{id}/status|apps/api/src/routes/leadWorkspace.ts|
+|SPEC-0004-API-011|PATCH|/api/leads/{id}/follow-up|apps/api/src/routes/leadWorkspace.ts|
+|SPEC-0004-API-012|POST|/api/leads/{id}/activities|apps/api/src/routes/leadWorkspace.ts|
+|SPEC-0004-API-013|PATCH|/api/leads/{id}/activities/{activityId}|apps/api/src/routes/leadWorkspace.ts|
+|SPEC-0004-API-014|POST|/api/leads/{id}/documents|apps/api/src/routes/leadWorkspace.ts|
+|SPEC-0004-API-015|GET|/api/leads/{id}/documents/{documentId}/download|apps/api/src/routes/leadWorkspace.ts|
+|SPEC-0004-API-016|GET|/api/leads/{id}/documents/{documentId}|apps/api/src/routes/leadWorkspace.ts|
+|SPEC-0004-API-017|DELETE|/api/leads/{id}/documents/{documentId}|apps/api/src/routes/leadWorkspace.ts|
+|SPEC-0004-API-018|POST|/api/leads/{id}/company|apps/api/src/routes/leadWorkspace.ts|
+|SPEC-0004-API-019|PATCH|/api/leads/{id}/documents/{documentId}|apps/api/src/routes/leadWorkspace.ts|
+
+## Implementation status (revision 003, source-read, nothing executed)
+
+|Item|Frontend|Backend|Database|Owner acceptance|Notes|
+|---|---|---|---|---|---|
+|Create lead (API-006)|None|Gated: 503 unless companyId given; then same-entity and not-archived check inside the transaction|companyId NOT NULL, composite foreign key|Not accepted|Cannot be used from the product until a company picker exists|
+|List, read, edit, delete lead (API-005, 007, 008, 009)|None|Implemented, entity scoped|Present|Not accepted|Edit changes the lead's own company text only|
+|Status, follow-up, activities (API-010 to 013)|None|Implemented|Present|Not accepted||
+|Documents (API-014 to 017)|None|Implemented; delete has no guard for released quotation PDFs|Present|Not accepted|REQ-CRM-12.1 open|
+|CSV import (API-003, 004)|None|Template works; import always refuses|n/a|Not accepted|Needs company matching|
+|Duplicate check (API-002)|None|Lead text fields only|n/a|Not accepted|No company awareness|
+|16 existing leads|None|n/a|Each linked to a placeholder company (2026-12-19 upgrade)|Needs review|8 per entity, synthetic data|
+
+## Business rules and open questions
+
+|Rule ID|Rule|Basis|
+|---|---|---|
+|SPEC-0004-RULE-001|Every lead belongs to exactly one company of the same entity. The database enforces this|Observed: schema|
+|SPEC-0004-RULE-002|Any number of leads may belong to one company. There is no limit and no unique rule on the company link|Observed: schema; design|
+|SPEC-0004-RULE-003|A lead cannot be created against an archived company or a company of another entity. The check is re-read inside the creating transaction|Observed: authorizeCompanyTarget|
+|SPEC-0004-RULE-004|A lead can never move to another entity. Country must resolve to the active entity on create and edit|Observed: leads.ts|
+|SPEC-0004-RULE-005|Owner default: the company holds company identity and details; the lead points to it. On create, the server copies the company's name, address, city, state, country, website and industry into the lead's own columns as a record of what was true at that time (they feed quotations and PDFs today)|Owner default 2026-12-19; keeps existing quotation code working|
+|SPEC-0004-RULE-006|Owner default: after create, company identity fields on the lead (companyName, companyAddress, city, state, country, website, industryType) are no longer edited on the lead. They are changed on the Company, and the lead screen shows the Company's current values. Contact person fields stay editable per lead because the contact differs per enquiry|Owner default; changes PATCH contract, see open questions|
+|SPEC-0004-RULE-007|Moving a lead to another company of the same entity is a separate, audited action with a reason (admin tier or lead owner). It writes an EditAuditLog entry and refreshes the lead's copied identity fields|Proposed, fills a gap found in review|
+|SPEC-0004-RULE-008|When a lead is created, the existing duplicate check is extended with a soft warning that lists open leads already under the chosen company. It never blocks|Proposed|
+|SPEC-0004-RULE-009|Company-level money totals are not shown: leads and quotations can be in different currencies (risk P0-R05)|Observed: dashboard behaviour|
+|SPEC-0004-RULE-010|Archiving a company does not change its leads. Existing leads continue normally|Design section 3.6|
+
+Open questions:
+
+|ID|Question|Why it matters|
+|---|---|---|
+|SPEC-0004-OQ-001|Rule 006 changes PATCH /api/leads/{id}: company identity fields would be refused after create. Accept this contract change, or keep them editable on the lead as a copy?|Breaking change to API-008 and any consumer|
+|SPEC-0004-OQ-002|Who may move a lead to a different company: admin tier only, or the lead owner too? Must the target company be in the same entity (yes by database rule)?|Permissions|
+|SPEC-0004-OQ-003|When a lead moves company or the company's details change, should draft quotations refresh their company information? Released quotations never change. This overlaps REQ-CRM-13|Quotation integrity|
+|SPEC-0004-OQ-004|Should the lead's contact person link to a Company contact record (slice 1B), or stay free text?|Data quality|
+|SPEC-0004-OQ-005|CSV import: match company by exact normalised name and country and create nothing automatically, or require a company column with a reference? It stays off until decided|Import|
+|SPEC-0004-OQ-006|Should the UI label change from Lead to Order now (REQ-CRM-06.1) or later?|Wording|
+|SPEC-0004-OQ-007|Website enquiries are stored but unreadable. Is the Enquiry Inbox (CRM-P2) the next slice after this one, or must a minimal read-only list come with it?|Lost enquiries|
+|SPEC-0004-OQ-008|Lead list filters needed in slice 1: company, status, owner, country, text search. Anything else?|Scope|
+
+## Field mappings and business rules
+
+|Requirement ID|Screen / control|API property|Backend ID / rule|Table / column ID|Validation / audit|Test reference|
+|---|---|---|---|---|---|---|
+
+## Automated test references
+
+IDs identify suites. Use the full test title to identify each assertion scenario. Registration alone does not imply execution or coverage.
+
+|Test ID|Source|
+|---|---|
+|SPEC-0004-TC-001|apps/api/tests/leadImport.test.ts|
+
+## Addenda
+
+|Addendum ID|Targets|Before and proposed behaviour|Impact and rollback|Acceptance criteria|Decision and date|
+|---|---|---|---|---|---|
+|SPEC-0004-ADD-001|SPEC-0004-SCR-001 to SCR-004; API-005, 006, 007, 008; new link and company endpoints|Before: leads cannot be created; no Leads screens; company not editable or visible. Proposed: lead list, create and detail with company (see below)|Contract change to PATCH API-008 (OQ-001) and additions to list and detail responses. Rollback: restore the 503 gate and hide the screens|See acceptance list below|PROPOSED, awaiting owner approval|
+
+### SPEC-0004-ADD-001 - Leads with companies, slice 1 (PARTLY APPROVED 2026-12-22: the company picker and create path only; A12, A13, A14, A15 and the list and detail screens are NOT approved and NOT built)
+
+**Request.** Staff must be able to create and work leads again, choose or create the company, and see all leads under a company.
+
+**Workflow.**
+1. Leads list (/leads): table with lead number, company (reference and name), contact, status, owner, entity country, created. Filters: text, status, owner, company. Default sort newest first. Only the active entity.
+2. New lead (/leads/new): pick a company (search; create inline with duplicate warning). The form then shows the company's details read-only and asks for contact person, designation, email, phone, notes, reference, owner (admin tier) and optional follow-up. Submit calls create with companyId. The server copies company identity into the lead (Rule 005). If the company already has open leads, a soft warning lists them.
+3. Lead detail (/leads/:id): company card (reference, name, link to the company), lead fields, status control, activities, follow-ups and documents (existing backend), quotation summary (existing behaviour).
+4. Change company: admin tier or owner chooses another company of the same entity and a reason. The action is audited.
+5. Company page (SPEC-0017) lists all leads under it.
+
+**Proposed API changes.**
+
+|Ref|Change|Notes|
+|---|---|---|
+|SPEC-0004-ADD-001-A11|POST /api/leads (API-006): companyId required; remove the 503 gate|Existing server-side checks stay|
+|SPEC-0004-ADD-001-A12|GET /api/leads (API-005): add companyId filter; each row includes company {id, reference, legalName}|Compatible addition|
+|SPEC-0004-ADD-001-A13|GET /api/leads/{id} (API-007): include company {id, reference, legalName, country, archived}|Compatible addition|
+|SPEC-0004-ADD-001-A14|PATCH /api/leads/{id} (API-008): refuse company identity fields after create (Rule 006)|Breaking, needs OQ-001|
+|SPEC-0004-ADD-001-A15|POST /api/leads/{id}/company: move to companyId with reason|New; audited|
+|SPEC-0004-ADD-001-A16|GET /api/leads/duplicates (API-002): add openLeadsUnderCompany when companyId given|Compatible addition|
+
+**Validation.** companyId positive integer, same entity, not archived. Reason for company move 1 to 500 characters. Existing lead field validation is unchanged.
+
+**Data and migration.** No schema change for leads. The 16 existing leads keep their placeholder company links. Their copied identity fields already match.
+
+**Audit.** Lead create is already recorded in Activity. Company move writes EditAuditLog (editKind company_change) with old and new company ids.
+
+**Financial impact.** None.
+
+**Exceptions.** Archived or cross-entity company on create or move gives 400 or 404 and changes nothing. Stale concurrent changes are refused.
+
+**Dependencies.** SPEC-0017-ADD-001 (company search, create, archive state). Entity security standard.
+
+**Tests to define before coding** (case names; none exist yet):
+- create with a valid same-entity company succeeds and copies identity fields; with archived, other-entity or missing company fails with no lead created
+- many leads can be created under one company
+- list filter by company returns only that company's leads in the active entity
+- PATCH refuses company identity fields after create and still edits contact fields
+- company move: allowed roles succeed, others refused; audited; cross-entity target refused; lead stays in its entity
+- duplicate check returns open leads under the company
+- frontend: list, create with company picker and inline create, detail company card, move dialog
+
+**Acceptance criteria for you (manual).** (1) Create a lead for an existing UAE company. (2) Create a second lead for the same company and see the open-lead warning. (3) Open the company and see both leads. (4) Try to change the company name on the lead and see it is read-only. (5) Move one lead to another UAE company with a reason and see it in the history. (6) Confirm India users cannot see or pick UAE companies. (7) Confirm the 16 old leads still open.
+
+**IMPLEMENTED 2026-12-22 (owner instruction "build the lead company picker (SPEC-0004)"; interpreted as A11, A16 and SCR-002 only).**
+- A11: POST /api/leads now requires companyId (the 503 gate is gone; a missing id is a 400 with field companyId). The company is read entity-scoped (404 if not found or in another entity, 400 if archived) and its identity is copied into the lead (name, address from the default address, city, state, country, website, industry); the request's own identity fields are only a fallback for a value the company lacks, and a lead cannot be created if the company still has no address, city, state or country (400 with the field and a message to complete the company first). The authoritative company check and a company-version check run again inside the transaction (409 if the company changed meanwhile). The existing country-to-entity check now runs on the company's country.
+- A16: GET /api/leads/duplicates accepts companyId and returns openLeadsUnderCompany (open leads the caller may see, up to 20) and openLeadsUnderCompanyTotal (all open leads under the company in the entity; won and lost are closed). The warning never blocks.
+- SCR-002: /leads/new (pages/new-lead-page.tsx): search or inline-create a company (shared create dialog with the duplicate warning), company card with links, open-leads warning, lead form (owner chooser for admin tier), submit goes to the company page because no lead detail screen exists yet. Reachable from a company's "New lead" button; there is no Leads list screen yet, so there is no other entry point.
+- Behaviour changes to note: an existing test expecting 503 now expects 400; a cross-entity company attempt is refused as 404 "company not found" before the country check, not as a country 400.
+- Evidence: security suite 202/202 (3 new cases: identity copy and many leads per company, refusals with nothing created, open-leads warning scoped by entity), web 106/106 (2 new), unit 31/31, web typecheck and build clean, offline spec check passes.
+- Owner eligibility (owner decision 2026-12-22, after the dev database had no Admin or Sales user): an active Super Admin with access to the entity is now an eligible owner for leads and companies (lib/leadAccess.ts, lib/mutationAuthorization.ts); error text now reads "Owner must be an active Admin, Sales or Super Admin user". Evidence: security suite 203/203 with one new case.
+- Not built: A12 and A13 (company on lead list and detail), A14 (lead edit refusing company fields, needs OQ-001), A15 (company move, needs OQ-002), lead list and detail screens, company-contact link on the lead (OQ-004). Not run: a browser check on the dev database.
+
+**IMPLEMENTED 2026-12-22 (owner: "go ahead with the Leads list and detail on those defaults"; OQ-001 = company identity read-only on a lead, OQ-002 = admin tier only for company move).**
+- A12: GET /api/leads attaches `company` {id, reference, legalName, country, archived} to every row and accepts a `companyId` filter (400 if not a number). A13: GET /api/leads/{id} returns the same `company`.
+- A14: PATCH /api/leads/{id} refuses (400, field name returned) any company identity field (companyName, companyAddress, city, state, country, website, industryType) whose value differs from the stored one; unchanged values are accepted. The country-to-entity check was removed from PATCH because identity can no longer change there.
+- A15: POST /api/leads/{id}/company (SPEC-0004-API-018, declared last in leadWorkspace.ts so existing route ids do not shift): admin tier, body {companyId, reason 1-500}, same-entity non-archived company with a full address and a country that maps to the entity, identity re-copied, EditAuditLog kind `company_change` (reason recorded) and an activity note, all in one transaction.
+- SCR-001 /leads (pages/leads-page.tsx): company reference and name on each row, filters text, status, owner (admin tier), company (`?companyId=`), paging. SCR-003/004 /leads/:id (pages/lead-detail-page.tsx): company card with links, read-only address, editable contact fields, owner, activity, and a Change company dialog for admin tier with a required reason. Leads sidebar item is now live.
+- Added after owner review (2026-12-22): detail screen now has a status control (allowed transitions, lost reason, optional reason), an add-note form, and an owner chooser for admin tier, all using existing endpoints; web 110/110.
+- Added (owner: "build the follow-up scheduling and documents panels"): follow-up card (datetime-local plus browser timezone, clear) and documents card (list, download, upload, delete with confirm) on the detail screen, using existing endpoints PATCH /follow-up and POST/GET/DELETE /documents; web 111/111.
+- OWNER DECISION 2026-12-22 (after manual check, "file upload should take anything and everything ... without limit"): POST /api/leads/{id}/documents (the Documents panel) now accepts any file type and size. It streams to disk (multer diskStorage under uploads/incoming, never memory) and is moved into the lead folder after fresh authorization; empty files and nameless files are refused. Safety kept: downloads and views are always attachments with application/octet-stream and nosniff (only PDFs may open inline), so an uploaded HTML or SVG file cannot run in the app origin. The strict PDF/Word/Excel, 10 MB, magic-byte guard (lib/uploads.ts storeQuoteUpload) is unchanged and still governs the quotation flow. Size is bounded only by free disk; revisit if disk or abuse becomes a concern. The screen shows a live percentage progress bar (XMLHttpRequest) and the file input stays disabled until the upload finishes. Security 208/208, web 111/111.
+- Upload details (owner request): choosing a file opens a Name (prefilled with the filename, stored as the document name) and Details (up to 2000 characters) form; Upload starts the progress bar. Details are written to the lead activity log with the upload entry, not to a document column, because a new column would be a schema change needing separate approval. Security 208/208, web 111/111.
+- Documents table (owner request 2026-12-22): the Documents card is a table (name, details, type, size, uploaded by, uploaded on, actions Download / Edit / Delete). Edit changes the name and details only (PATCH /api/leads/{id}/documents/{documentId}, SPEC-0004-API-019, appended last so ids do not shift; same lead authorization as other lead writes; recorded in the activity log). SCHEMA CHANGE (additive, owner-approved by request after the column was offered): LeadDocument.description TEXT NOT NULL DEFAULT ''. Dev database upgraded in place after backup backups/local-dev/dev.local.sqlite.pre-docdesc-20261222; initial_create.sql regenerated and verified.
+- Not built (deviations): quotation panel on the detail screen (the quotation wizard is a separate module); quotation draft refresh on move (OQ-003); company-contact link on the lead (OQ-004).
+- Evidence: security 207/207 (4 new cases; 4 existing PATCH tests adapted to omit identity), unit 31/31, web 109/109 (3 new), web typecheck and build clean, offline spec check passes (83 operations).
+
+**Rollback.** Restore the 503 gate and hide the screens. Leads created through the new screens remain valid rows.
+
+## Change history
+
+|Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
+|---|---|---|---|---|---|---|
+|CHG-000001|2026-12-19 / Codex|SPEC-0004 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
+|CHG-000003|2026-12-19 / Codex|SPEC-0004 quality|CSV gate cleanup and regression coverage in apps/api/src/lib/leadImport.ts and apps/api/tests/leadImport.test.ts|[Checks](../SESSION_HANDOVER.md)|Owner requested quality maintenance|No functional version change|
+|CHG-000005|2026-12-19 / Claude|SPEC-0004 documentation (no application code)|Inventory only → current-state facts, 10 rules, 8 open questions, proposed addendum ADD-001 (leads with companies, slice 1)|This file. Sources listed in Scope|Proposed, owner approval pending|Unreleased, not committed|
+|CHG-000007|2026-12-22 / Claude|SPEC-0004 documentation (no application code)|Duplicate warning (A16) and company picker now follow SPEC-0017 Rule 012 tiers; company create from the lead form needs the Leads create permission (Rule 015); archived companies refused; ADD-001 still not approved|This file, SPEC-0017|Owner answers in session|Unreleased, not committed|
+|CHG-000015|2026-12-22 / Claude|SPEC-0004 backend (POST /api/leads, GET /api/leads/duplicates), frontend, tests|503 gate and free-text company identity → company required, identity copied from it, open-leads warning, /leads/new screen with company picker|apps/api/src/routes/leads.ts, security-tests/entityIsolation.test.ts, apps/web/src/{api/leads.ts,pages/new-lead-page.tsx,pages/companies-page.tsx,pages/company-detail-page.tsx,app/router.tsx,app/nav-config.ts}; security 202/202, web 106/106|Owner instruction 2026-12-22 (picker and create path only)|Unreleased, not committed|
+|CHG-000016|2026-12-22 / Claude|SPEC-0004 backend (leads list/detail/PATCH, POST /api/leads/{id}/company), frontend /leads and /leads/:id, tests|Leads list and detail screens; company on list/detail; identity read-only on edit; admin-tier company move with audit|Contract: PATCH refuses changed identity fields; one new endpoint. Rollback: revert the change set; no schema change|Security 207/207, web 109/109, spec tool passes|
+
+## Versions and acceptance
+
+|Date|Module|API|Schema|Revision|Changes|Decision / evidence|
+|---|---|---|---|---|---|---|
+
+## Decisions carried over from SPEC-0017 (2026-12-22)
+
+- Company duplicate matching in the lead form and in API-002 uses the tiered rule SPEC-0017-RULE-012 (STRONG and POSSIBLE, warning only).
+- Creating a company inline needs the Leads create permission (RULE-015). Moving a lead to another company stays an open question (SPEC-0004-OQ-002); admin-tier-only is the safe default until you answer.
+- Archived companies cannot be chosen for new leads. Merging companies moves their leads (admin tier, SPEC-0017-RULE-014).
+
+## Pending work
+
+All items below are open. Nothing is approved. No code is written until you approve an addendum.
+
+1. Answer SPEC-0004-OQ-001 to OQ-008, especially OQ-001 (the contract change to lead edit).
+2. Approve SPEC-0004-ADD-001 together with SPEC-0017-ADD-001, or change their scope.
+3. After approval: define the tests, build backend and frontend against the approved revision, run affected tests and your manual acceptance.
+4. Review the 16 placeholder companies and the CSV import policy before any real data is loaded.
+5. Later: Enquiry Inbox, multiple quotations per lead, released-PDF protection, Kanban and company-aware reports.
