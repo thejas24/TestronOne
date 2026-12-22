@@ -145,7 +145,7 @@ export function NewLeadPage() {
           </form>
         </Card>
       ) : null}
-      {creatingCompany ? <CreateCompanyDialog onClose={() => setCreatingCompany(false)} onCreated={(created) => pick(created)} /> : null}
+      {creatingCompany ? <CreateCompanyDialog initial={enquiry.data ? { legalName: enquiry.data.enquiry.sourceCompanyName, country: enquiry.data.enquiry.sourceCountry, email: enquiry.data.enquiry.sourceEmail, phone: enquiry.data.enquiry.sourcePhone, website: String(enquiry.data.enquiry.rawPayload.website ?? "") } : undefined} onClose={() => setCreatingCompany(false)} onCreated={(created) => pick(created)} /> : null}
     </div>
   );
 }

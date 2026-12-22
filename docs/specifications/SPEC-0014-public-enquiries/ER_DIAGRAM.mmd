@@ -16,8 +16,14 @@ erDiagram
         Int handledBy
         DateTime handledAt
         String closeReason
+        Int assignedTo
+        DateTime contactedAt
+        Int contactedBy
+        String contactNote
     }
     Entity ||--o{ Enquiry : entity
     Company |o--o{ Enquiry : company
     Lead |o--o| Enquiry : qualifiedLead
     User |o--o{ Enquiry : handler
+    User |o--o{ Enquiry : assignee
+    User |o--o{ Enquiry : contacter

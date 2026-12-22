@@ -323,6 +323,8 @@ model User {
   provisioningAuditLogs   AdministratorProvisioningAuditLog[]
   permissionAuditActed    PermissionAuditLog[]                @relation("PermissionAuditActor")
   permissionAuditTargeted PermissionAuditLog[]                @relation("PermissionAuditTarget")
+  assignedEnquiries       Enquiry[]                           @relation("EnquiryAssignedTo")
+  contactedEnquiries      Enquiry[]                           @relation("EnquiryContactedBy")
   handledEnquiries        Enquiry[]                           @relation("EnquiryHandledBy")
 }
 
@@ -606,6 +608,13 @@ model Enquiry {
   handler           User?     @relation("EnquiryHandledBy", fields: [handledBy], references: [id], onDelete: Restrict)
   handledAt         DateTime?
   closeReason       String?
+  /// SPEC-0014-ADD-002: who the enquiry is assigned to, and the "Mark contacted" step.
+  assignedTo        Int?
+  assignee          User?     @relation("EnquiryAssignedTo", fields: [assignedTo], references: [id], onDelete: Restrict)
+  contactedAt       DateTime?
+  contactedBy       Int?
+  contacter         User?     @relation("EnquiryContactedBy", fields: [contactedBy], references: [id], onDelete: Restrict)
+  contactNote       String?
 
   @@unique([entityId, qualifiedLeadId])
   @@index([entityId])

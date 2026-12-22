@@ -87,11 +87,11 @@ export function CompaniesPage() {
 }
 
 /** Shared by the Companies list and the new-lead company picker. `onCreated` replaces the default redirect to the company page. */
-export function CreateCompanyDialog({ onClose, onCreated }: { onClose: () => void; onCreated?: (company: { id: number; reference: string; legalName: string }) => void }) {
+export function CreateCompanyDialog({ onClose, onCreated, initial }: { onClose: () => void; onCreated?: (company: { id: number; reference: string; legalName: string }) => void; initial?: Partial<{ legalName: string; country: string; website: string; phone: string; email: string }> }) {
   const { activeEntityId } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [f, setF] = useState({ legalName: "", country: "", tradingName: "", industry: "", classification: "prospect", website: "", phone: "", email: "" });
+  const [f, setF] = useState({ legalName: initial?.legalName ?? "", country: initial?.country ?? "", tradingName: "", industry: "", classification: "prospect", website: initial?.website ?? "", phone: initial?.phone ?? "", email: initial?.email ?? "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
   const name = useDebounced(f.legalName, 400);

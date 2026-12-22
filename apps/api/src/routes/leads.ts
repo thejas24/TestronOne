@@ -569,17 +569,24 @@ leadsRouter.post("/", async (req, res) => {
       // loser's count is 0 and its whole transaction, lead included, rolls back.
       if (parsed.data.enquiryId) {
         const closed = await tx.enquiry.updateMany({
-          where: { id: parsed.data.enquiryId, entityId: authorized.entityId, status: "new" },
+          where: { id: parsed.data.enquiryId, entityId: authorized.entityId, status: { in: ["new", "contacted"] } },
           data: { status: "qualified", qualifiedLeadId: created.id, companyId: company.id, handledBy: user.id, handledAt: new Date(), closeReason: null },
         });
         if (closed.count !== 1) {
           const exists = await tx.enquiry.findFirst({ where: { id: parsed.data.enquiryId, entityId: authorized.entityId }, select: { id: true } });
           throw new MutationAuthorizationError(exists ? "This enquiry has already been handled." : "Enquiry not found", exists ? 409 : 404, "enquiryId");
         }
+        const source = await tx.enquiry.findUnique({ where: { id: parsed.data.enquiryId }, include: { contacter: { select: { name: true } } } });
         await recordActivity(
           { leadId: created.id, type: "note", summary: `Created from website enquiry #${parsed.data.enquiryId}.`, actorId: user.id },
           tx,
         );
+        if (source?.contactedAt) {
+          await recordActivity(
+            { leadId: created.id, type: "note", summary: `Client contacted by ${source.contacter?.name ?? "staff"} on ${source.contactedAt.toISOString().slice(0, 10)}${source.contactNote ? `: ${source.contactNote}` : "."}`, actorId: user.id },
+            tx,
+          );
+        }
       }
 
       return created;

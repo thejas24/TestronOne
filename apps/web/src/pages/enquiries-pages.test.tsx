@@ -9,11 +9,13 @@ import { EnquiryDetailPage } from "./enquiry-detail-page";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const row = { id: 4, sourceName: "Asha", sourceCompanyName: "Inbox Plast LLC", sourceEmail: "a@x.test", sourcePhone: "1", sourceCountry: "UAE", status: "new", submittedAt: "2026-12-01T00:00:00Z", handledAt: null, handledByName: null, closeReason: null, qualifiedLeadId: null, companyId: null };
+const row = { id: 4, sourceName: "Asha", sourceCompanyName: "Inbox Plast LLC", sourceEmail: "a@x.test", sourcePhone: "1", sourceCountry: "UAE", status: "new", assignedTo: null, assignedToName: null, contactedAt: null, contactedByName: null, contactNote: null, submittedAt: "2026-12-01T00:00:00Z", handledAt: null, handledByName: null, closeReason: null, qualifiedLeadId: null, companyId: null };
 function stub(calls: { url: string; body?: string }[] = []) {
   vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
     calls.push({ url, body: init?.body as string | undefined });
-    if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "sales", activeEntityId: 1 }) });
+    if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "admin", activeEntityId: 1 }) });
+    if (url.startsWith("/api/leads/owners")) return jsonResponse(200, { owners: [{ id: 1, name: "Owner One" }] });
+    if (url.startsWith("/api/enquiries/4/contacted") || url.startsWith("/api/enquiries/4/assign")) return jsonResponse(200, { ok: true });
     if (url.startsWith("/api/enquiries/4/reject")) return jsonResponse(200, { ok: true });
     if (url.startsWith("/api/enquiries/4")) return jsonResponse(200, { enquiry: { ...row, rawPayload: { company: "Inbox Plast LLC", message: "Need an extruder" } }, suggestions: [{ id: 9, reference: "TE-UAE-CMP-000009", legalName: "Inbox Plast L.L.C.", country: "UAE", archived: false, tier: "strong", reasons: ["same name"] }] });
     if (url.startsWith("/api/enquiries?")) return jsonResponse(200, { items: [row], total: 1, page: 1, pageSize: 25 });
@@ -28,7 +30,7 @@ describe("Enquiry inbox", () => {
     stub(calls);
     view(<EnquiriesPage />, "/enquiries", "/enquiries");
     expect(await screen.findByRole("link", { name: "Asha" })).toHaveAttribute("href", "/enquiries/4");
-    expect(calls.some((c) => c.url.includes("status=new"))).toBe(true);
+    expect(calls.some((c) => c.url.includes("status=open"))).toBe(true);
   });
 
   it("detail shows what was submitted, suggests a company and qualifies through the lead form", async () => {
@@ -51,5 +53,20 @@ describe("Enquiry inbox", () => {
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/enquiries/4/reject"))).toBe(true));
     expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/enquiries/4/reject"))!.body!)).toEqual({ reason: "other", note: "Wrong region" });
     expect(await screen.findByText("inbox")).toBeInTheDocument();
+  });
+
+  it("flags an old New enquiry as overdue, marks it contacted with details, and assigns it", async () => {
+    const calls: { url: string; body?: string }[] = [];
+    stub(calls);
+    view(<EnquiryDetailPage />, "/enquiries/:id", "/enquiries/4");
+    expect(await screen.findByText("Overdue")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Mark contacted" }));
+    await userEvent.type(screen.getByLabelText("Details (optional)"), "Called, wants a quote");
+    await userEvent.click(screen.getByRole("button", { name: "Mark contacted" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/enquiries/4/contacted"))).toBe(true));
+    expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/enquiries/4/contacted"))!.body!)).toEqual({ note: "Called, wants a quote" });
+    await userEvent.selectOptions(await screen.findByLabelText("Assigned to"), "1");
+    await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/enquiries/4/assign"))).toBe(true));
+    expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/enquiries/4/assign"))!.body!)).toEqual({ userId: 1 });
   });
 });

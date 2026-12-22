@@ -4522,4 +4522,34 @@ describe("SPEC-0014 enquiry inbox", () => {
     const closed = await call("adminUae", "get", "/api/enquiries", "uae", undefined, { status: "closed" });
     expect(closed.body.items.map((i: { id: number }) => i.id)).toContain(e.id);
   }, 60_000);
+
+  it("mark contacted and assign: scoped, one-way, carried into the lead's activity, and the enquiry is never a lead before qualifying", async () => {
+    const e = await enquiry();
+    const co = await company("Contacted Co");
+    const leadsBefore = await call("adminUae", "get", "/api/leads", "uae", undefined, { search: "Inbox Plast" });
+    expect(leadsBefore.body.leads).toHaveLength(0);
+    expect((await call("adminIndia", "post", `/api/enquiries/${e.id}/contacted`, "india", {})).status).toBe(404);
+    expect((await call("adminUae", "post", `/api/enquiries/${e.id}/assign`, "uae", { userId: ctx.userIds.adminIndia })).status).toBe(400);
+    expect((await call("adminUae", "post", `/api/enquiries/${e.id}/assign`, "uae", { userId: ctx.userIds.adminUae })).status).toBe(200);
+    const mine = await call("adminUae", "get", "/api/enquiries", "uae", undefined, { mine: "1", status: "open" });
+    expect(mine.body.items.map((i: { id: number }) => i.id)).toContain(e.id);
+    expect((await call("adminUae", "get", "/api/enquiries", "uae", undefined, { mine: "1", status: "open" })).body.items.every((i: { assignedTo: number }) => i.assignedTo === ctx.userIds.adminUae)).toBe(true);
+    expect((await call("adminUae", "post", `/api/enquiries/${e.id}/contacted`, "uae", { note: "Called, wants a quote for line 2" })).status).toBe(200);
+    expect((await call("adminUae", "post", `/api/enquiries/${e.id}/contacted`, "uae", {})).status).toBe(409);
+    const detail = await call("adminUae", "get", `/api/enquiries/${e.id}`, "uae");
+    expect(detail.body.enquiry).toMatchObject({ status: "contacted", contactNote: "Called, wants a quote for line 2" });
+    const leadsDuring = await call("adminUae", "get", "/api/leads", "uae", undefined, { search: "Inbox Plast" });
+    expect(leadsDuring.body.leads).toHaveLength(0);
+    const made = await call("adminUae", "post", "/api/leads", "uae", leadBody(co.id, e.id));
+    expect(made.status).toBe(201);
+    const notes = await prisma.activity.findMany({ where: { leadId: made.body.lead.id } });
+    expect(notes.some((n) => n.summary.includes("Created from website enquiry"))).toBe(true);
+    expect(notes.some((n) => n.summary.includes("Client contacted by") && n.summary.includes("Called, wants a quote for line 2"))).toBe(true);
+    expect((await call("adminUae", "post", `/api/enquiries/${e.id}/assign`, "uae", { userId: null })).status).toBe(409);
+
+    const e2 = await enquiry();
+    expect((await call("adminUae", "post", `/api/enquiries/${e2.id}/contacted`, "uae", {})).status).toBe(200);
+    expect((await call("adminUae", "post", `/api/enquiries/${e2.id}/reject`, "uae", { reason: "duplicate" })).status).toBe(200);
+    expect((await call("adminUae", "post", `/api/enquiries/${e2.id}/contacted`, "uae", {})).status).toBe(409);
+  }, 60_000);
 });

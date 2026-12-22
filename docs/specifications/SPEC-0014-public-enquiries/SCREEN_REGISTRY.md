@@ -28,6 +28,8 @@ No dedicated route identified. Review embedded controls and backend-only work.
 |SPEC-0014-API-003|GET|/api/enquiries/count|apps/api/src/routes/publicEnquiriesInbox.ts|
 |SPEC-0014-API-004|GET|/api/enquiries/{id}|apps/api/src/routes/publicEnquiriesInbox.ts|
 |SPEC-0014-API-005|POST|/api/enquiries/{id}/reject|apps/api/src/routes/publicEnquiriesInbox.ts|
+|SPEC-0014-API-006|POST|/api/enquiries/{id}/contacted|apps/api/src/routes/publicEnquiriesInbox.ts|
+|SPEC-0014-API-007|POST|/api/enquiries/{id}/assign|apps/api/src/routes/publicEnquiriesInbox.ts|
 
 ## Field mappings and business rules
 
@@ -38,6 +40,7 @@ No dedicated route identified. Review embedded controls and backend-only work.
 
 |Addendum ID|Targets|Before and proposed behaviour|Impact and rollback|Acceptance criteria|Decision and date|
 |---|---|---|---|---|---|
+|SPEC-0014-ADD-002|SPEC-0014-API-006 and API-007; Enquiry columns; /enquiries screens|Before: enquiries could only be new, qualified or rejected, with no contact step or owner. After: contacted status, assignee, overdue flag|Additive; rollback by hiding the new buttons|See implementation note|APPROVED and IMPLEMENTED 2026-12-22|
 |SPEC-0014-ADD-001|NEW screens SPEC-0014-SCR-001 (/enquiries, inbox) and SPEC-0014-SCR-002 (/enquiries/:id, review and qualify); NEW API rows proposed below; reuses SPEC-0017 company search and SPEC-0004 lead creation|Before: a website submission is saved as an Enquiry (status new) and nobody can see it; nothing turns it into a lead. Proposed: an Enquiry Inbox where staff review each enquiry, pick or create its company, qualify it into a lead, or reject it with a reason|New screens and routes only; no change to the public intake endpoint or to the frozen rawPayload. Rollback: hide the screens; enquiries remain stored|See acceptance list below|APPROVED 2026-12-22 ("approve with your recommendations": OQ-001 Leads grant, OQ-002 spam/duplicate/not relevant/other, OQ-003 schema columns approved, OQ-004 badge, OQ-005 not in this slice, OQ-006 all stored enquiries show as New). IMPLEMENTED 2026-12-22.|
 
 ### SPEC-0014-ADD-001: Enquiry Inbox (APPROVED and IMPLEMENTED 2026-12-22)
@@ -75,6 +78,15 @@ No dedicated route identified. Review embedded controls and backend-only work.
 - Not built: linking an enquiry to an existing lead (OQ-005), company-name prefill in the inline create-company dialog, email to staff on qualification.
 - Evidence: security 212/212 (3 new: entity isolation and suggestions; qualify once, parallel qualify, closed cannot qualify; cross-entity and reject rules), web 114/114 (3 new), typecheck and build clean, spec tool passes (88 operations).
 
+### SPEC-0014-ADD-002: Contact step, assignee and overdue (APPROVED and IMPLEMENTED 2026-12-22)
+Owner decisions: single "Mark contacted" action (details go to the lead Activity, not a separate log), assignee yes, overdue after 2 days. Owner rule: an enquiry is not a lead and never appears in the Leads list until a company is assigned and it is qualified.
+- Status now new, contacted, qualified, rejected. POST /api/enquiries/{id}/contacted (SPEC-0014-API-006, only from new, optional note up to 1000 characters, records contactedAt/contactedBy/contactNote); POST /api/enquiries/{id}/assign (-007, userId or null, assignee must be an eligible user of the entity, open enquiries only, 409 once handled). List filters: status open (new + contacted), new, contacted, closed, all; mine=1 (assigned to me). Reject and qualify (POST /api/leads with enquiryId) accept new or contacted.
+- Qualifying writes lead Activity: "Created from website enquiry #N" and, if contacted, "Client contacted by <name> on <date>: <note>".
+- Schema (additive, approved): Enquiry.assignedTo, contactedAt, contactedBy, contactNote. Dev DB table rebuilt after backup backups/local-dev/dev.local.sqlite.pre-enqcontact-20261222; initial_create.sql regenerated and verified.
+- Screens: list tabs Open, New, Contacted, Closed, All, Assigned-to-me filter, age under the received time, Overdue badge (New older than 2 days), Assigned-to column; detail has Mark contacted dialog, Assigned-to (admin tier picks anyone eligible, others use Assign to me), contacted summary. Create-company dialog is prefilled from the enquiry (name, country, website, phone, email); duplicate warning unchanged.
+- Evidence: security 213/213 (1 new covering scope, assignee eligibility, one-way contacted, activity carry-over, enquiry never in the Leads list before qualifying), web 115/115, typecheck and build clean.
+- Not built: dashboard count of New enquiries, repeat-enquiry link to an existing lead, CSV import with matching, notification email to the assignee.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -82,6 +94,7 @@ No dedicated route identified. Review embedded controls and backend-only work.
 |CHG-000001|2026-12-19 / Codex|SPEC-0014 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
 |CHG-000002|2026-12-22 / Claude|SPEC-0014 documentation|Enquiry Inbox proposal ADD-001 drafted (not built)|This registry|Awaiting owner approval|Unreleased|
 |CHG-000003|2026-12-22 / Claude|SPEC-0014 backend, frontend, schema, tests|Enquiry Inbox built: /api/enquiries, enquiryId on lead create, Enquiry handler columns, /enquiries screens and sidebar badge|See implementation note|ADD-001 approved|Unreleased|
+|CHG-000004|2026-12-22 / Claude|SPEC-0014 backend, frontend, schema, tests|Contact step, assignee, overdue, prefilled create-company from enquiry|See ADD-002 note|ADD-002 approved via plan|Unreleased|
 
 ## Versions and acceptance
 

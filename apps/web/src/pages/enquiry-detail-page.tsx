@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError } from "@/api/errors";
-import { REJECT_REASON_LABELS, fetchEnquiry, rejectEnquiry, type RejectReason } from "@/api/enquiries";
+import { REJECT_REASON_LABELS, assignEnquiry, fetchEnquiry, isOverdue, markEnquiryContacted, rejectEnquiry, type RejectReason } from "@/api/enquiries";
+import { fetchLeadOwners } from "@/api/leads";
 import { NEW_LEAD_PATH } from "@/app/nav-config";
 import { Field, selectClass } from "@/components/company-fields";
 import { Button } from "@/components/ui/button";
@@ -22,19 +23,44 @@ export function EnquiryDetailPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [rejecting, setRejecting] = useState(false);
+  const [contacting, setContacting] = useState(false);
+  const { user } = useSession();
+  const isAdmin = user?.role === "admin" || user?.role === "super_admin";
+  const owners = useQuery({ queryKey: ["lead-owners", activeEntityId], queryFn: ({ signal }) => fetchLeadOwners(activeEntityId!, signal), enabled: activeEntityId !== undefined && isAdmin });
+  const assign = useMutation({
+    mutationFn: (userId: number | null) => assignEnquiry(activeEntityId!, id, userId),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["enquiry", id] }); void qc.invalidateQueries({ queryKey: ["enquiries"] }); },
+    onError: (e) => notify.error("Could not assign", e instanceof Error ? e.message : undefined),
+  });
   const detail = useQuery({ queryKey: ["enquiry", id], queryFn: ({ signal }) => fetchEnquiry(activeEntityId!, id, signal), enabled: activeEntityId !== undefined && Number.isInteger(id) });
   if (detail.isLoading) return <LoadingState label="Loading enquiry…" />;
   if (detail.isError || !detail.data) return <EmptyState title="Enquiry not found" description="It may belong to another entity." action={<Link className="text-primary underline" to="/enquiries">Back to enquiries</Link>} />;
   const { enquiry: e, suggestions } = detail.data;
-  const isNew = e.status === "new";
+  const isNew = e.status === "new" || e.status === "contacted";
   const leadLink = (companyId?: number) => `${NEW_LEAD_PATH}?enquiryId=${e.id}${companyId ? `&companyId=${companyId}` : ""}`;
   return (
     <div className="flex max-w-4xl flex-col gap-4">
       <PageHeading
         title={e.sourceName || "Enquiry"}
         description={`Received ${new Date(e.submittedAt).toLocaleString()}`}
-        actions={isNew ? <div className="flex gap-2"><Button asChild><Link to={leadLink()}>Qualify into a lead</Link></Button><Button variant="secondary" onClick={() => setRejecting(true)}>Reject</Button></div> : <StatusBadge tone={e.status === "qualified" ? "success" : "neutral"}>{e.status === "qualified" ? "Qualified" : "Rejected"}</StatusBadge>}
+        actions={isNew ? <div className="flex gap-2">{e.status === "new" ? <Button variant="secondary" onClick={() => setContacting(true)}>Mark contacted</Button> : null}<Button asChild><Link to={leadLink()}>Qualify into a lead</Link></Button><Button variant="secondary" onClick={() => setRejecting(true)}>Reject</Button></div> : <StatusBadge tone={e.status === "qualified" ? "success" : "neutral"}>{e.status === "qualified" ? "Qualified" : "Rejected"}</StatusBadge>}
       />
+      {isNew ? (
+        <div className="flex flex-wrap items-center gap-3 text-table">
+          {isOverdue(e) ? <StatusBadge tone="danger">Overdue</StatusBadge> : null}
+          {e.status === "contacted" ? <span>Contacted by {e.contactedByName ?? "staff"} on {e.contactedAt ? new Date(e.contactedAt).toLocaleString() : ""}{e.contactNote ? `: ${e.contactNote}` : ""}</span> : <span className="text-muted-foreground">Not contacted yet.</span>}
+          <label className="flex items-center gap-2">Assigned to
+            {isAdmin ? (
+              <select aria-label="Assigned to" className="h-9 rounded-md border border-input bg-background px-2" value={e.assignedTo ?? ""} disabled={assign.isPending} onChange={(ev) => assign.mutate(ev.target.value ? Number(ev.target.value) : null)}>
+                <option value="">Unassigned</option>
+                {e.assignedTo && !(owners.data?.owners ?? []).some((o) => o.id === e.assignedTo) ? <option value={e.assignedTo}>{e.assignedToName}</option> : null}
+                {(owners.data?.owners ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            ) : <strong>{e.assignedToName ?? "Unassigned"}</strong>}
+          </label>
+          {!isAdmin && e.assignedTo !== user?.id ? <Button size="sm" variant="secondary" disabled={assign.isPending} onClick={() => assign.mutate(user!.id)}>Assign to me</Button> : null}
+        </div>
+      ) : null}
       {!isNew ? (
         <p className="text-table text-muted-foreground">
           {e.status === "qualified" ? <>Qualified by {e.handledByName ?? "someone"} on {e.handledAt ? new Date(e.handledAt).toLocaleString() : ""}. {e.qualifiedLeadId ? <Link className="text-primary underline" to={`/leads/${e.qualifiedLeadId}`}>Open the lead</Link> : null}</> : <>Rejected by {e.handledByName ?? "someone"} on {e.handledAt ? new Date(e.handledAt).toLocaleString() : ""}. Reason: {e.closeReason}</>}
@@ -62,8 +88,33 @@ export function EnquiryDetailPage() {
           )}
         </Card>
       ) : null}
+      {contacting ? <ContactedDialog id={e.id} onClose={() => setContacting(false)} /> : null}
       {rejecting ? <RejectDialog id={e.id} onClose={() => setRejecting(false)} onDone={() => { void qc.invalidateQueries({ queryKey: ["enquiries"] }); void qc.invalidateQueries({ queryKey: ["enquiry-count"] }); navigate("/enquiries"); }} /> : null}
     </div>
+  );
+}
+
+function ContactedDialog({ id, onClose }: { id: number; onClose: () => void }) {
+  const { activeEntityId } = useSession();
+  const qc = useQueryClient();
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const mark = useMutation({
+    mutationFn: () => markEnquiryContacted(activeEntityId!, id, note.trim() ? { note: note.trim() } : {}),
+    onSuccess: () => { notify.success("Marked as contacted"); void qc.invalidateQueries({ queryKey: ["enquiry", id] }); void qc.invalidateQueries({ queryKey: ["enquiries"] }); void qc.invalidateQueries({ queryKey: ["enquiry-count"] }); onClose(); },
+    onError: (e) => setError(e instanceof Error ? e.message : "Could not save"),
+  });
+  return (
+    <Dialog open onClose={onClose} title="Mark contacted" description="Record that you have spoken to the client. The details are copied into the lead's Activity when you qualify it.">
+      <form className="flex flex-col gap-3" onSubmit={(ev) => { ev.preventDefault(); setError(""); mark.mutate(); }}>
+        <Field label="Details (optional)" htmlFor="c-note"><textarea id="c-note" rows={4} maxLength={1000} className="rounded-md border border-input bg-background p-2 text-table" value={note} onChange={(ev) => setNote(ev.target.value)} /></Field>
+        {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={mark.isPending}>{mark.isPending ? "Saving…" : "Mark contacted"}</Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
