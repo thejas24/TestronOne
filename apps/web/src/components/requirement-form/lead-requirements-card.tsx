@@ -25,6 +25,7 @@ import { useSession } from "@/context/session-context";
 import { notify } from "@/lib/notify";
 import { FormRenderer } from "./form-renderer";
 import { formProgress, percent } from "./progress";
+import { RequirementPdfActions } from "./requirement-pdf";
 
 const TONE: Record<string, StatusTone> = { not_sent: "neutral", sent: "info", in_progress: "warning", submitted: "success", revoked: "danger", expired: "danger" };
 
@@ -159,6 +160,12 @@ export function LeadRequirementsCard({ lead }: { lead: LeadWorkspace }) {
         {hasRequest || req.status === "revoked" ? (
           <Button type="button" variant="ghost" onClick={() => setShowAnswers(!showAnswers)}>{showAnswers ? "Hide answers" : "View or enter answers"}</Button>
         ) : null}
+      </div>
+      <div className="mt-3 border-t border-border pt-3">
+        <p className="text-label text-muted-foreground">Or send it as a PDF: download the fillable form, email it, then upload the returned file to fill in the answers.</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <RequirementPdfActions lead={lead} entityId={entityId} onApplied={refresh} />
+        </div>
       </div>
       {saved.length === 0 ? <p className="mt-2 text-label text-muted-foreground">Tick at least one type and save before creating the link.</p> : null}
       {hasRequest ? <p className="mt-2 text-label text-muted-foreground">The link is shown only when it is created. If it was lost, revoke it and create a new one.</p> : null}

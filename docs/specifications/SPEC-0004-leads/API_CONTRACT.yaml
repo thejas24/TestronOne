@@ -690,6 +690,81 @@
           }
         }
       }
+    },
+    "/api/leads/{id}/requirement-pdf": {
+      "get": {
+        "operationId": "SPEC-0004-API-028",
+        "x-source": "apps/api/src/routes/requirementPdf.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "409": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/requirement-pdf/preview": {
+      "post": {
+        "operationId": "SPEC-0004-API-029",
+        "x-source": "apps/api/src/routes/requirementPdf.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/requirement-pdf/apply": {
+      "post": {
+        "operationId": "SPEC-0004-API-030",
+        "x-source": "apps/api/src/routes/requirementPdf.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
     }
   }
 }

@@ -17,6 +17,8 @@ import { access as fsAccess } from "node:fs/promises";
 import { seedSecurityTestData, type SeededContext } from "./fixtures/seedSecurityTestData.js";
 import { freezeQuotationRevisionSnapshot, quotationRevisionSnapshotExists } from "../src/lib/quotationRevisionSnapshot.js";
 import { findSoleQuotationForLead } from "../src/lib/mutationAuthorization.js";
+import { PDFDocument } from "pdf-lib";
+import { generateRequirementPdf, readRequirementPdf } from "../src/lib/requirementPdf.js";
 import { toWorkspace, workspaceInclude, type WorkspaceLead } from "../src/lib/toLead.js";
 import { PERSONAS, TEST_PASSWORD, type PersonaKey } from "./fixtures/personas.js";
 import { buildTestApp, closeTestServer, loginAs, refreshCsrfToken } from "./setup/testApp.js";
@@ -4894,4 +4896,136 @@ describe("SPEC-0004-ADD-002 lead requirement types and customer requirements for
     expect(hit.body.leads.every((l: { requirementTypes: string[] }) => l.requirementTypes.includes("machinery"))).toBe(true);
     expect((await agent.get("/api/leads").query({ entityId, requirementType: "bogus" })).status).toBe(400);
   }, 60_000);
+});
+
+describe("SPEC-0004-ADD-003 requirements by emailed fillable PDF", () => {
+  const lead = () => ctx.leadIds.uae;
+  let leadNumber = "";
+  const agents: Partial<Record<PersonaKey, { agent: request.Agent; csrf: string; entityId: number }>> = {};
+
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["adminUae", "adminIndia", "salesUae"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+    const row = await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: ctx.userIds.adminUae, requirementTypes: '["machinery"]' } });
+    leadNumber = row.leadNumber;
+    await prisma.leadRequirementRequest.deleteMany({ where: { leadId: ctx.leadIds.uae } });
+  }, 120_000);
+
+  async function as(who: PersonaKey) {
+    if (!agents[who]) {
+      const agent = await loginAs(app, emailOf(who));
+      agents[who] = { agent, csrf: await refreshCsrfToken(agent), entityId: await currentEntityId(agent) };
+    }
+    return agents[who]!;
+  }
+  const binary = (res: import("node:http").IncomingMessage, cb: (e: Error | null, body: Buffer) => void) => {
+    const chunks: Buffer[] = [];
+    res.on("data", (c: Buffer) => chunks.push(c));
+    res.on("end", () => cb(null, Buffer.concat(chunks)));
+  };
+  async function download(who: PersonaKey) {
+    const { agent, entityId } = await as(who);
+    return agent.get(`/api/leads/${lead()}/requirement-pdf`).query({ entityId }).buffer(true).parse(binary);
+  }
+  async function send(who: PersonaKey, step: "preview" | "apply", bytes: Uint8Array | Buffer, opts: { name?: string; type?: string; fields?: Record<string, string> } = {}) {
+    const { agent, csrf, entityId } = await as(who);
+    let req = agent.post(`/api/leads/${lead()}/requirement-pdf/${step}`).query({ entityId }).set("X-CSRF-Token", csrf);
+    for (const [k, v] of Object.entries(opts.fields ?? {})) req = req.field(k, v);
+    return req.attach("file", Buffer.from(bytes), { filename: opts.name ?? "filled.pdf", contentType: opts.type ?? "application/pdf" });
+  }
+  async function filled(values: Record<string, string>) {
+    const res = await download("adminUae");
+    expect(res.status).toBe(200);
+    const doc = await PDFDocument.load(res.body as Buffer);
+    for (const [name, value] of Object.entries(values)) doc.getForm().getTextField(name).setText(value);
+    return doc.save({ objectsPerTick: 1000 });
+  }
+  const docCount = () => prisma.leadDocument.count({ where: { leadId: lead() } });
+  const latest = () => prisma.leadRequirementRequest.findFirst({ where: { leadId: lead() }, orderBy: { createdAt: "desc" } });
+  const TARGET = "machinery.s02.target-output-kg-hr";
+  const LOCATION = "machinery.s02.project-location";
+
+  it("download: a fillable PDF for this lead only, with section 01 pre-filled", async () => {
+    const res = await download("adminUae");
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toContain("application/pdf");
+    expect(res.headers["content-disposition"]).toContain(`${leadNumber}-requirements.pdf`);
+    expect(res.headers["cache-control"]).toBe("no-store");
+    const read = await readRequirementPdf(res.body as Buffer);
+    expect(read.meta?.lead).toBe(leadNumber);
+    expect(read.values.get("machinery.s01.company-name")).toBeTruthy();
+    expect([...read.values.keys()].some((k) => k.startsWith("spares."))).toBe(false);
+    expect((await download("adminIndia")).status).toBeGreaterThanOrEqual(403);
+    expect((await download("salesUae")).status).toBeGreaterThanOrEqual(403);
+  }, 120_000);
+
+  it("refuses files that cannot be applied, and stores nothing", async () => {
+    const before = await docCount();
+    const other = await generateRequirementPdf({ leadNumber: "TE-NOT-THIS-LEAD", companyName: "x", types: ["machinery"], answers: {} });
+    const wrong = await send("adminUae", "preview", other);
+    expect(wrong.status).toBe(409);
+    expect(wrong.body.error).toContain("TE-NOT-THIS-LEAD");
+    expect((await send("adminUae", "apply", other)).status).toBe(409);
+    const flatDoc = await PDFDocument.create();
+    flatDoc.addPage();
+    expect((await send("adminUae", "apply", await flatDoc.save())).status).toBe(422);
+    expect((await send("adminUae", "preview", Buffer.from("just text"), { name: "notes.pdf" })).status).toBe(400);
+    expect((await send("adminUae", "preview", other, { name: "form.exe", type: "application/x-msdownload" })).status).toBe(400);
+    const good = await filled({ [TARGET]: "900" });
+    expect((await send("adminIndia", "apply", good)).status).toBeGreaterThanOrEqual(403);
+    expect((await send("salesUae", "apply", good)).status).toBeGreaterThanOrEqual(403);
+    expect((await send("adminIndia", "preview", good)).status).toBeGreaterThanOrEqual(403);
+    expect(await docCount()).toBe(before);
+    expect(await latest()).toBeNull();
+  }, 180_000);
+
+  it("apply with no link yet: answers saved, PDF stored in Documents, activity written", async () => {
+    const before = await docCount();
+    const res = await send("adminUae", "apply", await filled({ [TARGET]: "900" }));
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.applied.filled).toBeGreaterThanOrEqual(1);
+    expect(res.body.lead.requirement.status).toBe("in_progress");
+    expect(res.body.lead.requirement.answers.machinery["target-output-kg-hr"]).toBe("900");
+    expect(await docCount()).toBe(before + 1);
+    expect(await prisma.activity.findFirst({ where: { leadId: lead(), summary: { startsWith: "Requirements PDF applied" } } })).not.toBeNull();
+  }, 120_000);
+
+  it("preview changes nothing; apply fills only empty questions unless replace is chosen", async () => {
+    const pdf = await filled({ [TARGET]: "1200", [LOCATION]: "Abu Dhabi" });
+    const docs = await docCount();
+    const preview = await send("adminUae", "preview", pdf);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const rows = preview.body.preview.rows as Array<{ label: string; state: string; current: string; incoming: string }>;
+    expect(rows.find((r) => r.label === "Target output (kg/hr)")).toMatchObject({ state: "different", current: "900", incoming: "1200" });
+    expect(rows.find((r) => r.label === "Project location")).toMatchObject({ state: "new" });
+    expect(await docCount()).toBe(docs);
+    expect(((await latest())!.answers as Record<string, Record<string, string>>).machinery!["target-output-kg-hr"]).toBe("900");
+
+    const keep = await send("adminUae", "apply", pdf);
+    expect(keep.status).toBe(200);
+    expect(keep.body.lead.requirement.answers.machinery["target-output-kg-hr"]).toBe("900");
+    expect(keep.body.lead.requirement.answers.machinery["project-location"]).toBe("Abu Dhabi");
+
+    const replace = await send("adminUae", "apply", pdf, { fields: { replace: "true", markSubmitted: "true" } });
+    expect(replace.status).toBe(200);
+    expect(replace.body.applied.replaced).toBe(1);
+    expect(replace.body.lead.requirement.answers.machinery["target-output-kg-hr"]).toBe("1200");
+    expect(replace.body.lead.requirement.status).toBe("submitted");
+    expect(await docCount()).toBe(docs + 2);
+  }, 180_000);
+
+  it("answers for a form not ticked on the lead are not applied", async () => {
+    const pdf = await generateRequirementPdf({ leadNumber, companyName: "x", types: ["machinery", "service"], answers: { service: { "oem-manufacturer": "Sharjah Machines" } } });
+    const preview = await send("adminUae", "preview", pdf);
+    expect(preview.status).toBe(200);
+    expect(preview.body.preview.ignoredTypes).toEqual(["service"]);
+    const applied = await send("adminUae", "apply", pdf);
+    expect(applied.status).toBe(200);
+    expect(applied.body.lead.requirement.answers.service).toBeUndefined();
+  }, 120_000);
 });

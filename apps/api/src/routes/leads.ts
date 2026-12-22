@@ -49,6 +49,7 @@ import {
   MutationAuthorizationError,
 } from "../lib/mutationAuthorization.js";
 import { registerLeadRequirements } from "./leadWorkspaceRequirements.js";
+import { registerLeadRequirementPdf } from "./requirementPdf.js";
 import { registerLeadWorkspace } from "./leadWorkspace.js";
 
 export const leadsRouter = Router();
@@ -620,6 +621,7 @@ leadsRouter.post("/", async (req, res) => {
 
 registerLeadWorkspace(leadsRouter, moveCompanyHandler);
 registerLeadRequirements(leadsRouter);
+registerLeadRequirementPdf(leadsRouter);
 
 leadsRouter.get("/:id", async (req, res) => {
   const id = parseLeadId(req.params.id);

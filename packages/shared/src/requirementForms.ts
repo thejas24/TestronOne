@@ -1369,3 +1369,35 @@ export function prefillAnswers(type: RequirementType, source: FormPrefillSource)
   }
   return out;
 }
+
+/**
+ * SPEC-0004-ADD-003: requirements by emailed fillable PDF. The PDF carries one form field per
+ * question (named after the field id) and 3 copies of each repeatable section.
+ */
+export const REQUIREMENT_PDF_REPEAT_COPIES = 3;
+export const REQUIREMENT_PDF_MAX_BYTES = 10 * 1024 * 1024;
+
+/** new = the question is empty now; same = already this answer; different = already answered differently. */
+export type RequirementPdfRowState = "new" | "same" | "different";
+
+export type RequirementPdfRow = {
+  type: RequirementType;
+  section: string;
+  label: string;
+  current: string;
+  incoming: string;
+  state: RequirementPdfRowState;
+};
+
+export type RequirementPdfPreview = {
+  fileName: string;
+  rows: RequirementPdfRow[];
+  counts: Record<RequirementPdfRowState, number>;
+  /** Field names in the PDF that do not match a question of this form revision. */
+  unknownFields: string[];
+  /** Answers found but not usable (too long, not an allowed choice). */
+  skipped: Array<{ label: string; reason: string }>;
+  /** Forms answered in the PDF that are not ticked on the lead (their answers are not applied). */
+  ignoredTypes: RequirementType[];
+  warnings: string[];
+};

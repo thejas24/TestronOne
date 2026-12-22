@@ -1,4 +1,4 @@
-import type { LeadWorkspace, RequirementAnswers, RequirementRequestStatus, RequirementType, TypeAnswers } from "@testron/shared";
+import type { LeadWorkspace, RequirementAnswers, RequirementPdfPreview, RequirementRequestStatus, RequirementType, TypeAnswers } from "@testron/shared";
 import { ApiError } from "./errors";
 import { apiRequest } from "./http";
 
@@ -16,6 +16,22 @@ export const revokeRequirementRequest = (entityId: number, id: number) =>
   apiRequest<{ lead: LeadWorkspace }>(base(entityId, id, "/requirement-request/revoke"), { method: "POST" });
 export const saveStaffAnswers = (entityId: number, id: number, answers: RequirementAnswers, markSubmitted = false) =>
   apiRequest<{ lead: LeadWorkspace }>(base(entityId, id, "/requirement-request/answers"), { method: "PUT", body: { answers, markSubmitted } });
+
+/** SPEC-0004-ADD-003: the fillable PDF route. The download is a plain link (session cookie, GET). */
+export const requirementPdfUrl = (entityId: number, id: number) => base(entityId, id, "/requirement-pdf");
+const pdfForm = (file: File, extra: Record<string, string> = {}) => {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(extra)) form.append(k, v);
+  form.append("file", file);
+  return form;
+};
+export const previewRequirementPdf = (entityId: number, id: number, file: File) =>
+  apiRequest<{ preview: RequirementPdfPreview }>(base(entityId, id, "/requirement-pdf/preview"), { method: "POST", formData: pdfForm(file) });
+export const applyRequirementPdf = (entityId: number, id: number, file: File, replace: boolean, markSubmitted: boolean) =>
+  apiRequest<{ lead: LeadWorkspace; applied: { filled: number; replaced: number } }>(base(entityId, id, "/requirement-pdf/apply"), {
+    method: "POST",
+    formData: pdfForm(file, { replace: String(replace), markSubmitted: String(markSubmitted) }),
+  });
 
 export const REQUIREMENT_STATUS_LABELS: Record<RequirementRequestStatus, string> = {
   not_sent: "Not sent",

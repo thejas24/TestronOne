@@ -47,6 +47,62 @@ describe("lead Requirements card", () => {
     expect(email.value).toContain("- Spares");
     expect(screen.getByRole("button", { name: "Copy email" })).toBeInTheDocument();
   }, 30_000);
+
+  it("PDF route: download link, email text, upload preview, then apply with replace", async () => {
+    const calls: { url: string; method?: string; body?: unknown }[] = [];
+    const preview = {
+      fileName: "filled.pdf",
+      rows: [
+        { type: "machinery", section: "02 Project & application", label: "Target output (kg/hr)", current: "900", incoming: "1200", state: "different" },
+        { type: "machinery", section: "02 Project & application", label: "Project location", current: "", incoming: "Abu Dhabi", state: "new" },
+      ],
+      counts: { new: 1, same: 0, different: 1 },
+      unknownFields: ["machinery.s02.old-question"],
+      skipped: [],
+      ignoredTypes: ["service"],
+      warnings: [],
+    };
+    const lead = { ...baseLead, requirementTypes: ["machinery"], requirement: none };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method, body: init?.body });
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "admin", activeEntityId: 1 }) });
+      if (url.startsWith("/api/leads/owners")) return jsonResponse(200, { owners: [] });
+      if (url.startsWith("/api/leads/7/requirement-pdf/preview")) return jsonResponse(200, { preview });
+      if (url.startsWith("/api/leads/7/requirement-pdf/apply")) return jsonResponse(200, { lead, applied: { filled: 1, replaced: 1 } });
+      if (url.startsWith("/api/leads/7")) return jsonResponse(200, { lead });
+      return jsonResponse(200, {});
+    }));
+    render(renderWithProviders(<Routes><Route path="/leads/:id" element={<LeadDetailPage />} /></Routes>, { initialEntries: ["/leads/7"] }).tree);
+    const user = userEvent.setup();
+    const link = await screen.findByRole("link", { name: /Download PDF form/ });
+    expect(link.getAttribute("href")).toBe("/api/leads/7/requirement-pdf?entityId=1");
+
+    await user.click(screen.getByRole("button", { name: /PDF email text/ }));
+    const email = (await screen.findByLabelText("PDF email")) as HTMLTextAreaElement;
+    expect(email.value).toContain("attached requirements form");
+    expect(email.value).toContain("- Machinery");
+    await user.click(screen.getByRole("button", { name: "Done" }));
+
+    await user.click(screen.getByRole("button", { name: /Upload filled PDF/ }));
+    const file = new File(["%PDF-1.7"], "filled.pdf", { type: "application/pdf" });
+    await user.upload(await screen.findByLabelText("Filled PDF"), file);
+    await screen.findByText("Abu Dhabi");
+    const previewCall = calls.find((c) => c.url.startsWith("/api/leads/7/requirement-pdf/preview"))!;
+    expect(previewCall.method).toBe("POST");
+    expect((previewCall.body as FormData).get("file")).toBeInstanceOf(File);
+    expect(screen.getByText("Kept (already answered)")).toBeInTheDocument();
+    expect(screen.getByText(/Service are in the PDF but that form is not ticked/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply 1 answer" })).toBeEnabled();
+
+    await user.click(screen.getByRole("checkbox", { name: /Replace answers already given \(1\)/ }));
+    expect(screen.getByText("Will replace")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Apply 2 answers" }));
+    await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7/requirement-pdf/apply"))).toBe(true));
+    const body = calls.find((c) => c.url.startsWith("/api/leads/7/requirement-pdf/apply"))!.body as FormData;
+    expect(body.get("replace")).toBe("true");
+    expect(body.get("markSubmitted")).toBe("false");
+    await waitFor(() => expect(screen.queryByLabelText("Filled PDF")).not.toBeInTheDocument());
+  }, 30_000);
 });
 
 describe("public customer form", () => {

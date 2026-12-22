@@ -72,6 +72,9 @@ Proposed screens (not implemented; IDs reserved by this draft):
 |SPEC-0004-API-025|GET|/api/public/forms/{token}|apps/api/src/routes/publicForms.ts|
 |SPEC-0004-API-026|PUT|/api/public/forms/{token}|apps/api/src/routes/publicForms.ts|
 |SPEC-0004-API-027|POST|/api/public/forms/{token}/submit|apps/api/src/routes/publicForms.ts|
+|SPEC-0004-API-028|GET|/api/leads/{id}/requirement-pdf|apps/api/src/routes/requirementPdf.ts|
+|SPEC-0004-API-029|POST|/api/leads/{id}/requirement-pdf/preview|apps/api/src/routes/requirementPdf.ts|
+|SPEC-0004-API-030|POST|/api/leads/{id}/requirement-pdf/apply|apps/api/src/routes/requirementPdf.ts|
 
 ## Implementation status (revision 003, source-read, nothing executed)
 
@@ -263,6 +266,48 @@ TE-QF-003 was not supplied; no form is built for it.
 
 **Rollback.** Revert routes, screens and the two schema additions (restore the dev database backup); the enquiry inbox is untouched.
 
+### SPEC-0004-ADD-003 - Requirements by emailed PDF as well as by link (APPROVED 2026-12-23 with OQ-015..018 as recommended; IMPLEMENTED 2026-12-23, not committed, browser-checked)
+
+**Request (owner, 2026-12-23).** "Let's have an option to upload the filled PDF in the requirements section so if the client sends us the filled PDF the same will be uploaded and the form will be auto filled based on the PDF." "Sometimes we send the link, sometimes we send the PDF via email, so find an approach."
+
+**Approach: two ways out, one set of answers.** Whatever route a customer uses, the answers land in the same place: the lead's requirements record from ADD-002. Staff read them in the same "View or enter answers" view, and the lead list, company page and dashboard counts treat them the same.
+
+|Route|Staff action|Customer action|How answers come back|
+|---|---|---|---|
+|R1 Link (exists, ADD-002)|Create customer link, copy link or email|Fills in online|Saved automatically|
+|R2 Fillable PDF (new)|"Download PDF form" on the Requirements card, attach to own email (copy-ready email text provided, as for the link)|Fills in with any PDF reader (Acrobat, Edge, Chrome, Preview), saves, emails back|Staff press "Upload filled PDF"; the app reads the fields, shows a preview, staff apply|
+|R3 Anything else (old TE-QF files, printed and scanned, handwritten)|Upload the file to Documents|—|Staff type the answers in "View or enter answers" (exists today). Not read automatically|
+
+**R2 in detail.**
+- **Generating the PDF.** Built on the server from the same form definitions as the online form (packages/shared requirementForms.ts), so the questions never drift. One file per lead containing the ticked forms in order, Testron header, form code and revision on each page, the standard disclaimer. Every answer box is a real PDF form field named after its question id; checkbox groups become PDF checkboxes; Yes/No/N/A becomes a choice field; tables become one field per cell; repeatable sections (QF-002 04-08) get 3 copies, with a note to email more if needed. Section 01 is pre-filled from the lead and company, and any answers already given online are pre-filled too. A hidden field carries the lead number, form codes and revisions so an upload can be checked against the right lead and form version. No password or link token is ever written into the PDF.
+- **Reading it back.** Staff only, on the Requirements card. PDF only, up to 10 MB. The server reads form field values only: it never runs scripts, never follows links, never renders the PDF. Values are checked against the form definition and the lead's ticked types with the same validation as online answers (unknown field ids ignored and listed, size caps unchanged).
+- **Safety checks.** The hidden lead number must match the lead it is uploaded to (refused otherwise, so a PDF cannot be applied to the wrong customer). A PDF from an older form revision is accepted only for questions that still exist; others are listed. A PDF with no readable fields (flattened, printed, scanned) is refused with "No form fields found. Upload it to Documents and enter the answers by hand", and nothing changes.
+- **Preview before applying.** Each answer is shown with the current value beside it. Default: fill only questions that are empty now (online answers are not overwritten). A tick box "Replace answers already given" overwrites instead. Staff can then "Apply answers" or "Apply and mark submitted".
+- **Record keeping.** The uploaded PDF is saved in the lead's Documents (same access and audit as other lead documents). Applying writes an activity line ("Requirements PDF applied: 42 answers, 3 not recognised"). The link status follows the same rules as staff-entered answers today.
+- **Both routes at once.** A customer may start online and finish on PDF, or the other way round: the PDF download always includes the latest saved answers, and applying an upload fills what is still empty unless staff choose to replace.
+
+**Security.** Same staff authorization chain and entity checks as the other requirement routes, rechecked inside the write transaction. The download is generated on request and not stored. Uploaded files are parsed in memory, never executed, and kept only as a lead document. Nothing leaves the machine: no outside service, no AI reading.
+
+**New dependency (needs approval).** `pdf-lib` (MIT licence, pure JavaScript, no native code, server only) to create the fillable PDF and read the filled fields. The existing Puppeteer quotation PDF path is not changed.
+
+**API.** `GET /api/leads/{id}/requirement-pdf` (download), `POST /api/leads/{id}/requirement-pdf/preview` (upload, returns the read answers and the comparison, stores nothing), `POST /api/leads/{id}/requirement-pdf/apply` (applies the previewed answers, saves the file to Documents, writes activity). Implemented in apps/api/src/routes/requirementPdf.ts (SPEC-0004-API-028..030), a file sorted after publicForms.ts so no existing API id shifts. Apply takes the same file again and re-reads it on the server; the client never sends answers.
+
+**Schema.** No change: answers use LeadRequirementRequest.answers; the file uses LeadDocument. If a lead has no request yet, applying creates one without a link token (status in progress, or submitted if chosen), so the customer can still be sent a link later.
+
+**Screens.** Requirements card gains "Download PDF form", "Copy email" for the PDF route, and "Upload filled PDF" with the preview dialog.
+
+**Tests to write first.** PDF round trip for each of the four forms (generate, fill programmatically, read back, identical answers); wrong lead number refused; flat PDF refused with no change; unknown fields listed and ignored; size cap; empty-only default versus replace; entity isolation on all three routes; Sales sees only own leads; document and activity written in the same transaction; web: buttons, preview, apply.
+
+**Open questions for approval.**
+- SPEC-0004-OQ-015: approve adding `pdf-lib`. Recommended: yes.
+- SPEC-0004-OQ-016: for emailed requirements, send the app's generated fillable PDF instead of the current TE-QF files. Recommended: yes (old files still go through R3).
+- SPEC-0004-OQ-017: on upload, fill only empty questions by default, with an option to replace. Recommended: yes.
+- SPEC-0004-OQ-018: 3 copies of each repeatable QF-002 section in the PDF. Recommended: yes.
+
+**Out of scope.** Reading scanned or handwritten forms, AI extraction, sending email from the app, customer uploads through the public link.
+
+**Rollback.** Remove the three routes, the card buttons and the dependency. No data migration to undo; applied answers stay as ordinary answers.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -277,6 +322,8 @@ TE-QF-003 was not supplied; no form is built for it.
 |CHG-000024|2026-12-23 / Claude|SPEC-0004 frontend (lead requirements card, company leads table, dashboard open leads, shell breadcrumb)|Quick wins after the browser test: link expiry shown as a countdown ("Link expires in 28 days", highlighted in the last 3 days); "Opened by customer <date>" or "Not opened by the customer yet" (first open is the only open recorded); copy-ready email with the link, ticked forms and validity date beside Copy link; company page lead number links to the lead and requirement types show as badges ("Not set" when none ticked); dashboard open-lead rows link to the lead and a "View all" link goes to the Leads list; breadcrumb shows the lead number, company name or enquirer name. No API or schema change|lead-requirements-card.tsx, company-detail-page.tsx, dashboard-page.tsx, shell.tsx, requirement-forms.test.tsx, dashboard-page.test.tsx; web 124/124, typecheck and build clean, checked in Chrome|Owner: "yes go ahead with the quick wins" and company-page requests (2026-12-23)|Committed 41f02f9|
 |CHG-000025|2026-12-23 / Claude|SPEC-0004-SCR-005 public form, lead requirements card (frontend only)|Customer form navigation: overall progress bar ("N of M questions answered", optional technical schedules not counted); percentage on each form tab; section list beside the form on wide screens (tick when complete, dashed circle when started, answered/total, click opens and scrolls to the section) and a "Go to section" select on phones; each section header shows "N of M answered" with a tick when complete; sections already fully answered start collapsed when the form opens (never collapsed while typing). Staff answers view shows the same section counts and a percentage per tab. No API or schema change|components/requirement-form/progress.ts (new) and progress.test.ts (new), form-renderer.tsx, pages/public-form-page.tsx, lead-requirements-card.tsx, requirement-forms.test.tsx; web 127/127, typecheck clean, checked in Chrome at 1440 and 390 px wide (test link re-created on lead TE-20261251)|Owner: "yes go ahead with the customer form navigation, also put a progress bar" (2026-12-23)|Committed 41f02f9|
 |CHG-000026|2026-12-23 / Claude|SPEC-0004 lead detail (SCR-003/004), SPEC-0011 dashboard (API response addition), SCR-005 public form|Lead detail in two columns on wide screens: main column Status (now a coloured badge), Requirements, Documents (kept here because its table needs the width), Activity; side column Company, Contact, Owner (own card), Follow-up; one column below 1024 px. Dashboard: new "Customer requirement forms" card with Awaiting link (open leads with types ticked and no live link), Sent, In progress, Submitted and Expired counts, from a new requirementForms object in GET /api/dashboard computed over the same visible-lead filter as every other dashboard figure (entity isolation and Sales-own-leads unchanged; compatible addition). Customer form: overall progress shown as the bar only, without the question count text (owner request)|lead-detail-page.tsx, dashboard-page.tsx, public-form-page.tsx, packages/shared index.ts (DashboardRequirementForms), apps/api lib/dashboardStats.ts, test fixtures, dashboard-page.test.tsx, entityIsolation.test.ts (new entity-scoping test); security 232/232, web 127/127, typechecks and spec tool clean, checked in Chrome|Owner: "yes go ahead with the lead detail layout and dashboard tile", "just put the progress bar" (2026-12-23)|Committed 41f02f9|
+|CHG-000027|2026-12-23 / Claude|SPEC-0004 documentation (no application code)|Added ADD-003 proposal: requirements by emailed fillable PDF as well as by link (generate, upload, preview, apply), new dependency pdf-lib, OQ-015..018|This file|Approved by owner 2026-12-23 (all four recommendations)|Uncommitted|
+|CHG-000028|2026-12-23 / Claude|SPEC-0004-ADD-003 implementation|Fillable PDF download, upload preview and apply on the Requirements card. New: apps/api/src/lib/requirementPdf.ts, routes/requirementPdf.ts, middleware/requirementPdfUpload.ts, web requirement-pdf.tsx; dependency pdf-lib ^1.17.1 (apps/api). No schema change. Field names are hierarchical (type.section.field) and pdf-lib saves in batches of 1000 objects: spares PDF 1.3 s, 1,373 fields, about 1.5 MB (was 6.5 s). Spec tool now maps requirementPdf.ts to the leads module.|apps/api, apps/web, packages/shared, scripts/module-specs.cjs, API_CONTRACT, MASTER_SPEC_REGISTER|Security 237/237, API PDF tests 17/17, web 128/128, shared 5/5, typechecks and build clean, spec tool 102 operations; browser-checked on test lead TE-20261251|Uncommitted|
 
 ## Versions and acceptance
 

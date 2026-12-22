@@ -55,8 +55,8 @@ for(const [,p,key,ready] of nav.matchAll(/path: "([^"]+)", module: "(\w+)".*?imp
 }
 const files=fs.readdirSync('apps/api/src/routes').filter(f=>f.endsWith('.ts')&&!f.endsWith('.test.ts'))
 for(const file of [...files,'app.ts']){
- const key=file==='leadWorkspace.ts'||file==='leadWorkspaceRequirements.ts'||file==='publicForms.ts'?'leads':file==='publicEnquiriesInbox.ts'?'publicEnquiries':file.slice(0,-3)
- const routerKey=file==='publicEnquiriesInbox.ts'?'enquiries':file==='publicForms.ts'?'publicForms':file==='leadWorkspaceRequirements.ts'?'leads':key
+ const key=file==='leadWorkspace.ts'||file==='leadWorkspaceRequirements.ts'||file==='publicForms.ts'||file==='requirementPdf.ts'?'leads':file==='publicEnquiriesInbox.ts'?'publicEnquiries':file.slice(0,-3)
+ const routerKey=file==='publicEnquiriesInbox.ts'?'enquiries':file==='publicForms.ts'?'publicForms':file==='leadWorkspaceRequirements.ts'||file==='requirementPdf.ts'?'leads':key
  const mod=mods.find(x=>x.router===key)
  assert(mod,file)
  const src='apps/api/src/'+(key==='app'?'':'routes/')+file
