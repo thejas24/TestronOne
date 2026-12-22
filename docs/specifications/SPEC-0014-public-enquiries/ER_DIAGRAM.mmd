@@ -13,7 +13,11 @@ erDiagram
         Int qualifiedLeadId UK
         DateTime submittedAt
         DateTime createdAt
+        Int handledBy
+        DateTime handledAt
+        String closeReason
     }
     Entity ||--o{ Enquiry : entity
     Company |o--o{ Enquiry : company
     Lead |o--o| Enquiry : qualifiedLead
+    User |o--o{ Enquiry : handler

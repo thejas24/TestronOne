@@ -16,34 +16,34 @@ model Session {
 }
 
 model Entity {
-  id                Int                @id @default(autoincrement())
-  code              String             @unique
-  name              String
-  active            Boolean            @default(true)
-  legalName         String             @default("")
-  address           String             @default("")
-  tradeLicense      String             @default("")
-  trn               String             @default("")
-  trnLabel          String             @default("TRN")
-  website           String             @default("")
-  email             String             @default("")
-  phone             String             @default("")
-  standardTermsText String             @default("")
-  bankDetailsText   String             @default("")
-  isFallback        Boolean            @default(false)
-  countries         EntityCountry[]
-  leads             Lead[]
-  companies         Company[]
-  enquiries         Enquiry[]
-  userAccess           UserEntityAccess[]
-  products             Product[]
-  reminderDigestSends  ReminderDigestSend[]
-  permissionAuditLogs  PermissionAuditLog[]
-  configuration        EntityConfiguration?
+  id                      Int                      @id @default(autoincrement())
+  code                    String                   @unique
+  name                    String
+  active                  Boolean                  @default(true)
+  legalName               String                   @default("")
+  address                 String                   @default("")
+  tradeLicense            String                   @default("")
+  trn                     String                   @default("")
+  trnLabel                String                   @default("TRN")
+  website                 String                   @default("")
+  email                   String                   @default("")
+  phone                   String                   @default("")
+  standardTermsText       String                   @default("")
+  bankDetailsText         String                   @default("")
+  isFallback              Boolean                  @default(false)
+  countries               EntityCountry[]
+  leads                   Lead[]
+  companies               Company[]
+  enquiries               Enquiry[]
+  userAccess              UserEntityAccess[]
+  products                Product[]
+  reminderDigestSends     ReminderDigestSend[]
+  permissionAuditLogs     PermissionAuditLog[]
+  configuration           EntityConfiguration?
   numberingConfigurations NumberingConfiguration[]
   numberingSequenceStates NumberingSequenceState[]
   numberingAllocations    NumberingAllocation[]
-  masterListEntries    MasterList[]
+  masterListEntries       MasterList[]
 }
 
 /// DB-B01: structured, versioned entity configuration — separate from `Entity`'s own
@@ -71,13 +71,13 @@ model EntityConfiguration {
   /// Null until the owner has explicitly saved configuration at least once — lets
   /// initialization code tell "never configured" apart from "configured with falsy/empty
   /// values," so repeated initialization never overwrites an owner-entered value.
-  ownerConfiguredAt            DateTime?
+  ownerConfiguredAt           DateTime?
   /// DB-B-Corrections §5: optimistic-concurrency guard, same `version` pattern `Company` already
   /// uses — `upsertEntityConfiguration`'s caller may pass `expectedVersion` to reject a save
   /// against a row a concurrent edit has already advanced, instead of silently overwriting it.
-  version                      Int       @default(1)
-  createdAt                    DateTime  @default(now())
-  updatedAt                    DateTime  @updatedAt
+  version                     Int       @default(1)
+  createdAt                   DateTime  @default(now())
+  updatedAt                   DateTime  @updatedAt
 
   auditLogs EntityConfigurationAuditLog[]
 }
@@ -124,7 +124,6 @@ model NumberingConfiguration {
 
   allocations NumberingAllocation[]
 
-  @@index([entityId, documentType, active])
   /// DB-B-Corrections §3: configuration versions are unique within (entityId, documentType) —
   /// `setNumberingConfiguration`'s own previous-version-plus-one logic is the only writer of
   /// `version`, but this constraint makes that invariant a database guarantee too, not only an
@@ -135,6 +134,7 @@ model NumberingConfiguration {
   /// allocation whose `configId` points at a configuration for a different entity or document
   /// type — the bare `configId -> id` FK alone could not express that constraint.
   @@unique([entityId, documentType, id])
+  @@index([entityId, documentType, active])
 }
 
 /// DB-B-Corrections §3: an immutable, append-only registry of every reference this engine has
@@ -147,11 +147,11 @@ model NumberingConfiguration {
 /// counter alone — enforced at allocation time, inside the same transaction as the counter
 /// increment and the caller's own business-record insert.
 model NumberingAllocation {
-  id            Int      @id @default(autoincrement())
+  id            Int                    @id @default(autoincrement())
   entityId      Int
-  entity        Entity   @relation(fields: [entityId], references: [id])
+  entity        Entity                 @relation(fields: [entityId], references: [id])
   documentType  String
-  periodKey     String   @default("")
+  periodKey     String                 @default("")
   reference     String
   sequenceValue Int
   configId      Int
@@ -163,7 +163,7 @@ model NumberingAllocation {
   /// convention: an insert whose `configId` names a configuration for a different entity or
   /// document type now fails the foreign-key check rather than silently succeeding.
   config        NumberingConfiguration @relation(fields: [entityId, documentType, configId], references: [entityId, documentType, id])
-  allocatedAt   DateTime @default(now())
+  allocatedAt   DateTime               @default(now())
 
   @@unique([entityId, documentType, reference])
   @@index([entityId, documentType, periodKey])
@@ -220,24 +220,24 @@ model MasterList {
 /// need real foreign keys. The full questionnaire-upload gating workflow is explicitly NOT
 /// implemented here — that is CRM-P4; this is only the mapping data it will depend on.
 model RequirementCategory {
-  id        Int      @id @default(autoincrement())
-  code      String   @unique
+  id        Int     @id @default(autoincrement())
+  code      String  @unique
   label     String
-  sortOrder Int      @default(0)
-  active    Boolean  @default(true)
+  sortOrder Int     @default(0)
+  active    Boolean @default(true)
 
   subcategories         RequirementSubcategory[]
   questionnaireMappings QuestionnaireMapping[]
 }
 
 model RequirementSubcategory {
-  id         Int                  @id @default(autoincrement())
+  id         Int                 @id @default(autoincrement())
   categoryId Int
-  category   RequirementCategory  @relation(fields: [categoryId], references: [id])
+  category   RequirementCategory @relation(fields: [categoryId], references: [id])
   code       String
   label      String
-  sortOrder  Int                  @default(0)
-  active     Boolean              @default(true)
+  sortOrder  Int                 @default(0)
+  active     Boolean             @default(true)
 
   questionnaireMappings QuestionnaireMapping[]
 
@@ -293,36 +293,37 @@ model UserEntityAccess {
 model UserModuleGrant {
   userId Int
   module String
-  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, module])
 }
 
 model User {
-  id                 Int             @id @default(autoincrement())
-  name               String
-  email              String          @unique
-  password           String
-  role               String
-  jobTitle           String          @default("")
-  active             Boolean         @default(true)
-  mustChangePassword Boolean         @default(false)
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @updatedAt
-  leads              Lead[]
-  leadOpens          LeadOpen[]
-  createdActivities  Activity[]      @relation("ActivityCreator")
-  editedActivities   Activity[]      @relation("ActivityEditor")
-  uploadedDocuments  LeadDocument[]
-  editAuditLogs      EditAuditLog[]
-  entityAccess         UserEntityAccess[]
-  moduleGrants         UserModuleGrant[]
-  preparedQuotations   Quotation[]          @relation("QuotationPreparer")
-  ownedCompanies       Company[]            @relation("CompanyOwner")
-  reminderDigestSends  ReminderDigestSend[]
-  provisioningAuditLogs AdministratorProvisioningAuditLog[]
-  permissionAuditActed   PermissionAuditLog[] @relation("PermissionAuditActor")
-  permissionAuditTargeted PermissionAuditLog[] @relation("PermissionAuditTarget")
+  id                      Int                                 @id @default(autoincrement())
+  name                    String
+  email                   String                              @unique
+  password                String
+  role                    String
+  jobTitle                String                              @default("")
+  active                  Boolean                             @default(true)
+  mustChangePassword      Boolean                             @default(false)
+  createdAt               DateTime                            @default(now())
+  updatedAt               DateTime                            @updatedAt
+  leads                   Lead[]
+  leadOpens               LeadOpen[]
+  createdActivities       Activity[]                          @relation("ActivityCreator")
+  editedActivities        Activity[]                          @relation("ActivityEditor")
+  uploadedDocuments       LeadDocument[]
+  editAuditLogs           EditAuditLog[]
+  entityAccess            UserEntityAccess[]
+  moduleGrants            UserModuleGrant[]
+  preparedQuotations      Quotation[]                         @relation("QuotationPreparer")
+  ownedCompanies          Company[]                           @relation("CompanyOwner")
+  reminderDigestSends     ReminderDigestSend[]
+  provisioningAuditLogs   AdministratorProvisioningAuditLog[]
+  permissionAuditActed    PermissionAuditLog[]                @relation("PermissionAuditActor")
+  permissionAuditTargeted PermissionAuditLog[]                @relation("PermissionAuditTarget")
+  handledEnquiries        Enquiry[]                           @relation("EnquiryHandledBy")
 }
 
 /// SPEC-0002-ADD-002 (owner-approved 2026-12-22): append-only permission-change history.
@@ -332,22 +333,22 @@ model User {
 /// unknown `scope`/`action` values (Prisma cannot express CHECK constraints). Written in the
 /// same transaction as the permission change it records. Nothing here writes a secret.
 model PermissionAuditLog {
-  id           Int      @id @default(autoincrement())
-  occurredAt   DateTime @default(now())
-  actorUserId  Int
-  actor        User     @relation("PermissionAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
-  targetUserId Int?
-  target       User?    @relation("PermissionAuditTarget", fields: [targetUserId], references: [id], onDelete: Restrict)
-  entityId     Int?
-  entity       Entity?  @relation(fields: [entityId], references: [id], onDelete: Restrict)
+  id            Int      @id @default(autoincrement())
+  occurredAt    DateTime @default(now())
+  actorUserId   Int
+  actor         User     @relation("PermissionAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  targetUserId  Int?
+  target        User?    @relation("PermissionAuditTarget", fields: [targetUserId], references: [id], onDelete: Restrict)
+  entityId      Int?
+  entity        Entity?  @relation(fields: [entityId], references: [id], onDelete: Restrict)
   /// user | role | entity | module | operation | record | field | delegation
-  scope        String
+  scope         String
   /// grant | revoke | change | delegate | undelegate
-  action       String
-  subject      String
+  action        String
+  subject       String
   previousValue Json?
-  newValue     Json?
-  reason       String?
+  newValue      Json?
+  reason        String?
 
   @@index([targetUserId, occurredAt])
   @@index([entityId, occurredAt])
@@ -487,20 +488,20 @@ model CompanyFacility {
 /// above — enforced via custom SQL, verified with a negative-insert test, not a plain
 /// `@@unique`.
 model CompanyContact {
-  id           Int      @id @default(autoincrement())
-  companyId    Int
-  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  facilityId   Int?
-  facility     CompanyFacility? @relation(fields: [companyId, facilityId], references: [companyId, id])
-  name         String
-  role         String   @default("")
-  department   String   @default("")
-  email        String   @default("")
-  phone        String   @default("")
-  active       Boolean  @default(true)
-  isPrimary    Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id         Int              @id @default(autoincrement())
+  companyId  Int
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  facilityId Int?
+  facility   CompanyFacility? @relation(fields: [companyId, facilityId], references: [companyId, id])
+  name       String
+  role       String           @default("")
+  department String           @default("")
+  email      String           @default("")
+  phone      String           @default("")
+  active     Boolean          @default(true)
+  isPrimary  Boolean          @default(false)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
 
   @@index([companyId])
   @@index([companyId, facilityId])
@@ -600,6 +601,11 @@ model Enquiry {
   qualifiedLead     Lead?     @relation(fields: [entityId, qualifiedLeadId], references: [entityId, id])
   submittedAt       DateTime  @default(now())
   createdAt         DateTime  @default(now())
+  /// SPEC-0014-ADD-001 (OQ-003): who closed the enquiry (qualified or rejected), when, and why.
+  handledBy         Int?
+  handler           User?     @relation("EnquiryHandledBy", fields: [handledBy], references: [id], onDelete: Restrict)
+  handledAt         DateTime?
+  closeReason       String?
 
   @@unique([entityId, qualifiedLeadId])
   @@index([entityId])
@@ -607,9 +613,9 @@ model Enquiry {
 }
 
 model Lead {
-  id                       Int             @id @default(autoincrement())
+  id                       Int            @id @default(autoincrement())
   entityId                 Int
-  entity                   Entity          @relation(fields: [entityId], references: [id])
+  entity                   Entity         @relation(fields: [entityId], references: [id])
   /// CRM-P0-DB (DB-A, item 1): every qualified Lead requires a valid, active, same-entity
   /// Company — enforced at the database level, NOT NULL plus the compound FK below
   /// (entityId, companyId) against Company's own (entityId, id) key, not application-only.
@@ -621,8 +627,8 @@ model Lead {
   /// longer creates a Lead at all — it persists a minimal `Enquiry` instead, which has its
   /// own, optional, companyId. Synthetic fixtures create a real same-entity Company first.
   companyId                Int
-  company                  Company         @relation(fields: [entityId, companyId], references: [entityId, id])
-  leadNumber               String          @unique
+  company                  Company        @relation(fields: [entityId, companyId], references: [entityId, id])
+  leadNumber               String         @unique
   customerName             String
   companyName              String
   companyAddress           String
@@ -636,14 +642,14 @@ model Lead {
   website                  String
   industryType             String
   reference                String
-  status                   String          @default("new")
+  status                   String         @default("new")
   ownerId                  Int
-  owner                    User            @relation(fields: [ownerId], references: [id])
+  owner                    User           @relation(fields: [ownerId], references: [id])
   notes                    String?
   nextFollowUpAt           DateTime?
   followUpTimezone         String?
-  createdAt                DateTime        @default(now())
-  updatedAt                DateTime        @updatedAt
+  createdAt                DateTime       @default(now())
+  updatedAt                DateTime       @updatedAt
   openedAt                 DateTime?
   lostReason               String?
   lostReasonNotes          String?
@@ -654,7 +660,7 @@ model Lead {
   documents                LeadDocument[]
   editAuditLogs            EditAuditLog[]
   quotations               Quotation[]
-  qualifiesFromEnquiry      Enquiry?
+  qualifiesFromEnquiry     Enquiry?
 
   @@unique([entityId, id])
   @@index([status])
@@ -685,17 +691,17 @@ model LeadOpen {
 }
 
 model Activity {
-  id           Int            @id @default(autoincrement())
-  leadId       Int
-  lead         Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  type         String
-  summary      String
-  createdBy    Int
-  creator      User           @relation("ActivityCreator", fields: [createdBy], references: [id])
-  editedAt     DateTime?
-  editedBy     Int?
-  editor       User?          @relation("ActivityEditor", fields: [editedBy], references: [id])
-  createdAt    DateTime       @default(now())
+  id            Int            @id @default(autoincrement())
+  leadId        Int
+  lead          Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  type          String
+  summary       String
+  createdBy     Int
+  creator       User           @relation("ActivityCreator", fields: [createdBy], references: [id])
+  editedAt      DateTime?
+  editedBy      Int?
+  editor        User?          @relation("ActivityEditor", fields: [editedBy], references: [id])
+  createdAt     DateTime       @default(now())
   editAuditLogs EditAuditLog[]
 
   @@index([leadId])
@@ -757,7 +763,7 @@ model EditAuditLog {
 }
 
 model Quotation {
-  id              Int                 @id @default(autoincrement())
+  id                         Int                         @id @default(autoincrement())
   /// CRM-P0-DB (DB-A06): the `@unique` previously on this column forced exactly one Quotation
   /// row per Lead, which is incompatible with "multiple independent quotations per lead"
   /// (REQ-CRM-11, scheduled CRM-P6). Removed — schema now supports it. **Application behaviour
@@ -769,78 +775,78 @@ model Quotation {
   /// clause in this same increment — a mechanical, behavior-preserving change today, since at
   /// most one row ever exists; CRM-P6 is responsible for the actual multi-quote creation UI/API
   /// and for rejecting ambiguity (409) once more than one row can genuinely exist per lead.
-  leadId          Int
-  quotationNumber String              @unique
-  revision        Int
-  status          String
-  currency        String
-  incoterms       String
-  validityDays    Int
-  paymentTerms    String
-  deliveryTerms   String
-  warrantyTerms   String
-  packingTerms    String
-  inspectionTerms String
-  originCountry   String
-  documentContent Json
-  commercialSummaryText      String @default("")
-  commercialOfferNote        String @default("")
-  issuerLegalName            String @default("")
-  issuerAddress              String @default("")
-  tradeLicense               String @default("")
-  trn                        String @default("")
-  trnLabel                   String @default("TRN")
-  website                    String @default("")
-  billingEmail               String @default("")
-  phone                      String @default("")
-  tagline                    String @default("")
-  manufacturingFacilityLabel String @default("")
-  subtotal        Float               @default(0)
-  taxAmount       Float?
-  taxPercent      Float?
-  grandTotal      Float               @default(0)
-  subtotalMinor   BigInt?
-  taxAmountMinor  BigInt?
-  grandTotalMinor BigInt?
-  preparedById    Int
-  preparedBy      User                @relation("QuotationPreparer", fields: [preparedById], references: [id])
-  releasedAt      DateTime?
-  sentAt          DateTime?
-  outcomeAt       DateTime?
-  outcomeReason   String?
-  wizardStep      Int                 @default(0)
-  issuingEntityCode String            @default("")
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
-  lead            Lead                @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  lineItems       QuotationLineItem[]
-  revisionSnapshots QuotationRevisionSnapshot[]
+  leadId                     Int
+  quotationNumber            String                      @unique
+  revision                   Int
+  status                     String
+  currency                   String
+  incoterms                  String
+  validityDays               Int
+  paymentTerms               String
+  deliveryTerms              String
+  warrantyTerms              String
+  packingTerms               String
+  inspectionTerms            String
+  originCountry              String
+  documentContent            Json
+  commercialSummaryText      String                      @default("")
+  commercialOfferNote        String                      @default("")
+  issuerLegalName            String                      @default("")
+  issuerAddress              String                      @default("")
+  tradeLicense               String                      @default("")
+  trn                        String                      @default("")
+  trnLabel                   String                      @default("TRN")
+  website                    String                      @default("")
+  billingEmail               String                      @default("")
+  phone                      String                      @default("")
+  tagline                    String                      @default("")
+  manufacturingFacilityLabel String                      @default("")
+  subtotal                   Float                       @default(0)
+  taxAmount                  Float?
+  taxPercent                 Float?
+  grandTotal                 Float                       @default(0)
+  subtotalMinor              BigInt?
+  taxAmountMinor             BigInt?
+  grandTotalMinor            BigInt?
+  preparedById               Int
+  preparedBy                 User                        @relation("QuotationPreparer", fields: [preparedById], references: [id])
+  releasedAt                 DateTime?
+  sentAt                     DateTime?
+  outcomeAt                  DateTime?
+  outcomeReason              String?
+  wizardStep                 Int                         @default(0)
+  issuingEntityCode          String                      @default("")
+  createdAt                  DateTime                    @default(now())
+  updatedAt                  DateTime                    @updatedAt
+  lead                       Lead                        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lineItems                  QuotationLineItem[]
+  revisionSnapshots          QuotationRevisionSnapshot[]
 
   @@index([status])
   @@index([leadId])
 }
 
 model QuotationLineItem {
-  id          Int       @id @default(autoincrement())
-  quotationId Int
-  sortOrder   Int
-  description String
-  material    String
-  hsnCode     String
-  qty         Float
-  unit        String
-  unitPrice   Float
-  lineTotal   Float
+  id             Int       @id @default(autoincrement())
+  quotationId    Int
+  sortOrder      Int
+  description    String
+  material       String
+  hsnCode        String
+  qty            Float
+  unit           String
+  unitPrice      Float
+  lineTotal      Float
   unitPriceMinor BigInt?
   lineTotalMinor BigInt?
-  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  quotation      Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
 
   @@index([quotationId])
 }
 
 /// Commercial freeze of a released quotation revision (Phase 43). Not full documentContent.
 model QuotationRevisionSnapshot {
-  id                Int      @id @default(autoincrement())
+  id                Int       @id @default(autoincrement())
   /// CRM-P0-DB (DB-A, item 4): identity was previously `(leadId, revision)` alone — incorrect
   /// once a Lead can have more than one independent Quotation (CRM-P6, REQ-CRM-11): two
   /// independent quotations for the same lead could each have their own "revision 1", which
@@ -874,7 +880,7 @@ model QuotationRevisionSnapshot {
   validityDays      Int
   lineItems         Json
   releasedAt        DateTime
-  createdAt         DateTime @default(now())
+  createdAt         DateTime  @default(now())
 
   @@unique([quotationId, revision])
 }

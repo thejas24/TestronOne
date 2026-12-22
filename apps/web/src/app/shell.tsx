@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { fetchEnquiryCount } from "@/api/enquiries";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { ChevronDown, ChevronLeft, ChevronRight, KeyRound, LogOut, Moon, Sun, UserCircle } from "lucide-react";
 import { ROLE_LABELS } from "@testron/shared";
@@ -46,6 +48,12 @@ export function Shell() {
   }
   const session = useSession();
   const { hasModule } = usePermissions();
+  const enquiryCount = useQuery({
+    queryKey: ["enquiry-count", session.activeEntityId],
+    queryFn: ({ signal }) => fetchEnquiryCount(session.activeEntityId!, signal),
+    enabled: session.activeEntityId !== undefined && hasModule("leads"),
+    refetchInterval: 60_000,
+  });
   const { theme, toggleTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
@@ -121,6 +129,7 @@ export function Shell() {
                       {!collapsed ? (
                         <span className="flex-1 truncate text-left">{item.label}</span>
                       ) : null}
+                      {!collapsed && item.path === "/enquiries" && (enquiryCount.data?.new ?? 0) > 0 ? <StatusBadge tone="info">{enquiryCount.data!.new} new</StatusBadge> : null}
                       {!collapsed && !item.implemented ? <StatusBadge tone="neutral">Soon</StatusBadge> : null}
                     </Link>
                   );

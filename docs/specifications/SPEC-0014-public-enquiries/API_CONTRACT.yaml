@@ -28,6 +28,97 @@
           }
         }
       }
+    },
+    "/api/enquiries": {
+      "get": {
+        "operationId": "SPEC-0014-API-002",
+        "x-source": "apps/api/src/routes/publicEnquiriesInbox.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/enquiries/count": {
+      "get": {
+        "operationId": "SPEC-0014-API-003",
+        "x-source": "apps/api/src/routes/publicEnquiriesInbox.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/enquiries/{id}": {
+      "get": {
+        "operationId": "SPEC-0014-API-004",
+        "x-source": "apps/api/src/routes/publicEnquiriesInbox.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "404": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/enquiries/{id}/reject": {
+      "post": {
+        "operationId": "SPEC-0014-API-005",
+        "x-source": "apps/api/src/routes/publicEnquiriesInbox.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"leads\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
     }
   }
 }

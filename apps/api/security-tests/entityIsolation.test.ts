@@ -4444,3 +4444,82 @@ describe("SPEC-0004 leads list, detail and company move", () => {
     expect((await prisma.leadDocument.findUniqueOrThrow({ where: { id: doc.id } })).description).toBe("Second");
   }, 60_000);
 });
+
+/** SPEC-0014-ADD-001: Enquiry Inbox. */
+describe("SPEC-0014 enquiry inbox", () => {
+  async function call(who: PersonaKey, method: "get" | "post", path: string, entity: "uae" | "india", body?: Record<string, unknown>, query: Record<string, unknown> = {}) {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    const req = agent[method](path).query({ entityId: ctx.entityIds[entity], ...query });
+    return method === "get" ? req : req.set("X-CSRF-Token", csrf).send(body ?? {});
+  }
+  const payload = { name: "Asha", company: "Inbox Plast LLC", email: "asha@inbox-test.invalid", phone: "1", country: "United Arab Emirates", website: "inboxplast.example" };
+  async function enquiry(entity: "uae" | "india" = "uae") {
+    return prisma.enquiry.create({
+      data: { entityId: ctx.entityIds[entity], sourceName: "Asha", sourceCompanyName: "Inbox Plast LLC", sourceEmail: "asha@inbox-test.invalid", sourcePhone: "1", sourceCountry: "United Arab Emirates", rawPayload: payload, status: "new" },
+    });
+  }
+  async function company(name: string) {
+    const res = await call("adminUae", "post", "/api/companies", "uae", { legalName: name, country: "United Arab Emirates", address: { line1: "Unit 4", city: "Sharjah", state: "Sharjah" } });
+    expect(res.status).toBe(201);
+    return res.body.company as { id: number };
+  }
+  const leadBody = (companyId: number, enquiryId?: number) => ({ customerName: "Asha", contactPerson: "Asha", email: "asha@inbox-test.invalid", phone: "1", ownerId: ctx.userIds.adminUae, companyId, ...(enquiryId ? { enquiryId } : {}) });
+
+  it("lists, counts and shows enquiries only inside their own entity, with company suggestions", async () => {
+    const e = await enquiry("uae");
+    await company("Inbox Plast L.L.C.");
+    const list = await call("adminUae", "get", "/api/enquiries", "uae");
+    expect(list.status).toBe(200);
+    expect(list.body.items.map((i: { id: number }) => i.id)).toContain(e.id);
+    expect((await call("adminIndia", "get", "/api/enquiries", "india")).body.items.map((i: { id: number }) => i.id)).not.toContain(e.id);
+    expect((await call("adminUae", "get", "/api/enquiries/count", "uae")).body.new).toBeGreaterThan(0);
+    const detail = await call("adminUae", "get", `/api/enquiries/${e.id}`, "uae");
+    expect(detail.status).toBe(200);
+    expect(detail.body.enquiry.rawPayload.company).toBe("Inbox Plast LLC");
+    expect(detail.body.suggestions.some((x: { legalName: string; tier: string }) => x.legalName === "Inbox Plast L.L.C." && x.tier === "strong")).toBe(true);
+    expect((await call("adminIndia", "get", `/api/enquiries/${e.id}`, "india")).status).toBe(404);
+  }, 60_000);
+
+  it("qualifying creates one lead and closes the enquiry; a second or parallel attempt creates nothing", async () => {
+    const e = await enquiry();
+    const co = await company("Qualify Co");
+    const [a, b] = await Promise.all([
+      call("adminUae", "post", "/api/leads", "uae", leadBody(co.id, e.id)),
+      call("adminUae", "post", "/api/leads", "uae", leadBody(co.id, e.id)),
+    ]);
+    expect([a.status, b.status].sort()).toEqual([201, 409]);
+    const row = await prisma.enquiry.findUniqueOrThrow({ where: { id: e.id } });
+    expect(row.status).toBe("qualified");
+    expect(row.companyId).toBe(co.id);
+    expect(row.handledBy).toBe(ctx.userIds.adminUae);
+    expect(row.qualifiedLeadId).not.toBeNull();
+    expect(await prisma.lead.count({ where: { companyId: co.id } })).toBe(1);
+    expect(row.rawPayload).toEqual(payload);
+    const again = await call("adminUae", "post", "/api/leads", "uae", leadBody(co.id, e.id));
+    expect(again.status).toBe(409);
+    expect(await prisma.lead.count({ where: { companyId: co.id } })).toBe(1);
+  }, 60_000);
+
+  it("another entity's enquiry cannot be used, and a rejected enquiry cannot be qualified", async () => {
+    const other = await enquiry("india");
+    const co = await company("Reject Co");
+    const cross = await call("adminUae", "post", "/api/leads", "uae", leadBody(co.id, other.id));
+    expect(cross.status).toBe(404);
+    expect(await prisma.lead.count({ where: { companyId: co.id } })).toBe(0);
+    expect((await prisma.enquiry.findUniqueOrThrow({ where: { id: other.id } })).status).toBe("new");
+
+    const e = await enquiry();
+    expect((await call("adminUae", "post", `/api/enquiries/${e.id}/reject`, "uae", {})).status).toBe(400);
+    expect((await call("adminUae", "post", `/api/enquiries/${e.id}/reject`, "uae", { reason: "other" })).status).toBe(400);
+    expect((await call("adminIndia", "post", `/api/enquiries/${e.id}/reject`, "india", { reason: "spam" })).status).toBe(404);
+    expect((await call("adminUae", "post", `/api/enquiries/${e.id}/reject`, "uae", { reason: "spam" })).status).toBe(200);
+    const row = await prisma.enquiry.findUniqueOrThrow({ where: { id: e.id } });
+    expect(row).toMatchObject({ status: "rejected", closeReason: "spam", handledBy: ctx.userIds.adminUae });
+    expect((await call("adminUae", "post", `/api/enquiries/${e.id}/reject`, "uae", { reason: "spam" })).status).toBe(409);
+    expect((await call("adminUae", "post", "/api/leads", "uae", leadBody(co.id, e.id))).status).toBe(409);
+    expect(await prisma.lead.count({ where: { companyId: co.id } })).toBe(0);
+    const closed = await call("adminUae", "get", "/api/enquiries", "uae", undefined, { status: "closed" });
+    expect(closed.body.items.map((i: { id: number }) => i.id)).toContain(e.id);
+  }, 60_000);
+});

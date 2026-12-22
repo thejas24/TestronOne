@@ -24,6 +24,10 @@ No dedicated route identified. Review embedded controls and backend-only work.
 |API ID|Method|Path|Handler source|
 |---|---|---|---|
 |SPEC-0014-API-001|POST|/api/public/enquiries|apps/api/src/routes/publicEnquiries.ts|
+|SPEC-0014-API-002|GET|/api/enquiries|apps/api/src/routes/publicEnquiriesInbox.ts|
+|SPEC-0014-API-003|GET|/api/enquiries/count|apps/api/src/routes/publicEnquiriesInbox.ts|
+|SPEC-0014-API-004|GET|/api/enquiries/{id}|apps/api/src/routes/publicEnquiriesInbox.ts|
+|SPEC-0014-API-005|POST|/api/enquiries/{id}/reject|apps/api/src/routes/publicEnquiriesInbox.ts|
 
 ## Field mappings and business rules
 
@@ -34,12 +38,50 @@ No dedicated route identified. Review embedded controls and backend-only work.
 
 |Addendum ID|Targets|Before and proposed behaviour|Impact and rollback|Acceptance criteria|Decision and date|
 |---|---|---|---|---|---|
+|SPEC-0014-ADD-001|NEW screens SPEC-0014-SCR-001 (/enquiries, inbox) and SPEC-0014-SCR-002 (/enquiries/:id, review and qualify); NEW API rows proposed below; reuses SPEC-0017 company search and SPEC-0004 lead creation|Before: a website submission is saved as an Enquiry (status new) and nobody can see it; nothing turns it into a lead. Proposed: an Enquiry Inbox where staff review each enquiry, pick or create its company, qualify it into a lead, or reject it with a reason|New screens and routes only; no change to the public intake endpoint or to the frozen rawPayload. Rollback: hide the screens; enquiries remain stored|See acceptance list below|APPROVED 2026-12-22 ("approve with your recommendations": OQ-001 Leads grant, OQ-002 spam/duplicate/not relevant/other, OQ-003 schema columns approved, OQ-004 badge, OQ-005 not in this slice, OQ-006 all stored enquiries show as New). IMPLEMENTED 2026-12-22.|
+
+### SPEC-0014-ADD-001: Enquiry Inbox (APPROVED and IMPLEMENTED 2026-12-22)
+
+**Why.** Every lead now needs a company, so website enquiries stop at the Enquiry table (see SPEC-0004 and the intake note in routes/publicEnquiries.ts). Without an inbox they are invisible.
+
+**Flow.** Staff open /enquiries (default filter: New). Opening one shows the frozen as-submitted data (read-only) and company suggestions from the existing duplicate matcher (name + country, website domain, fuzzy). Staff then either:
+1. **Qualify:** choose an existing company, or create one inline (same dialog as Companies), complete the lead form (contact prefilled from the enquiry, owner chosen by admin tier), and submit. One transaction creates the lead (reusing the SPEC-0004 create rules: company identity copied, address/country checks, numbering), sets the enquiry to qualified with qualifiedLeadId and companyId, and records audit.
+2. **Reject:** close it with a reason (spam, duplicate, not relevant, other). It stays visible under a Closed filter and is never deleted.
+
+**Proposed API (new router /api/enquiries, mapped to this module; appended so existing ids do not shift).**
+- A01 GET /api/enquiries: list, filters status, text, paging; entity-scoped.
+- A02 GET /api/enquiries/{id}: detail with raw payload and company suggestions.
+- A03 POST /api/enquiries/{id}/qualify: body companyId (or the company is created first via SPEC-0017), lead fields, ownerId; atomic with authorizeMutation inside the transaction; refuses an enquiry already qualified or closed (409); the enquiry and company must be in the active entity.
+- A04 POST /api/enquiries/{id}/reject: body reason code and optional note; atomic and audited.
+- A05 GET /api/enquiries/count: number of New enquiries for a sidebar badge.
+
+**Rules.** 001 rawPayload and the source fields are never edited. 002 An enquiry becomes at most one lead (existing unique qualifiedLeadId). 003 Entity isolation: an enquiry is visible and actionable only inside its own entity. 004 Qualify and reject are audited with actor and time. 005 No automatic company or lead creation: a person always decides. 006 Public intake endpoint and its owner notification email are unchanged.
+
+**Open questions for the owner.**
+- OQ-001 Who may see and handle the inbox: admin tier only, or any user with the Leads module grant (recommended: Leads grant, since qualifying creates a lead the user could create anyway; Sales qualifying makes them the lead owner)?
+- OQ-002 Reject reasons: spam, duplicate, not relevant, other (with note). Confirm or change.
+- OQ-003 Audit of who handled an enquiry and why it was closed: the Enquiry table has no columns for handler, handled time or close reason. Option A (recommended): add three additive columns (handledBy, handledAt, closeReason), which is a schema change needing your separate approval. Option B: no schema change, record only in the lead's history for qualified enquiries and keep no reason for rejected ones.
+- OQ-004 Sidebar: show an "Enquiries" item with a New-count badge under Sales and CRM (recommended), or no badge.
+- OQ-005 Should the inbox also let staff link an enquiry to an existing lead (a repeat enquiry about the same job) instead of creating a new lead? Default: not in this slice.
+- OQ-006 Existing stored enquiries from before the inbox: show them all as New (default).
+
+**Acceptance criteria.** (a) A New enquiry appears in the list for its entity only. (b) Qualify with an existing company creates one lead with that company's identity and marks the enquiry qualified with the lead linked. (c) Qualify with an inline-created company works and shows the duplicate warning. (d) Two simultaneous qualifies of the same enquiry create one lead. (e) Reject needs a reason, closes the enquiry, and it cannot then be qualified. (f) A user from another entity gets 404 on every endpoint. (g) Raw payload is unchanged afterwards. (h) Tests, spec tool and typecheck pass.
+
+**IMPLEMENTATION NOTE (2026-12-22).**
+- Deviation from the proposal, same intent: qualifying is not a separate route. POST /api/leads (existing lead create) now accepts an optional `enquiryId`; inside the same transaction as the lead insert it conditionally updates the enquiry (status still new, same entity) to qualified with qualifiedLeadId, companyId, handledBy, handledAt. Two simultaneous qualifies therefore create one lead (the loser gets 409 and rolls back, lead included); another entity's enquiry is 404. Reason: one atomic path, no duplicated lead-creation rules.
+- New router /api/enquiries (apps/api/src/routes/publicEnquiriesInbox.ts, Leads module grant, explicit entityId): GET / (SPEC-0014-API-002), GET /count (-003), GET /{id} with company suggestions (-004), POST /{id}/reject (-005). Reject reasons spam, duplicate, not_relevant, other (note required for other), stored in closeReason as `code` or `code: note`.
+- Schema (additive, approved): Enquiry.handledBy (FK User, restrict), handledAt, closeReason. Dev database table rebuilt to match initial_create.sql exactly after backup backups/local-dev/dev.local.sqlite.pre-enqhandled-20261222; initial_create.sql regenerated and verified.
+- Screens: /enquiries (tabs New, Closed, All; search; paging) and /enquiries/:id (as-submitted data read-only, suggestions with Use this company, Qualify into a lead, Reject dialog). Qualify goes to /leads/new?enquiryId=N[&companyId=M], which prefills the contact from the enquiry, shows a banner, sends enquiryId and on success opens the new lead. Sidebar "Enquiries" item shows a "N new" badge (refreshes every 60 seconds).
+- Not built: linking an enquiry to an existing lead (OQ-005), company-name prefill in the inline create-company dialog, email to staff on qualification.
+- Evidence: security 212/212 (3 new: entity isolation and suggestions; qualify once, parallel qualify, closed cannot qualify; cross-entity and reject rules), web 114/114 (3 new), typecheck and build clean, spec tool passes (88 operations).
 
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
 |---|---|---|---|---|---|---|
 |CHG-000001|2026-12-19 / Codex|SPEC-0014 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
+|CHG-000002|2026-12-22 / Claude|SPEC-0014 documentation|Enquiry Inbox proposal ADD-001 drafted (not built)|This registry|Awaiting owner approval|Unreleased|
+|CHG-000003|2026-12-22 / Claude|SPEC-0014 backend, frontend, schema, tests|Enquiry Inbox built: /api/enquiries, enquiryId on lead create, Enquiry handler columns, /enquiries screens and sidebar badge|See implementation note|ADD-001 approved|Unreleased|
 
 ## Versions and acceptance
 

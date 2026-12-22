@@ -19,7 +19,7 @@ See [versioning policy](VERSIONING_POLICY.md) and [discovery scope](../03-module
 |[SPEC-0011](SPEC-0011-dashboard/SCREEN_REGISTRY.md)|dashboard|1|1|0|
 |[SPEC-0012](SPEC-0012-products/SCREEN_REGISTRY.md)|products|0|5|1|
 |[SPEC-0013](SPEC-0013-quotation-sheets/SCREEN_REGISTRY.md)|quotation-sheets|1|4|1|
-|[SPEC-0014](SPEC-0014-public-enquiries/SCREEN_REGISTRY.md)|public-enquiries|0|1|1|
+|[SPEC-0014](SPEC-0014-public-enquiries/SCREEN_REGISTRY.md)|public-enquiries|0|5|1|
 |[SPEC-0015](SPEC-0015-reports/SCREEN_REGISTRY.md)|reports|1|4|0|
 |[SPEC-0016](SPEC-0016-reminders/SCREEN_REGISTRY.md)|reminders|1|1|1|
 |[SPEC-0017](SPEC-0017-companies/SCREEN_REGISTRY.md)|companies|0|12|7|

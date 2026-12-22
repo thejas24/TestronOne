@@ -5,7 +5,7 @@
 -- crm_p0_db_initial_constraints.sql (partial indexes + triggers Prisma cannot express) +
 -- numbering_allocation_immutability.sql (append-only protection, DB-C01 §6).
 --
--- Generated: 2026-12-22T11:39:39Z from Prisma 6.19.3.
+-- Generated: 2026-12-22T12:28:47Z from Prisma 6.19.3.
 
 -- CreateTable
 CREATE TABLE "Session" (
@@ -365,9 +365,13 @@ CREATE TABLE "Enquiry" (
     "qualifiedLeadId" INTEGER,
     "submittedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "handledBy" INTEGER,
+    "handledAt" DATETIME,
+    "closeReason" TEXT,
     CONSTRAINT "Enquiry_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "Enquiry_entityId_companyId_fkey" FOREIGN KEY ("entityId", "companyId") REFERENCES "Company" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
-    CONSTRAINT "Enquiry_entityId_qualifiedLeadId_fkey" FOREIGN KEY ("entityId", "qualifiedLeadId") REFERENCES "Lead" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE
+    CONSTRAINT "Enquiry_entityId_qualifiedLeadId_fkey" FOREIGN KEY ("entityId", "qualifiedLeadId") REFERENCES "Lead" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "Enquiry_handledBy_fkey" FOREIGN KEY ("handledBy") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateTable

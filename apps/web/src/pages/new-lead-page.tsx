@@ -1,8 +1,9 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ApiError } from "@/api/errors";
+import { fetchEnquiry } from "@/api/enquiries";
 import { fetchCompanies, fetchCompany, type CompanyListItem } from "@/api/companies";
 import { createLead, fetchLeadOwners, fetchOpenLeadsUnderCompany } from "@/api/leads";
 import { Field, selectClass } from "@/components/company-fields";
@@ -18,13 +19,24 @@ import { CreateCompanyDialog } from "./companies-page";
 export function NewLeadPage() {
   const { activeEntityId, user } = useSession();
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const [params] = useSearchParams();
   const [companyId, setCompanyId] = useState<number | null>(Number(params.get("companyId")) || null);
+  const enquiryId = Number(params.get("enquiryId")) || null;
+  const enquiry = useQuery({ queryKey: ["enquiry", enquiryId], queryFn: ({ signal }) => fetchEnquiry(activeEntityId!, enquiryId!, signal), enabled: activeEntityId !== undefined && !!enquiryId });
   const [term, setTerm] = useState("");
   const [creatingCompany, setCreatingCompany] = useState(false);
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
   const [f, setF] = useState({ customerName: "", contactPerson: "", contactPersonDesignation: "", email: "", phone: "", reference: "", notes: "", ownerId: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const prefilled = useRef(false);
+  useEffect(() => {
+    const e = enquiry.data?.enquiry;
+    if (!e || prefilled.current) return;
+    prefilled.current = true;
+    setF((p) => ({ ...p, customerName: e.sourceName, contactPerson: e.sourceName, email: e.sourceEmail, phone: e.sourcePhone }));
+    setTerm((t) => t || e.sourceCompanyName);
+  }, [enquiry.data]);
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
 
   const [debounced, setDebounced] = useState("");
@@ -46,10 +58,10 @@ export function NewLeadPage() {
 
   const create = useMutation({
     mutationFn: () => createLead(activeEntityId!, {
-      companyId, customerName: f.customerName, contactPerson: f.contactPerson, contactPersonDesignation: f.contactPersonDesignation,
+      companyId, ...(enquiryId ? { enquiryId } : {}), customerName: f.customerName, contactPerson: f.contactPerson, contactPersonDesignation: f.contactPersonDesignation,
       email: f.email, phone: f.phone, reference: f.reference, notes: f.notes || null, ...(isAdmin ? { ownerId: Number(f.ownerId) } : {}),
     }),
-    onSuccess: ({ lead }) => { notify.success("Lead created", lead.leadNumber); navigate(`/companies/${companyId}`); },
+    onSuccess: ({ lead }) => { notify.success("Lead created", lead.leadNumber); void qc.invalidateQueries({ queryKey: ["enquiries"] }); void qc.invalidateQueries({ queryKey: ["enquiry-count"] }); navigate(enquiryId ? `/leads/${lead.id}` : `/companies/${companyId}`); },
     onError: (e) => {
       if (e instanceof ApiError && e.field) setErrors({ [e.field]: e.message });
       notify.error("Could not create the lead", e instanceof Error ? e.message : undefined);
@@ -63,6 +75,7 @@ export function NewLeadPage() {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <PageHeading title="New lead" description="Every lead belongs to a company. Choose it first; its details are copied into the lead." />
+      {enquiry.data ? <p role="status" className="rounded-md border border-info-border/40 bg-info-surface p-3 text-table text-info-foreground">Qualifying website enquiry from {enquiry.data.enquiry.sourceName} ({enquiry.data.enquiry.sourceCompanyName}). Creating this lead closes the enquiry. <Link className="underline" to={`/enquiries/${enquiryId}`}>View enquiry</Link></p> : null}
 
       {!companyId ? (
         <Card>

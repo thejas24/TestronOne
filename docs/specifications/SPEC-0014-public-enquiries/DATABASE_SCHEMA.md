@@ -21,6 +21,9 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 |SPEC-0014-TBL-001-COL-011|qualifiedLeadId|Int?|@unique|
 |SPEC-0014-TBL-001-COL-012|submittedAt|DateTime|@default(now())|
 |SPEC-0014-TBL-001-COL-013|createdAt|DateTime|@default(now())|
+|SPEC-0014-TBL-001-COL-014|handledBy|Int?||
+|SPEC-0014-TBL-001-COL-015|handledAt|DateTime?||
+|SPEC-0014-TBL-001-COL-016|closeReason|String?||
 
 ### Relations and model constraints
 
@@ -29,6 +32,7 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - SPEC-0014-REL-002 company → Company? (SPEC-0017-TBL-001) @relation(fields: [entityId, companyId], references: [entityId, id])
 
 - SPEC-0014-REL-003 qualifiedLead → Lead? (SPEC-0004-TBL-001) @relation(fields: [entityId, qualifiedLeadId], references: [entityId, id])
+- SPEC-0014-REL-004 handler → User? (SPEC-0002-TBL-001) @relation("EnquiryHandledBy", fields: [handledBy], references: [id], onDelete: Restrict)
 
 - Constraint: @@unique([entityId, qualifiedLeadId])
 

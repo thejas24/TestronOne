@@ -55,12 +55,13 @@ for(const [,p,key,ready] of nav.matchAll(/path: "([^"]+)", module: "(\w+)".*?imp
 }
 const files=fs.readdirSync('apps/api/src/routes').filter(f=>f.endsWith('.ts')&&!f.endsWith('.test.ts'))
 for(const file of [...files,'app.ts']){
- const key=file==='leadWorkspace.ts'?'leads':file.slice(0,-3)
+ const key=file==='leadWorkspace.ts'?'leads':file==='publicEnquiriesInbox.ts'?'publicEnquiries':file.slice(0,-3)
+ const routerKey=file==='publicEnquiriesInbox.ts'?'enquiries':key
  const mod=mods.find(x=>x.router===key)
  assert(mod,file)
  const src='apps/api/src/'+(key==='app'?'':'routes/')+file
  const body=read(src)
- const prefix=key==='app'?'':app.match(new RegExp('app\\.use\\("([^"]+)",\\s*'+key+'Router\\)'))?.[1]
+ const prefix=key==='app'?'':app.match(new RegExp('app\\.use\\("([^"]+)",\\s*'+routerKey+'Router\\)'))?.[1]
  assert(prefix!==undefined,file)
  const guards=(body.match(/\w+Router\.use\(([\s\S]*?)\);/)?.[1]||'').replace(/\s+/g,' ').trim()
  for(const m of body.matchAll(/^\s*(?:app|router|\w+Router)\.(get|post|patch|put|delete)\(\s*"([^"]+)"/gm)){

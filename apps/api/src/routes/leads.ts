@@ -114,6 +114,8 @@ const createSchema = z
     state: z.string().trim().max(255).optional().default(""),
     country: z.string().trim().max(255).optional().default(""),
     ownerId: z.number().int().positive().optional(),
+    /** SPEC-0014-ADD-001: qualify this website enquiry with the new lead, in the same transaction. */
+    enquiryId: z.number().int().positive().optional(),
     companyId: z.number().int().positive(),
   })
   .strict();
@@ -561,6 +563,24 @@ leadsRouter.post("/", async (req, res) => {
         { leadId: created.id, type: "note", summary: "Lead created.", actorId: user.id },
         tx,
       );
+
+      // SPEC-0014-ADD-001: qualifying a website enquiry. The conditional update (status still
+      // "new", same entity) is what makes two simultaneous qualifies create only one lead: the
+      // loser's count is 0 and its whole transaction, lead included, rolls back.
+      if (parsed.data.enquiryId) {
+        const closed = await tx.enquiry.updateMany({
+          where: { id: parsed.data.enquiryId, entityId: authorized.entityId, status: "new" },
+          data: { status: "qualified", qualifiedLeadId: created.id, companyId: company.id, handledBy: user.id, handledAt: new Date(), closeReason: null },
+        });
+        if (closed.count !== 1) {
+          const exists = await tx.enquiry.findFirst({ where: { id: parsed.data.enquiryId, entityId: authorized.entityId }, select: { id: true } });
+          throw new MutationAuthorizationError(exists ? "This enquiry has already been handled." : "Enquiry not found", exists ? 409 : 404, "enquiryId");
+        }
+        await recordActivity(
+          { leadId: created.id, type: "note", summary: `Created from website enquiry #${parsed.data.enquiryId}.`, actorId: user.id },
+          tx,
+        );
+      }
 
       return created;
     });

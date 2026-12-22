@@ -68,6 +68,7 @@ Generated rows added for the new table and its relations; nothing above was chan
 
 - permissionAuditActed → PermissionAuditLog[] (SPEC-0002-TBL-003) @relation("PermissionAuditActor")
 - permissionAuditTargeted → PermissionAuditLog[] (SPEC-0002-TBL-003) @relation("PermissionAuditTarget")
+- handledEnquiries → Enquiry[] (SPEC-0014-TBL-001) @relation("EnquiryHandledBy")
 ## SPEC-0002-TBL-003 · PermissionAuditLog
 |SPEC-0002-TBL-003-COL-001|id|Int|@id @default(autoincrement())|
 |SPEC-0002-TBL-003-COL-002|occurredAt|DateTime|@default(now())|

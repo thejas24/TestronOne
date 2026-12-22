@@ -13,6 +13,7 @@ import { leadsRouter } from "./routes/leads.js";
 import { companiesRouter } from "./routes/companies.js";
 import { masterListsRouter } from "./routes/masterLists.js";
 import { publicEnquiriesRouter } from "./routes/publicEnquiries.js";
+import { enquiriesRouter } from "./routes/publicEnquiriesInbox.js";
 import { quotationsRouter } from "./routes/quotations.js";
 import { remindersRouter } from "./routes/reminders.js";
 import { reportsRouter } from "./routes/reports.js";
@@ -99,6 +100,7 @@ export function createApp({ webOrigin, sessionSecret, environmentId }: CreateApp
   app.use("/api/entities", entitiesRouter);
   app.use("/api/leads", leadsRouter);
   app.use("/api/companies", companiesRouter);
+  app.use("/api/enquiries", enquiriesRouter);
   app.use("/api/master-lists", masterListsRouter);
   app.use("/api/quotations", quotationsRouter);
   app.use("/api/quotation-sheets", quotationSheetsRouter);
