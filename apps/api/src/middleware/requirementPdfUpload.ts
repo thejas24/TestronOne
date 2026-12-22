@@ -23,7 +23,8 @@ const upload = multer({
 export const requirementPdfUpload: RequestHandler = (req, res, next) => {
   upload(req, res, (error: unknown) => {
     if (error instanceof multer.MulterError) {
-      res.status(400).json({ error: "Upload the filled PDF (a .pdf file up to 10 MB).", field: "file" });
+      const message = error.code === "LIMIT_FILE_SIZE" ? "The PDF must be 10 MB or smaller." : "Upload one filled PDF file.";
+      res.status(400).json({ error: message, field: "file" });
       return;
     }
     if (error) {

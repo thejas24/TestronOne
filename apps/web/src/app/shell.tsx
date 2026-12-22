@@ -83,7 +83,7 @@ export function Shell() {
     setLogoutOpen(false);
   }
   const session = useSession();
-  const { hasModule } = usePermissions();
+  const { hasModule, canSee } = usePermissions();
   const enquiryCount = useQuery({
     queryKey: ["enquiry-count", session.activeEntityId],
     queryFn: ({ signal }) => fetchEnquiryCount(session.activeEntityId!, signal),
@@ -102,7 +102,7 @@ export function Shell() {
     }
   }, [collapsed]);
 
-  const visibleNav = NAV_ITEMS.filter((item) => hasModule(item.module));
+  const visibleNav = NAV_ITEMS.filter((item) => canSee(item));
   // FE-DS.2C: purely presentational grouping (nav-config.ts's NAV_GROUPS order) — a group
   // heading renders only when at least one of its items survived the hasModule filter above, so
   // an unauthorized user never sees an empty "Administration" label with nothing under it.

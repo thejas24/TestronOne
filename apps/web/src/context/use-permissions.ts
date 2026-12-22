@@ -1,4 +1,4 @@
-import type { AppModule } from "@testron/shared";
+import type { AppModule, Role } from "@testron/shared";
 import { userHasModule } from "@testron/shared";
 import { useSession } from "./session-context";
 
@@ -11,8 +11,12 @@ import { useSession } from "./session-context";
 export function usePermissions() {
   const { user } = useSession();
 
+  const hasModule = (module: AppModule) => (user ? userHasModule(user, module) : false);
   return {
-    hasModule: (module: AppModule) => (user ? userHasModule(user, module) : false),
+    hasModule,
+    /** A nav item with `roles` is shown by role alone (SPEC-0019-ADD-001: Masters is admin tier). */
+    canSee: (item: { module: AppModule; roles?: readonly Role[] }) =>
+      item.roles ? (user ? item.roles.includes(user.role) : false) : hasModule(item.module),
     isSuperAdmin: user?.role === "super_admin",
     role: user?.role,
   };

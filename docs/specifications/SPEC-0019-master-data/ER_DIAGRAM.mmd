@@ -12,6 +12,17 @@ erDiagram
         DateTime updatedAt
     }
     Entity |o--o{ MasterList : entity
+    MasterListAuditLog {
+        Int id PK
+        Int masterListId
+        Int actorId
+        String action
+        Json before
+        Json after
+        DateTime createdAt
+    }
+    MasterList ||--o{ MasterListAuditLog : masterList
+    User ||--o{ MasterListAuditLog : actor
     RequirementCategory {
         Int id PK
         String code UK

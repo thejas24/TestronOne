@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { COUNTRIES, findCountry, type MasterListCategory } from "@testron/shared";
 import { fetchMasterList } from "@/api/companies";
+import { fetchListValues } from "@/api/masters";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -36,6 +38,58 @@ export function MasterField({ id, label, category, value, onChange, error, disab
       ) : (
         <Input id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
       )}
+    </Field>
+  );
+}
+
+/**
+ * SPEC-0019-ADD-001 R4: country from the fixed list. A text box with a searchable list, so typing
+ * "kor" offers South Korea and North Korea. An old free-text value is kept until it is changed.
+ */
+export function CountryField({ id, label = "Country", value, onChange, error, disabled, original, required }: {
+  id: string; label?: string; value: string; onChange: (v: string) => void; error?: string; disabled?: boolean; original?: string; required?: boolean;
+}) {
+  const listId = `${id}-countries`;
+  const unknown = value.trim() !== "" && value !== original && !findCountry(value);
+  return (
+    <Field label={label} htmlFor={id} error={error ?? (unknown ? "Choose a country from the list." : undefined)}>
+      <Input
+        id={id}
+        list={listId}
+        autoComplete="off"
+        required={required}
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={() => { const match = findCountry(value); if (match && match.name !== value) onChange(match.name); }}
+      />
+      <datalist id={listId}>
+        {COUNTRIES.map((c) => <option key={c.key} value={c.name} />)}
+      </datalist>
+      {value && value === original && !findCountry(value) ? <p className="text-label text-warning-foreground">"{value}" is not in the country list. Choose one when you next edit.</p> : null}
+    </Field>
+  );
+}
+
+/** Values of a master list for labels (`all` includes retired values) or for choosing. */
+export function useMasterValues(category: MasterListCategory, all = false) {
+  return useQuery({ queryKey: ["master-list", category, all ? "all" : "active"], queryFn: ({ signal }) => fetchListValues(category, all, signal), staleTime: 60_000 }).data?.values;
+}
+
+/** A select of active values of a master list, keeping a retired value that is already stored. */
+export function MasterSelect({ id, label, category, value, onChange, error, disabled, emptyLabel = "Not set" }: {
+  id: string; label: string; category: MasterListCategory; value: string; onChange: (v: string) => void; error?: string; disabled?: boolean; emptyLabel?: string;
+}) {
+  const active = useMasterValues(category) ?? [];
+  const all = useMasterValues(category, true) ?? [];
+  const stored = value && !active.some((v) => v.code === value) ? all.find((v) => v.code === value)?.label ?? value : null;
+  return (
+    <Field label={label} htmlFor={id} error={error}>
+      <select id={id} className={selectClass} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+        <option value="">{emptyLabel}</option>
+        {stored ? <option value={value}>{stored} (retired)</option> : null}
+        {active.map((v) => <option key={v.code} value={v.code}>{v.label}</option>)}
+      </select>
     </Field>
   );
 }

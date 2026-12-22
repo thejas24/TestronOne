@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
-import { LEAD_STATUS_LABELS, LOST_REASONS, LOST_REASON_LABELS, requiresLostReason, type LeadDocument, type LeadStatus } from "@testron/shared";
+import { LEAD_STATUS_LABELS, LOST_REASONS, LOST_REASON_LABELS, masterLabel, requiresLostReason, type LeadDocument, type LeadStatus } from "@testron/shared";
 import { ApiError } from "@/api/errors";
 import { fetchCompanies } from "@/api/companies";
 import { addLeadActivity, changeLeadStatus, fetchLead, deleteLeadDocument, editLeadDocument, fetchLeadOwners, leadDocumentUrl, moveLeadCompany, patchLead, setLeadFollowUp, uploadLeadDocument } from "@/api/leads";
-import { Field } from "@/components/company-fields";
+import { Field, MasterSelect, useMasterValues } from "@/components/company-fields";
 import { LeadRequirementsCard } from "@/components/requirement-form/lead-requirements-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeading } from "@/components/ui/card";
@@ -52,8 +52,17 @@ export function LeadDetailPage() {
     onError: (e) => notify.error("Could not add note", e instanceof Error ? e.message : undefined),
   });
   const owners = useQuery({ queryKey: ["lead-owners", activeEntityId], queryFn: ({ signal }) => fetchLeadOwners(activeEntityId!, signal), enabled: activeEntityId !== undefined && isAdmin });
+  // The lead update route validates the whole contact block, so single-field changes resend it unchanged.
+  const unchangedContact = () => ({ customerName: lead!.customerName, contactPerson: lead!.contactPerson, contactPersonDesignation: lead!.contactPersonDesignation, email: lead!.email, phone: lead!.phone });
+  const changeSource = useMutation({
+    mutationFn: (source: string) => patchLead(activeEntityId!, id, { ...unchangedContact(), source }),
+    onSuccess: () => { notify.success("Lead source saved"); refresh(); },
+    onError: (e) => notify.error("Could not save the lead source", e instanceof Error ? e.message : undefined),
+  });
+  const lostReasons = useMasterValues("lostReason") ?? LOST_REASONS.map((code) => ({ code, label: LOST_REASON_LABELS[code] }));
+  const allLostReasons = useMasterValues("lostReason", true);
   const changeOwner = useMutation({
-    mutationFn: (ownerId: number) => patchLead(activeEntityId!, id, { customerName: lead!.customerName, ownerId }),
+    mutationFn: (ownerId: number) => patchLead(activeEntityId!, id, { ...unchangedContact(), ownerId }),
     onSuccess: () => { notify.success("Owner changed"); refresh(); },
     onError: (e) => notify.error("Could not change owner", e instanceof Error ? e.message : undefined),
   });
@@ -92,7 +101,7 @@ export function LeadDetailPage() {
         <div className="flex min-w-0 flex-col gap-4">
           <Card>
             <CardHeading>Status</CardHeading>
-            <p className="flex items-center gap-2 text-table">Current: <StatusBadge tone={LEAD_STATUS_TONE[lead.status]}>{LEAD_STATUS_LABELS[lead.status]}</StatusBadge>{lead.lostReason ? <span>{LOST_REASON_LABELS[lead.lostReason]}</span> : null}</p>
+            <p className="flex items-center gap-2 text-table">Current: <StatusBadge tone={LEAD_STATUS_TONE[lead.status]}>{LEAD_STATUS_LABELS[lead.status]}</StatusBadge>{lead.lostReason ? <span>{masterLabel(allLostReasons, lead.lostReason, LOST_REASON_LABELS)}</span> : null}</p>
             {lead.allowedTransitions.length > 0 ? (
               <form className="mt-2 flex flex-wrap items-end gap-3" onSubmit={(e) => { e.preventDefault(); status.mutate(); }}>
                 <select aria-label="New status" className="h-9 rounded-md border border-input bg-background px-2 text-table" value={nextStatus} onChange={(e) => setNextStatus(e.target.value)}>
@@ -102,7 +111,7 @@ export function LeadDetailPage() {
                 {nextStatus && requiresLostReason(nextStatus as LeadStatus) ? (
                   <select aria-label="Lost reason" className="h-9 rounded-md border border-input bg-background px-2 text-table" value={lostReason} onChange={(e) => setLostReason(e.target.value)}>
                     <option value="">Select reason…</option>
-                    {LOST_REASONS.map((r) => <option key={r} value={r}>{LOST_REASON_LABELS[r]}</option>)}
+                    {lostReasons.map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
                   </select>
                 ) : null}
                 <Input aria-label="Reason (if asked)" placeholder="Reason, if required" className="w-56" value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -202,6 +211,10 @@ export function LeadDetailPage() {
               <Field label="Phone" htmlFor="l-phone" error={errors.phone}><Input id="l-phone" value={f.phone} onChange={(e) => set("phone")(e.target.value)} /></Field>
               <div className="sm:col-span-2 lg:col-span-1"><Button type="submit" disabled={!form || save.isPending}>{save.isPending ? "Saving…" : "Save contact"}</Button></div>
             </form>
+          </Card>
+          <Card>
+            <CardHeading>Lead source</CardHeading>
+            <MasterSelect id="lead-source" label="Where this lead came from" category="leadSource" value={lead.source} disabled={changeSource.isPending} onChange={(v) => changeSource.mutate(v)} />
           </Card>
           <Card>
             <CardHeading>Owner</CardHeading>

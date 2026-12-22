@@ -22,6 +22,7 @@ function stub(addr: object | null, open = { openLeadsUnderCompany: [] as unknown
     if (url.startsWith("/api/leads/duplicates")) return jsonResponse(200, open);
     if (url.startsWith("/api/leads/owners")) return jsonResponse(200, { owners: [{ id: 1, name: "Owner One" }] });
     if (url.startsWith("/api/leads?") && init?.method === "POST") return jsonResponse(201, { lead: { id: 9, leadNumber: "L-9" } });
+    if (url.startsWith("/api/master-lists/leadSource")) return jsonResponse(200, { values: [{ code: "exhibition", label: "Exhibition or trade fair", sortOrder: 10, active: true }] });
     return jsonResponse(200, { values: [] });
   }));
 }
@@ -42,10 +43,12 @@ describe("New lead with company picker", () => {
     await userEvent.type(screen.getByLabelText("Email"), "jo@example.com");
     await userEvent.type(screen.getByLabelText("Phone"), "123");
     await userEvent.selectOptions(await screen.findByLabelText("Owner"), "1");
+    await screen.findByRole("option", { name: "Exhibition or trade fair" });
+    await userEvent.selectOptions(screen.getByLabelText("Lead source"), "exhibition");
     await userEvent.click(screen.getByRole("button", { name: "Create lead" }));
     expect(await screen.findByText("company-page")).toBeInTheDocument();
     const post = calls.find((c) => c.url.startsWith("/api/leads?") && c.body);
-    expect(JSON.parse(post!.body!)).toMatchObject({ companyId: 5, customerName: "Acme", ownerId: 1 });
+    expect(JSON.parse(post!.body!)).toMatchObject({ companyId: 5, customerName: "Acme", ownerId: 1, source: "exhibition" });
   });
 
   it("shows the open-leads warning and blocks submit when the company has no address", async () => {

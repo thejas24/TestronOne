@@ -26,6 +26,7 @@ export function leadFixture(overrides: Partial<Lead> = {}): Lead {
     followUpTimezone: null,
     lostReason: null,
     lostReasonNotes: null,
+    source: "",
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
     allowedTransitions: [],

@@ -55,12 +55,24 @@ describe("Shell navigation", () => {
   // FE-DS.2C: nav-config.ts's NAV_GROUPS headings — a group heading must render only when at
   // least one of its items survived the same module-grant filter the test above covers.
   it("only shows a group heading when the user has at least one authorized item in it", async () => {
-    renderShell(sessionUserFixture({ role: "admin", modules: ["dashboard", "leads"] }));
+    renderShell(sessionUserFixture({ role: "sales", modules: ["dashboard", "leads"] }));
     await screen.findByText("dashboard-content");
     expect(screen.getByText("Overview")).toBeInTheDocument();
     expect(screen.getByText("Sales & CRM")).toBeInTheDocument();
     expect(screen.queryByText("Insights")).not.toBeInTheDocument();
     expect(screen.queryByText("Administration")).not.toBeInTheDocument();
+  });
+
+  // SPEC-0019-ADD-001: Masters is shown by role (admin tier), not by module grant.
+  it("shows Masters to an Admin without the masters module and hides it from Sales even with it", async () => {
+    const first = renderShell(sessionUserFixture({ role: "admin", modules: ["dashboard"] }));
+    await screen.findByText("dashboard-content");
+    expect(screen.getByRole("link", { name: /Masters/ })).toBeInTheDocument();
+    expect(screen.getByText("Administration")).toBeInTheDocument();
+    first.unmount();
+    renderShell(sessionUserFixture({ role: "sales", modules: ["dashboard", "leads", "masters"] }));
+    await screen.findByText("dashboard-content");
+    expect(screen.queryByRole("link", { name: /Masters/ })).not.toBeInTheDocument();
   });
 
   it("super_admin sees every module, with not-yet-implemented ones labeled but still navigable", async () => {

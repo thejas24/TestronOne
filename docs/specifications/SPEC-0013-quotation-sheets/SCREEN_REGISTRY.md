@@ -16,7 +16,7 @@ Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not 
 
 |Screen ID|Path|Frontend|API mapping|Permissions / entity|Tests / acceptance|
 |---|---|---|---|---|---|
-|SPEC-0013-SCR-001|/masters|Placeholder|Review|Review|Pending|
+|SPEC-0013-SCR-001|/masters|Retired 2026-12-23: the page now belongs to master-data as SPEC-0019-SCR-001 (SPEC-0019-ADD-001)|n/a|n/a|n/a|
 
 ## Backend and API register
 

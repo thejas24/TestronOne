@@ -5,7 +5,7 @@
 -- crm_p0_db_initial_constraints.sql (partial indexes + triggers Prisma cannot express) +
 -- numbering_allocation_immutability.sql (append-only protection, DB-C01 §6).
 --
--- Generated: 2026-12-22T18:06:17Z from Prisma 6.19.3.
+-- Generated: 2026-12-22T20:55:21Z from Prisma 6.19.3.
 
 -- CreateTable
 CREATE TABLE "Session" (
@@ -120,6 +120,19 @@ CREATE TABLE "MasterList" (
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
     CONSTRAINT "MasterList_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE SET NULL ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "MasterListAuditLog" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "masterListId" INTEGER NOT NULL,
+    "actorId" INTEGER NOT NULL,
+    "action" TEXT NOT NULL,
+    "before" JSONB,
+    "after" JSONB,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "MasterListAuditLog_masterListId_fkey" FOREIGN KEY ("masterListId") REFERENCES "MasterList" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "MasterListAuditLog_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -413,6 +426,7 @@ CREATE TABLE "Lead" (
     "wonAt" DATETIME,
     "lostAt" DATETIME,
     "requirementTypes" TEXT NOT NULL DEFAULT '[]',
+    "source" TEXT NOT NULL DEFAULT '',
     CONSTRAINT "Lead_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "Lead_entityId_companyId_fkey" FOREIGN KEY ("entityId", "companyId") REFERENCES "Company" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "Lead_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
@@ -666,6 +680,12 @@ CREATE INDEX "MasterList_entityId_idx" ON "MasterList"("entityId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "MasterList_category_code_entityId_key" ON "MasterList"("category", "code", "entityId");
+
+-- CreateIndex
+CREATE INDEX "MasterListAuditLog_masterListId_idx" ON "MasterListAuditLog"("masterListId");
+
+-- CreateIndex
+CREATE INDEX "MasterListAuditLog_actorId_idx" ON "MasterListAuditLog"("actorId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "RequirementCategory_code_key" ON "RequirementCategory"("code");

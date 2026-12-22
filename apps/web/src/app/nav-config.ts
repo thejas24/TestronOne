@@ -1,4 +1,4 @@
-import type { AppModule } from "@testron/shared";
+import type { AppModule, Role } from "@testron/shared";
 import { Building2, Inbox, LayoutDashboard, Users, Bell, FileText, BarChart3, Package, UserCog } from "lucide-react";
 
 /**
@@ -23,6 +23,8 @@ export type NavItem = {
    *  deliverables table — shown on its Coming Soon placeholder. Omitted only for Dashboard,
    *  which is already implemented. */
   plannedPhase?: string;
+  /** When set, the item is shown to these roles regardless of module grants (the API enforces the same tier). */
+  roles?: readonly Role[];
 };
 
 /**
@@ -42,6 +44,7 @@ export const ENQUIRIES_ITEM: NavItem = { label: "Enquiries", module: "leads", pa
 export const NEW_LEAD_PATH = "/leads/new";
 export const LEADS_PATH = "/leads";
 export const USERS_PATH = "/users";
+export const MASTERS_PATH = "/masters";
 /** Public customer requirements form (SPEC-0004-ADD-002); outside the app shell and sign-in. */
 export const PUBLIC_FORM_PATH = "/form/:token";
 
@@ -53,6 +56,6 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Reminders", path: "/reminders", module: "reminders", icon: Bell, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3B" },
   { label: "Quotations", path: "/quotations", module: "quotations", icon: FileText, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3D" },
   { label: "Reports", path: "/reports", module: "reports", icon: BarChart3, group: "Insights", implemented: false, plannedPhase: "FE-0.3E" },
-  { label: "Masters", path: "/masters", module: "quotation_sheets", icon: Package, group: "Administration", implemented: false, plannedPhase: "FE-0.3C" },
+  { label: "Masters", path: "/masters", module: "masters", icon: Package, group: "Administration", implemented: true, roles: ["admin", "super_admin"] },
   { label: "Users", path: "/users", module: "users", icon: UserCog, group: "Administration", implemented: true },
 ];

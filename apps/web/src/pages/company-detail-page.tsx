@@ -8,7 +8,7 @@ import {
   addContact, companyAction, fetchCompanies, fetchCompany, fetchCompanyLeads, patchCompany, patchContact, putAddress,
   type CompanyDetail,
 } from "@/api/companies";
-import { Field, MasterField } from "@/components/company-fields";
+import { CountryField, Field, MasterField } from "@/components/company-fields";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeading } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -127,7 +127,7 @@ function CoreCard({ c, entityId, readOnly }: { c: CompanyDetail; entityId: numbe
       <form className="mt-2 grid grid-cols-2 gap-3" onSubmit={(e) => { e.preventDefault(); setErr({}); save.mutate(undefined as never, { onError: (x) => { if (x instanceof ApiError && x.field) setErr({ [x.field]: x.message }); } }); }}>
         <Field label="Legal name" htmlFor="d-legal" error={err.legalName}><Input id="d-legal" disabled={readOnly} value={f.legalName} onChange={(e) => set("legalName")(e.target.value)} /></Field>
         <Field label="Trading name" htmlFor="d-trading"><Input id="d-trading" disabled={readOnly} value={f.tradingName} onChange={(e) => set("tradingName")(e.target.value)} /></Field>
-        <Field label="Country" htmlFor="d-country"><Input id="d-country" disabled={readOnly} value={f.country} onChange={(e) => set("country")(e.target.value)} /></Field>
+        <CountryField id="d-country" disabled={readOnly} value={f.country} original={c.country} onChange={set("country")} />
         <Field label="Website" htmlFor="d-web"><Input id="d-web" disabled={readOnly} value={f.website} onChange={(e) => set("website")(e.target.value)} /></Field>
         <MasterField id="d-industry" label="Industry" category="industry" value={f.industry} onChange={set("industry")} error={err.industry} disabled={readOnly} />
         <MasterField id="d-class" label="Classification" category="companyClassification" value={f.classification} onChange={set("classification")} error={err.classification} disabled={readOnly} />

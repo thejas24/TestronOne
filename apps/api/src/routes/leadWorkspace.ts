@@ -10,6 +10,7 @@ import {
   type PublicUser,
 } from "@testron/shared";
 import { z } from "zod";
+import { lostReasonLabel } from "../lib/companyMasterLists.js";
 import { storeLeadFile, storeQuoteDocument, deleteLeadDocument, UploadError } from "../lib/documents.js";
 import { isDueOrOverdue, rescheduleFollowUp } from "../lib/followUp.js";
 import { fieldError } from "../lib/http.js";
@@ -123,6 +124,7 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
       // pre-transaction read) all happen inside the same transaction as the write — a
       // concurrent status change landing between the initial read and this commit can no
       // longer be raced past a stale `fromStatus` value.
+      let lostLabel: string | null = null;
       await prisma.$transaction(async (tx) => {
         const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
         const freshLead = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
@@ -146,7 +148,8 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
           }
 
           if (nextRaw === "lost") {
-            if (!isLostReason(lostReasonRaw)) {
+            lostLabel = await lostReasonLabel(tx, lostReasonRaw);
+            if (!lostLabel) {
               throw new MutationAuthorizationError("Select a reason for marking this lead as lost.", 400, "lostReason");
             }
             if (lostNotesRaw.length > 2000) {
@@ -167,8 +170,8 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
           nextRaw,
           authorized.actor,
           reasonRaw || null,
-          nextRaw === "lost" && isLostReason(lostReasonRaw)
-            ? { reason: lostReasonRaw, notes: lostNotesRaw || null }
+          nextRaw === "lost" && lostLabel
+            ? { reason: lostReasonRaw, notes: lostNotesRaw || null, label: lostLabel }
             : null,
           tx,
         );

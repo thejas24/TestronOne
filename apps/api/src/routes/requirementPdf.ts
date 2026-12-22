@@ -98,10 +98,17 @@ export function registerLeadRequirementPdf(router: Router) {
     }
     const bytes = await readFile(upload.path);
     const name = upload.originalname.toLowerCase();
-    const mime = (upload.mimetype || "").split(";")[0]!.trim().toLowerCase();
-    if (!name.endsWith(".pdf") || !["application/pdf", "application/x-pdf", "application/octet-stream"].includes(mime) || bytes.subarray(0, 5).toString("latin1") !== "%PDF-") {
+    // The content decides, not the browser's type label: Windows reports a PDF's type from the
+    // registry, which some PDF apps set to an unusual value. The PDF header may sit anywhere in
+    // the first 1024 bytes (ISO 32000-1, 7.5.2).
+    if (!name.endsWith(".pdf")) {
       await discard();
-      fieldError(res, "file", "Upload the filled PDF (a .pdf file up to 10 MB).");
+      fieldError(res, "file", "Choose a file ending in .pdf.");
+      return null;
+    }
+    if (!bytes.subarray(0, 1024).toString("latin1").includes("%PDF-")) {
+      await discard();
+      fieldError(res, "file", "This file is not a readable PDF. Download the form again, fill it in and save it as a PDF.");
       return null;
     }
     const types = parseRequirementTypes(lead.requirementTypes);

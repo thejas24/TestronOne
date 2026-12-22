@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { findCountry } from "@testron/shared";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError } from "@/api/errors";
 import { REJECT_REASON_LABELS, assignEnquiry, fetchEnquiry, isOverdue, markEnquiryContacted, rejectEnquiry, type RejectReason } from "@/api/enquiries";
@@ -69,7 +70,7 @@ export function EnquiryDetailPage() {
       <Card>
         <CardHeading>As submitted</CardHeading>
         <dl className="mt-2 grid grid-cols-[10rem_1fr] gap-x-4 gap-y-1 text-table">
-          {Object.entries(e.rawPayload).map(([k, v]) => (<div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="whitespace-pre-wrap break-words">{String(v ?? "")}</dd></div>))}
+          {Object.entries(e.rawPayload).map(([k, v]) => (<div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="whitespace-pre-wrap break-words">{String(v ?? "")}{k === "country" && String(v ?? "").trim() && !findCountry(String(v)) ? <span className="ml-2"><StatusBadge tone="warning">Not in country list</StatusBadge></span> : null}</dd></div>))}
         </dl>
       </Card>
       {isNew ? (

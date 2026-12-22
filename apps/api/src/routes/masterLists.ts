@@ -1,13 +1,18 @@
 import { Router } from "express";
+import { isMasterListCategory, type MasterListCategory } from "@testron/shared";
 import { z } from "zod";
 import { fieldError } from "../lib/http.js";
+import { authorizeGlobalMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
 import { prisma } from "../lib/prisma.js";
-import { isCompanyMasterCategory } from "../lib/companyMasterLists.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireFreshPassword } from "../middleware/requireFreshPassword.js";
 import { requireRole } from "../middleware/requireRole.js";
 
-/** SPEC-0017-ADD-001-A12 (read, any signed-in user) and A13 (admin tier, create / rename / deactivate) in ONE router, with a per-route admin guard on the write and manage routes. */
+/**
+ * SPEC-0017-ADD-001-A12 (read, any signed-in user) and A13 (admin tier, create / rename / deactivate) in ONE router, with a per-route admin guard on the write and manage routes.
+ * SPEC-0019-ADD-001: also serves the lead lists (leadSource, lostReason); every change is written to
+ * MasterListAuditLog in the same transaction, after the actor is re-checked.
+ */
 export const masterListsRouter = Router();
 const adminTier = requireRole("admin", "super_admin");
 
@@ -17,14 +22,21 @@ const view = (r: { code: string; label: string; sortOrder: number; active: boole
   code: r.code, label: r.label, sortOrder: r.sortOrder, active: r.active,
 });
 
+function categoryOf(raw: unknown): MasterListCategory | null {
+  const category = String(raw);
+  return isMasterListCategory(category) ? category : null;
+}
+
+/** Active values for choosing. `?all=true` also returns retired values, so old records keep their label. */
 masterListsRouter.get("/:category", async (req, res) => {
-  const category = String(req.params.category);
-  if (!isCompanyMasterCategory(category)) {
+  const category = categoryOf(req.params.category);
+  if (!category) {
     res.status(404).json({ error: "Unknown list" });
     return;
   }
+  const all = req.query.all === "true";
   const rows = await prisma.masterList.findMany({
-    where: { category, entityId: null, active: true },
+    where: { category, entityId: null, ...(all ? {} : { active: true }) },
     orderBy: [{ sortOrder: "asc" }, { label: "asc" }],
   });
   res.json({ category, values: rows.map(view) });
@@ -42,8 +54,8 @@ const patchSchema = z.object({
 });
 
 masterListsRouter.get("/:category/manage", adminTier, async (req, res) => {
-  const category = String(req.params.category);
-  if (!isCompanyMasterCategory(category)) {
+  const category = categoryOf(req.params.category);
+  if (!category) {
     res.status(404).json({ error: "Unknown list" });
     return;
   }
@@ -51,9 +63,23 @@ masterListsRouter.get("/:category/manage", adminTier, async (req, res) => {
   res.json({ category, values: rows.map(view) });
 });
 
+const actorId = (res: import("express").Response) => (res.locals.user as { id: number }).id;
+
+function sendError(res: import("express").Response, e: unknown): boolean {
+  if (e instanceof MutationAuthorizationError) {
+    res.status(e.status).json({ error: e.message });
+    return true;
+  }
+  if (e instanceof Error && e.message === "DUPLICATE") {
+    fieldError(res, "code", "That code already exists", 409);
+    return true;
+  }
+  return false;
+}
+
 masterListsRouter.post("/:category", adminTier, async (req, res) => {
-  const category = String(req.params.category);
-  if (!isCompanyMasterCategory(category)) {
+  const category = categoryOf(req.params.category);
+  if (!category) {
     res.status(404).json({ error: "Unknown list" });
     return;
   }
@@ -64,23 +90,23 @@ masterListsRouter.post("/:category", adminTier, async (req, res) => {
   }
   try {
     const created = await prisma.$transaction(async (tx) => {
-      const actor = await tx.user.findUnique({ where: { id: (res.locals.user as { id: number }).id } });
-      if (!actor?.active || (actor.role !== "admin" && actor.role !== "super_admin")) throw new Error("FORBIDDEN");
+      await authorizeGlobalMutation(tx, { actorId: actorId(res), allowedRoles: ["admin", "super_admin"] });
       const dup = await tx.masterList.findFirst({ where: { category, code: parsed.data.code, entityId: null } });
       if (dup) throw new Error("DUPLICATE");
-      return tx.masterList.create({ data: { category, code: parsed.data.code, label: parsed.data.label, sortOrder: parsed.data.sortOrder ?? 0, entityId: null } });
+      const row = await tx.masterList.create({ data: { category, code: parsed.data.code, label: parsed.data.label, sortOrder: parsed.data.sortOrder ?? 0, entityId: null } });
+      await tx.masterListAuditLog.create({ data: { masterListId: row.id, actorId: actorId(res), action: "create", after: view(row) } });
+      return row;
     });
     res.status(201).json({ value: view(created) });
   } catch (e) {
-    if (e instanceof Error && e.message === "FORBIDDEN") { res.status(403).json({ error: "Forbidden" }); return; }
-    if (e instanceof Error && e.message === "DUPLICATE") { fieldError(res, "code", "That code already exists", 409); return; }
+    if (sendError(res, e)) return;
     throw e;
   }
 });
 
 masterListsRouter.patch("/:category/:code", adminTier, async (req, res) => {
-  const category = String(req.params.category);
-  if (!isCompanyMasterCategory(category)) {
+  const category = categoryOf(req.params.category);
+  if (!category) {
     res.status(404).json({ error: "Unknown list" });
     return;
   }
@@ -89,12 +115,20 @@ masterListsRouter.patch("/:category/:code", adminTier, async (req, res) => {
     fieldError(res, String(parsed.error.issues[0]?.path[0] ?? "label"), parsed.error.issues[0]?.message ?? "Invalid input");
     return;
   }
-  const existing = await prisma.masterList.findFirst({ where: { category, code: String(req.params.code), entityId: null } });
-  if (!existing) {
-    res.status(404).json({ error: "Value not found" });
-    return;
+  try {
+    const updated = await prisma.$transaction(async (tx) => {
+      await authorizeGlobalMutation(tx, { actorId: actorId(res), allowedRoles: ["admin", "super_admin"] });
+      const existing = await tx.masterList.findFirst({ where: { category, code: String(req.params.code), entityId: null } });
+      if (!existing) throw new MutationAuthorizationError("Value not found", 404);
+      const row = await tx.masterList.update({ where: { id: existing.id }, data: parsed.data });
+      const action = parsed.data.active === false && existing.active ? "deactivate" : parsed.data.active === true && !existing.active ? "reactivate" : "update";
+      await tx.masterListAuditLog.create({ data: { masterListId: row.id, actorId: actorId(res), action, before: view(existing), after: view(row) } });
+      return row;
+    });
+    res.json({ value: view(updated) });
+  } catch (e) {
+    if (sendError(res, e)) return;
+    throw e;
   }
-  const updated = await prisma.masterList.update({ where: { id: existing.id }, data: parsed.data });
-  res.json({ value: view(updated) });
 });
 // No DELETE route exists on purpose: a value is retired with active = false (Rule 016).

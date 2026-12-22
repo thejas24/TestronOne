@@ -5,8 +5,10 @@ import {
   isLeadFollowUpFilter,
   type PublicUser,
   isRequirementType,
+  WEBSITE_LEAD_SOURCE,
 } from "@testron/shared";
 import multer from "multer";
+import { assertLeadSource } from "../lib/companyMasterLists.js";
 import { z } from "zod";
 import { toCsv } from "../lib/csvSanitize.js";
 import { unlinkStoredFiles } from "../lib/documents.js";
@@ -120,6 +122,8 @@ const createSchema = z
     /** SPEC-0014-ADD-001: qualify this website enquiry with the new lead, in the same transaction. */
     enquiryId: z.number().int().positive().optional(),
     companyId: z.number().int().positive(),
+    /** SPEC-0019-ADD-001 R2: a leadSource code; a lead qualified from a website enquiry always gets "website". */
+    source: z.string().trim().max(40).optional().default(""),
   })
   .strict();
 
@@ -141,6 +145,8 @@ const updateSchema = z
     industryType: z.string().trim().max(255).optional(),
     ownerId: z.number().int().positive().optional(),
     clearNextFollowUp: z.boolean().optional(),
+    /** SPEC-0019-ADD-001 R2: a leadSource code, "" to clear. */
+    source: z.string().trim().max(40).optional(),
   })
   .strict();
 
@@ -186,7 +192,7 @@ function followUpDataForUpdate(input: {
   return {};
 }
 
-function captureData(input: Omit<z.infer<typeof createSchema>, "companyId">) {
+function captureData(input: Omit<z.infer<typeof createSchema>, "companyId" | "source">) {
   return {
     customerName: input.customerName,
     companyName: input.companyName,
@@ -386,6 +392,15 @@ leadsRouter.get("/", async (req, res) => {
     where.requirementTypes = { contains: `"${requirementTypeRaw}"` };
   }
 
+  const sourceRaw = typeof req.query.source === "string" ? req.query.source.trim() : "";
+  if (sourceRaw) {
+    if (!/^[a-z0-9_]{1,40}$/.test(sourceRaw)) {
+      fieldError(res, "source", "Invalid lead source");
+      return;
+    }
+    where.source = sourceRaw;
+  }
+
   if (search) {
     where.OR = [
       { leadNumber: { contains: search } },
@@ -554,11 +569,15 @@ leadsRouter.post("/", async (req, res) => {
         throw new MutationAuthorizationError("The company changed while you were saving. Reload and try again.", 409, "companyId");
       }
 
+      const source = parsed.data.enquiryId ? WEBSITE_LEAD_SOURCE : parsed.data.source;
+      if (!parsed.data.enquiryId) await assertLeadSource(tx, source);
+
       const created = await tx.lead.create({
         data: {
           leadNumber,
           entityId: authorized.entityId,
           companyId: company.id,
+          source,
           ...captureData(input),
           status: "new",
           ownerId,
@@ -723,10 +742,13 @@ leadsRouter.patch("/:id", async (req, res) => {
         ownerId = owner.id;
       }
 
+      if (parsed.data.source !== undefined) await assertLeadSource(tx, parsed.data.source, existing.source);
+
       const updated = await tx.lead.update({
         where: { id },
         data: {
           entityId: authorized.entityId,
+          ...(parsed.data.source !== undefined ? { source: parsed.data.source } : {}),
           ...captureData({
             ...parsed.data,
             companyName: existing.companyName,

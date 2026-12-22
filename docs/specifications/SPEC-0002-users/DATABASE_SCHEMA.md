@@ -94,3 +94,5 @@ Generated rows added for the new table and its relations; nothing above was chan
 - requirementRequests → LeadRequirementRequest[] (SPEC-0004-TBL-005) @relation("RequirementRequestCreator")
 
 |SPEC-0002-TBL-001-COL-011|deletedAt|DateTime?||
+
+- masterListAuditLogs → MasterListAuditLog[] (SPEC-0019-TBL-002) 

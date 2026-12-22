@@ -165,3 +165,5 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - SPEC-0004-REL-012 lead → Lead (SPEC-0004-TBL-001) @relation(fields: [entityId, leadId], references: [entityId, id], onDelete: Restrict)
 - SPEC-0004-REL-013 creator → User (SPEC-0002-TBL-001) @relation("RequirementRequestCreator", fields: [createdBy], references: [id])
 - Constraint: @@index([entityId, leadId])
+
+|SPEC-0004-TBL-001-COL-031|source|String|@default("")|

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ApiError } from "@/api/errors";
 import { createCompany, fetchCompanies, fetchDuplicates } from "@/api/companies";
-import { Field, MasterField } from "@/components/company-fields";
+import { CountryField, Field, MasterField } from "@/components/company-fields";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState, LoadingState } from "@/components/ui/empty-state";
@@ -112,7 +112,7 @@ export function CreateCompanyDialog({ onClose, onCreated, initial }: { onClose: 
     <Dialog open onClose={onClose} title="New company" description="Only the legal name and country are required. Address and contacts can be added after.">
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); setErrors({}); create.mutate(); }}>
         <Field label="Legal name" htmlFor="c-legal" error={errors.legalName}><Input id="c-legal" required value={f.legalName} onChange={(e) => set("legalName")(e.target.value)} /></Field>
-        <Field label="Country" htmlFor="c-country" error={errors.country}><Input id="c-country" required value={f.country} onChange={(e) => set("country")(e.target.value)} /></Field>
+        <CountryField id="c-country" required value={f.country} onChange={set("country")} error={errors.country} />
         {matches.length > 0 ? (
           <div role="status" className="rounded-md border border-warning-border/40 bg-warning-surface p-3 text-table text-warning-foreground">
             <p className="font-medium">Possible duplicates. You can still continue.</p>

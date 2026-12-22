@@ -6,7 +6,7 @@ import type { Prisma } from "@prisma/client";
 import { fieldError } from "../lib/http.js";
 import { prisma } from "../lib/prisma.js";
 import { classifyMatch, normalizeCompanyName } from "../lib/companyMatching.js";
-import { assertMasterCode } from "../lib/companyMasterLists.js";
+import { assertMasterCode, canonicalCountry } from "../lib/companyMasterLists.js";
 import { visibleLeadWhere } from "../lib/leadAccess.js";
 import {
   authorizeMutation,
@@ -176,18 +176,19 @@ companiesRouter.post("/", async (req, res) => {
         }
         await assertMasterCode(tx, "industry", input.industry, "industry");
         await assertMasterCode(tx, "companyClassification", input.classification, "classification");
+        const country = canonicalCountry(input.country);
         const { reference } = await allocateNumberingReferenceForEntity(tx, auth.entityId, "company");
         const created = await tx.company.create({
           data: {
             entityId: auth.entityId, reference, legalName: input.legalName, tradingName: input.tradingName,
-            normalizedName: normalizeCompanyName(input.legalName).full, country: input.country, industry: input.industry,
+            normalizedName: normalizeCompanyName(input.legalName).full, country, industry: input.industry,
             classification: input.classification, website: input.website, phone: input.phone, email: input.email,
             ownerId, createdBy: auth.actor.id,
           },
         });
         if (input.address) await tx.companyAddress.create({ data: { companyId: created.id, purpose: "business", isDefault: true, ...input.address } });
         for (const c of input.contacts) await tx.companyContact.create({ data: { companyId: created.id, ...c } });
-        await tx.companyAuditLog.create({ data: { companyId: created.id, editedBy: auth.actor.id, editKind: "create", changes: { reference, legalName: input.legalName, country: input.country, ownerId } } });
+        await tx.companyAuditLog.create({ data: { companyId: created.id, editedBy: auth.actor.id, editKind: "create", changes: { reference, legalName: input.legalName, country, ownerId } } });
         return created.id;
       }),
     );
@@ -239,6 +240,7 @@ companiesRouter.patch("/:id", async (req, res) => {
       if (company.archivedAt) throw new MutationAuthorizationError("An archived company cannot be edited. Restore it first.", 400);
       const data: Prisma.CompanyUpdateInput = {};
       const changes: Record<string, { from: unknown; to: unknown }> = {};
+      if (input.country !== undefined) input.country = canonicalCountry(input.country, company.country);
       for (const key of ["legalName", "tradingName", "country", "industry", "classification", "website", "phone", "email"] as const) {
         const next = input[key];
         if (next !== undefined && next !== company[key]) { changes[key] = { from: company[key], to: next }; (data as Record<string, unknown>)[key] = next; }

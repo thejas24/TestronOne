@@ -367,8 +367,11 @@ export type Lead = {
   notes: string | null;
   nextFollowUpAt: string | null;
   followUpTimezone: string | null;
-  lostReason: LostReason | null;
+  /** SPEC-0019-ADD-001 R3: a code from the `lostReason` master list (the fixed five when the list is empty). */
+  lostReason: string | null;
   lostReasonNotes: string | null;
+  /** SPEC-0019-ADD-001 R2: a code from the `leadSource` master list, "" when not set. */
+  source: string;
   createdAt: string;
   updatedAt: string;
   allowedTransitions: LeadStatus[];
@@ -1167,3 +1170,6 @@ export type { QuotationValidityInput } from "./quotationExpiry.js";
 
 
 export * from "./requirementForms.js";
+
+export * from "./countries.js";
+export * from "./masters.js";

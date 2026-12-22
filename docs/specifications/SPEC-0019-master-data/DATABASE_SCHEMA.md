@@ -86,3 +86,42 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - SPEC-0019-REL-004 subcategory → RequirementSubcategory? (SPEC-0019-TBL-003) @relation(fields: [categoryId, subcategoryId], references: [categoryId, id])
 
 - Constraint: @@index([categoryId])
+
+- auditLogs → MasterListAuditLog[] (SPEC-0019-TBL-002) 
+## SPEC-0019-TBL-002 · MasterListAuditLog
+|SPEC-0019-TBL-002-COL-002|masterListId|Int||
+|SPEC-0019-TBL-002-COL-003|actorId|Int||
+|SPEC-0019-TBL-002-COL-004|action|String||
+|SPEC-0019-TBL-002-COL-005|before|Json?||
+|SPEC-0019-TBL-002-COL-006|after|Json?||
+|SPEC-0019-TBL-002-COL-007|createdAt|DateTime|@default(now())|
+- SPEC-0019-REL-002 masterList → MasterList (SPEC-0019-TBL-001) @relation(fields: [masterListId], references: [id], onDelete: Restrict)
+- SPEC-0019-REL-003 actor → User (SPEC-0002-TBL-001) @relation(fields: [actorId], references: [id], onDelete: Restrict)
+- Constraint: @@index([masterListId])
+- Constraint: @@index([actorId])
+## SPEC-0019-TBL-003 · RequirementCategory
+|SPEC-0019-TBL-003-COL-002|code|String|@unique|
+|SPEC-0019-TBL-003-COL-003|label|String||
+|SPEC-0019-TBL-003-COL-004|sortOrder|Int|@default(0)|
+|SPEC-0019-TBL-003-COL-005|active|Boolean|@default(true)|
+- subcategories → RequirementSubcategory[] (SPEC-0019-TBL-004) 
+- questionnaireMappings → QuestionnaireMapping[] (SPEC-0019-TBL-005) 
+## SPEC-0019-TBL-004 · RequirementSubcategory
+|SPEC-0019-TBL-004-COL-002|categoryId|Int||
+|SPEC-0019-TBL-004-COL-003|code|String||
+|SPEC-0019-TBL-004-COL-004|label|String||
+|SPEC-0019-TBL-004-COL-005|sortOrder|Int|@default(0)|
+|SPEC-0019-TBL-004-COL-006|active|Boolean|@default(true)|
+- SPEC-0019-REL-004 category → RequirementCategory (SPEC-0019-TBL-003) @relation(fields: [categoryId], references: [id])
+- questionnaireMappings → QuestionnaireMapping[] (SPEC-0019-TBL-005) 
+## SPEC-0019-TBL-005 · QuestionnaireMapping
+|SPEC-0019-TBL-005-COL-001|id|Int|@id @default(autoincrement())|
+|SPEC-0019-TBL-005-COL-002|formCode|String|@unique|
+|SPEC-0019-TBL-005-COL-003|title|String||
+|SPEC-0019-TBL-005-COL-004|categoryId|Int||
+|SPEC-0019-TBL-005-COL-005|subcategoryId|Int?||
+|SPEC-0019-TBL-005-COL-006|sortOrder|Int|@default(0)|
+|SPEC-0019-TBL-005-COL-007|active|Boolean|@default(true)|
+|SPEC-0019-TBL-005-COL-008|createdAt|DateTime|@default(now())|
+- SPEC-0019-REL-005 category → RequirementCategory (SPEC-0019-TBL-003) @relation(fields: [categoryId], references: [id])
+- SPEC-0019-REL-006 subcategory → RequirementSubcategory? (SPEC-0019-TBL-004) @relation(fields: [categoryId, subcategoryId], references: [categoryId, id])

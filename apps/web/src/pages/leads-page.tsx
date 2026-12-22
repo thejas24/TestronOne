@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { LEAD_STATUS_TONE } from "@/lib/lead-status-tone";
 import { ApiError } from "@/api/errors";
 import { fetchLeadOwners, fetchLeads } from "@/api/leads";
+import { useMasterValues } from "@/components/company-fields";
 import { NEW_LEAD_PATH } from "@/app/nav-config";
 import { Button } from "@/components/ui/button";
 import { EmptyState, LoadingState } from "@/components/ui/empty-state";
@@ -32,13 +33,15 @@ export function LeadsPage() {
   const [status, setStatus] = useState("");
   const [ownerId, setOwnerId] = useState("");
   const [requirementType, setRequirementType] = useState("");
+  const [source, setSource] = useState("");
+  const sources = useMasterValues("leadSource", true) ?? [];
   const [page, setPage] = useState(1);
   const term = useDebounced(search);
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
   const owners = useQuery({ queryKey: ["lead-owners", activeEntityId], queryFn: ({ signal }) => fetchLeadOwners(activeEntityId!, signal), enabled: activeEntityId !== undefined && isAdmin });
   const list = useQuery({
-    queryKey: ["leads", activeEntityId, term, status, ownerId, requirementType, companyId, page],
-    queryFn: ({ signal }) => fetchLeads(activeEntityId!, { search: term, status, ownerId, requirementType, companyId, page }, signal),
+    queryKey: ["leads", activeEntityId, term, status, ownerId, requirementType, source, companyId, page],
+    queryFn: ({ signal }) => fetchLeads(activeEntityId!, { search: term, status, ownerId, requirementType, source, companyId, page }, signal),
     enabled: activeEntityId !== undefined,
   });
   const pages = list.data ? Math.max(Math.ceil(list.data.total / list.data.perPage), 1) : 1;
@@ -64,6 +67,10 @@ export function LeadsPage() {
           <option value="">All requirements</option>
           {REQUIREMENT_TYPES.map((t) => <option key={t} value={t}>{REQUIREMENT_TYPE_LABELS[t]}</option>)}
         </select>
+        <select aria-label="Lead source" className={selectClass} value={source} onChange={(e) => reset(setSource)(e.target.value)}>
+          <option value="">All sources</option>
+          {sources.map((v) => <option key={v.code} value={v.code}>{v.active ? v.label : `${v.label} (retired)`}</option>)}
+        </select>
         {isAdmin ? (
           <select aria-label="Owner" className={selectClass} value={ownerId} onChange={(e) => reset(setOwnerId)(e.target.value)}>
             <option value="">All owners</option>
@@ -76,7 +83,7 @@ export function LeadsPage() {
       {list.isLoading ? <LoadingState label="Loading leads…" /> : null}
       {list.isError ? <p role="alert" className="text-danger-foreground">Could not load leads. {list.error instanceof ApiError ? list.error.message : ""}</p> : null}
       {list.data && list.data.leads.length === 0 ? (
-        <EmptyState icon={Users} title="No leads found" description={term || status || ownerId || requirementType || companyId ? "Nothing matches the filters." : "Create the first lead from a company."} />
+        <EmptyState icon={Users} title="No leads found" description={term || status || ownerId || requirementType || source || companyId ? "Nothing matches the filters." : "Create the first lead from a company."} />
       ) : null}
       {list.data && list.data.leads.length > 0 ? (
         <>

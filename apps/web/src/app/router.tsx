@@ -3,7 +3,7 @@ import { createBrowserRouter, type RouteObject } from "react-router";
 import type { ReactNode } from "react";
 import { ProtectedRoute } from "./protected-route";
 import { lazy, Suspense } from "react";
-import { COMPANIES_ITEM, ENQUIRIES_ITEM, LEADS_PATH, NAV_ITEMS, NEW_LEAD_PATH, PUBLIC_FORM_PATH, USERS_PATH, type NavItem } from "./nav-config";
+import { COMPANIES_ITEM, ENQUIRIES_ITEM, LEADS_PATH, MASTERS_PATH, NAV_ITEMS, NEW_LEAD_PATH, PUBLIC_FORM_PATH, USERS_PATH, type NavItem } from "./nav-config";
 import { usePermissions } from "@/context/use-permissions";
 import { RouteErrorBoundary, RouteFallback } from "./route-boundary";
 
@@ -31,6 +31,7 @@ const CompanyDetailPage = lazy(() => import("@/pages/company-detail-page").then(
 const LeadsPage = lazy(() => import("@/pages/leads-page").then((m) => ({ default: m.LeadsPage })));
 const LeadDetailPage = lazy(() => import("@/pages/lead-detail-page").then((m) => ({ default: m.LeadDetailPage })));
 const UsersPage = lazy(() => import("@/pages/users-page").then((m) => ({ default: m.UsersPage })));
+const MastersPage = lazy(() => import("@/pages/masters-page").then((m) => ({ default: m.MastersPage })));
 const EnquiriesPage = lazy(() => import("@/pages/enquiries-page").then((m) => ({ default: m.EnquiriesPage })));
 const EnquiryDetailPage = lazy(() => import("@/pages/enquiry-detail-page").then((m) => ({ default: m.EnquiryDetailPage })));
 const NewLeadPage = lazy(() => import("@/pages/new-lead-page").then((m) => ({ default: m.NewLeadPage })));
@@ -54,8 +55,8 @@ function routeElement(label: string, children: ReactNode) {
  * actual boundary once that module is implemented.
  */
 export function ModuleRoute({ item, children }: { item: NavItem; children: ReactNode }) {
-  const { hasModule } = usePermissions();
-  if (!hasModule(item.module)) {
+  const { canSee } = usePermissions();
+  if (!canSee(item)) {
     return <Navigate to="/" replace />;
   }
   return <>{children}</>;
@@ -148,6 +149,7 @@ export const router = createBrowserRouter([
           </ModuleRoute>
         ),
       })),
+      { path: MASTERS_PATH, element: <ModuleRoute item={NAV_ITEMS.find((item) => item.path === MASTERS_PATH)!}>{routeElement("Loading masters…", <MastersPage />)}</ModuleRoute> },
       { path: USERS_PATH, element: <ModuleRoute item={NAV_ITEMS.find((item) => item.module === "users")!}>{routeElement("Loading users…", <UsersPage />)}</ModuleRoute> },
       { path: COMPANIES_ITEM.path, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading companies…", <CompaniesPage />)}</ModuleRoute> },
       { path: `${COMPANIES_ITEM.path}/:id`, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading company…", <CompanyDetailPage />)}</ModuleRoute> },

@@ -11,8 +11,11 @@ import { prisma } from "./prisma.js";
 import { ensureDraftQuotation } from "./quotationDraft.js";
 
 export type LostReasonInput = {
-  reason: LostReason;
+  /** A lostReason master-list code (SPEC-0019-ADD-001 R3); quotation rejection still passes one of the fixed five. */
+  reason: LostReason | string;
   notes?: string | null;
+  /** Label for the activity line; defaults to the fixed label for the five built-in codes. */
+  label?: string;
 };
 
 export async function recordActivity(
@@ -81,8 +84,8 @@ export async function transitionStatus(
   if (reason?.trim()) {
     noteParts.push(`Reason: ${reason.trim()}`);
   }
-  if (nextStatus === "lost" && lost && isLostReason(lost.reason)) {
-    const lostLabel = LOST_REASON_LABELS[lost.reason];
+  if (nextStatus === "lost" && lost && (lost.label || isLostReason(lost.reason))) {
+    const lostLabel = lost.label ?? LOST_REASON_LABELS[lost.reason as LostReason];
     noteParts.push(`Lost reason: ${lostLabel}`);
     if (lost.notes?.trim()) {
       noteParts.push(`Notes: ${lost.notes.trim()}`);

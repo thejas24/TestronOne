@@ -16,8 +16,7 @@ Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not 
 
 |Screen ID|Path|Frontend|API mapping|Permissions / entity|Tests / acceptance|
 |---|---|---|---|---|---|
-
-No dedicated route identified. Review embedded controls and backend-only work.
+|SPEC-0019-SCR-001|/masters|Route present|Review|Review|Pending|
 
 ## Backend and API register
 
@@ -27,6 +26,11 @@ No dedicated route identified. Review embedded controls and backend-only work.
 |SPEC-0019-API-002|GET|/api/master-lists/{category}/manage|apps/api/src/routes/masterLists.ts|
 |SPEC-0019-API-003|POST|/api/master-lists/{category}|apps/api/src/routes/masterLists.ts|
 |SPEC-0019-API-004|PATCH|/api/master-lists/{category}/{code}|apps/api/src/routes/masterLists.ts|
+|SPEC-0019-API-005|GET|/api/masters/entities|apps/api/src/routes/masters.ts|
+|SPEC-0019-API-006|PUT|/api/masters/entities/{id}/configuration|apps/api/src/routes/masters.ts|
+|SPEC-0019-API-007|PUT|/api/masters/entities/{id}/numbering/{documentType}|apps/api/src/routes/masters.ts|
+|SPEC-0019-API-008|GET|/api/masters/countries|apps/api/src/routes/masters.ts|
+|SPEC-0019-API-009|GET|/api/masters/countries/mismatches|apps/api/src/routes/masters.ts|
 
 No dedicated HTTP operation identified.
 
@@ -39,12 +43,95 @@ No dedicated HTTP operation identified.
 
 |Addendum ID|Targets|Before and proposed behaviour|Impact and rollback|Acceptance criteria|Decision and date|
 |---|---|---|---|---|---|
+|SPEC-0019-ADD-001|Masters page: entities, numbering, company lists, lead lists, countries|Before: the Masters menu item is a placeholder; the lists are empty; lost reasons are fixed in code; countries are free text. Proposed: see below|Additive. Rollback: remove the page and routes, drop Lead.source and MasterListAuditLog (dev DB backup)|See below|Scope and access chosen by the owner 2026-12-23; spec and starting values APPROVED 2026-12-23 ("yes approve with your recommendations, go ahead"); IMPLEMENTED, awaiting owner acceptance|
+
+### SPEC-0019-ADD-001 - Masters module, first slice (APPROVED 2026-12-23, IMPLEMENTED 2026-12-23, awaiting owner acceptance)
+
+**Owner decisions (2026-12-23).**
+- Sections: Entities, Company lists, Lead lists and Countries.
+- Products and Quotation sheets stay out, as does any quotation code.
+- Access is split by section: Super Admin edits entities and numbering; Admin and Super Admin edit the lists.
+- Numbering can be edited by Super Admin.
+- The starting list values are proposed here for the owner to approve.
+
+**Screen SCR-001 `/masters`.**
+- The page has one tab per section. It is visible to Admin and Super Admin; the nav gate changes from the `quotation_sheets` grant to the admin tier, and the "Soon" badge is removed.
+- A tab that the user cannot edit is shown read-only. Admin sees only the entities they are granted.
+
+|Tab|Content|Who edits|Backed by|
+|---|---|---|---|
+|Entities: profile|Name, legal name, address, trade licence, TRN and its label, website, email, phone, bank details, standard terms|Super Admin|Existing PATCH /api/entities/{id}|
+|Entities: settings|Base currency, timezone, financial year start month, default payment, delivery and warranty terms; last changed by and when|Super Admin|New route calling `saveEntityConfiguration` (expectedVersion, audit log)|
+|Entities: countries served|Count with an expandable list, read-only. Moving countries between entities changes lead routing and is not in this slice|Nobody|EntityCountry|
+|Entities: numbering|Per document type: format preview (for example TE-IN-CMP-000042), next number, version. Edit prefix, suffix and padding|Super Admin|New route calling `setNumberingConfiguration` (new version, never renumbers). Lead and quotation numbers use the older sequence and are shown "not configurable yet"|
+|Company lists|Industry, Company classification: add, rename, reorder, deactivate|Admin, Super Admin|Existing /api/master-lists routes|
+|Lead lists|Lead source, Lost reason: add, rename, reorder, deactivate|Admin, Super Admin|Same routes, two new categories|
+|Countries|The fixed country list, the entity serving each, and a report of records whose country is not in the list|Nobody (fixed list)|New GET /api/masters/countries|
+
+**Rules.**
+- **R1: deactivated values.** A deactivated list value is hidden from new choices. It stays on, and stays valid for, records that already use it.
+- **R2: lead source.** New column `Lead.source`, with values from the `leadSource` list. It shows on the new-lead form and the lead detail page, with a filter on the Leads list. Leads created from a website enquiry get source `website` automatically.
+- **R3: lost reasons.** The lead "mark as lost" reasons come from the `lostReason` list, seeded with today's five codes so existing data stays valid. Quotation rejection keeps the fixed five (quotations are out of scope).
+- **R4: countries on staff forms.** Countries are a fixed list of ISO 3166 English short names, India included, held in packages/shared. Staff create and edit of companies and leads accept only list values, or an unchanged stored value, so old records can still be edited.
+- **R5: countries on the public form.** The public website enquiry form stays permissive: an unknown country is stored as sent and shown with a "not in country list" hint.
+- **R6: no automatic rewrite.** Existing records are never rewritten automatically; staff fix them from the report.
+- **R7: audit and authorization.** Every change is audited: entity settings and numbering already are, and list changes go to a new `MasterListAuditLog`. Every write rechecks authorization inside its transaction.
+- **R8: starting values.** These are seeded once, after approval, by a guarded dev script that only creates missing rows.
+
+**Starting values (approved 2026-12-23, seeded in the dev database by apps/api/scripts/seed-master-lists.ts).**
+
+|List|Values|
+|---|---|
+|Industry|Plastics compounding; Masterbatch; Pipe and profile extrusion; Film and sheet; Recycling; Cable and wire; Packaging; Automotive; Chemicals; Food and pharma; Research and education; Other|
+|Company classification|Prospect (current default); Customer; Distributor; OEM; Consultant; Supplier; Other|
+|Lead source|Website; Email; Phone; Exhibition or trade fair; Referral; Existing customer; Distributor or agent; LinkedIn or social media; Other|
+|Lost reason|Competitor; Budget; No response; Timing; Other (the current five, unchanged codes); Requirements not met; Project cancelled|
+
+**API as built (new file routes/masters.ts, so no existing generated id shifts).** The proposed per-entity GETs became one read, and a mismatch report was added for R6.
+- SPEC-0019-API-005 `GET /api/masters/entities`: profile, countries served, settings (with last editor) and numbering for every entity the caller may see (Super Admin all, Admin granted only), plus `canEdit`.
+- SPEC-0019-API-006 `PUT /api/masters/entities/{id}/configuration`: Super Admin, `expectedVersion` (0 for a first save), 409 on a stale version.
+- SPEC-0019-API-007 `PUT /api/masters/entities/{id}/numbering/{documentType}`: Super Admin, `expectedVersion`, prefix/suffix without spaces, padding 1-9; writes a new version and never renumbers.
+- SPEC-0019-API-008 `GET /api/masters/countries`: any signed-in user.
+- SPEC-0019-API-009 `GET /api/masters/countries/mismatches`: admin tier, scoped to the caller's entities; companies, leads and enquiries whose country is not in the list.
+- Existing /api/master-lists also accepts `leadSource` and `lostReason`; `?all=true` also returns retired values; every write rechecks the actor in its transaction and writes a `MasterListAuditLog` row.
+- Lead create and update accept `source`; the lead list accepts `?source=`.
+
+**Built differently from the proposal (recorded for acceptance).**
+- Leads take their country from their company (SPEC-0004-ADD-001), so the new-lead form has no country picker; the picker is on company create and edit, including the enquiry prefill.
+- Company address country stays free text in this slice.
+- The Masters nav item is shown by role (Admin, Super Admin) rather than by a module grant; the same rule guards the route. Saving entity settings and numbering still needs the `masters` module server-side, which Super Admin bypasses.
+- Fixed while building: the lead detail owner change sent only `customerName` and `ownerId`, which the lead update route refuses (it validates the whole contact block). Owner and source changes now resend the unchanged contact fields.
+- No new stale-actor test: the new writes use the existing `authorizeGlobalMutation` recheck, which existing tests already cover.
+
+**Schema (additive).**
+- `Lead.source` (String, default "").
+- New table `MasterListAuditLog`: id, masterListId, actorId, action, before, after, createdAt.
+- The dev DB is backed up and the affected tables rebuilt, as before.
+
+**Tests.**
+- Admin cannot edit entity settings or numbering, and Sales cannot edit lists.
+- Admin reads only granted entities.
+- Stale-actor recheck.
+- A numbering change makes a new version and leaves old references unchanged.
+- Rule R1 on deactivated values.
+- Country validated on staff create, not on public intake.
+- The lost-reason list leaves quotation rejection unchanged.
+- Audit rows written.
+- Web: tab visibility per role, list editor, country picker, lead source filter.
+
+**Open questions (closed).**
+- SPEC-0019-OQ-001: starting values approved as proposed (2026-12-23).
+- SPEC-0019-OQ-002: common country names approved (for example "South Korea", "United States"); routing still uses the ISO key held in EntityCountry.
+
+**Out of scope.** Products, quotation sheets, quotation numbering, moving countries between entities, currency list management, contact roles and designations.
 
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
 |---|---|---|---|---|---|---|
 |CHG-000001|2026-12-19 / Codex|SPEC-0019 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
+|CHG-000029|2026-12-23 / Claude|SPEC-0019 documentation (no application code)|Added ADD-001 proposal: Masters page (entities, numbering, company lists, lead lists, countries), proposed starting values, OQ-001..002|This file|Scope and access chosen by owner 2026-12-23; values awaiting approval|Uncommitted|
+|CHG-000030|2026-12-23 / Claude|SPEC-0019 SCR-001, API-001..009; SPEC-0004 Lead.source and lost reasons; SPEC-0017 company country; schema, API, web, tests|Before: Masters was a placeholder; lists held only industry and classification and were empty; lost reasons fixed in code; leads had no source; countries free text. After: Masters page with Entities (profile, settings, numbering, countries served), Company lists, Lead lists and Countries tabs; four list categories with audit; Lead.source; country list on company forms; mismatch report; enquiry "not in country list" hint. SPEC-0013-SCR-001 (/masters placeholder) retired in favour of SPEC-0019-SCR-001|packages/shared/src/{countries,masters,index}.ts; apps/api/prisma/schema.prisma, sql/initial_create.sql; apps/api/src/routes/{masters,masterLists,leads,companies,leadWorkspace}.ts; apps/api/src/lib/{companyMasterLists,leadStatus,toLead,entityRouting}.ts; apps/api/scripts/seed-master-lists.ts; apps/web/src/pages/{masters,leads,new-lead,lead-detail,companies,company-detail,enquiry-detail}-page.tsx; apps/web/src/components/company-fields.tsx; apps/web/src/app/{nav-config.ts,shell.tsx,router.tsx}; apps/web/src/context/use-permissions.ts; tests. Security 244/244 (7 new), web 134/134 (6 new or changed), API unit 53/53, shared 5/5, typechecks and build clean, module-specs 107 operations|ADD-001 approved by owner 2026-12-23|Uncommitted|
 
 ## Versions and acceptance
 

@@ -129,6 +129,121 @@
           }
         }
       }
+    },
+    "/api/masters/entities": {
+      "get": {
+        "operationId": "SPEC-0019-API-005",
+        "x-source": "apps/api/src/routes/masters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/masters/entities/{id}/configuration": {
+      "put": {
+        "operationId": "SPEC-0019-API-006",
+        "x-source": "apps/api/src/routes/masters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "409": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/masters/entities/{id}/numbering/{documentType}": {
+      "put": {
+        "operationId": "SPEC-0019-API-007",
+        "x-source": "apps/api/src/routes/masters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "documentType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/masters/countries": {
+      "get": {
+        "operationId": "SPEC-0019-API-008",
+        "x-source": "apps/api/src/routes/masters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/masters/countries/mismatches": {
+      "get": {
+        "operationId": "SPEC-0019-API-009",
+        "x-source": "apps/api/src/routes/masters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
     }
   }
 }

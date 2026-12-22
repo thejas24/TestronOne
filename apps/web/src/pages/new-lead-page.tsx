@@ -6,7 +6,7 @@ import { ApiError } from "@/api/errors";
 import { fetchEnquiry } from "@/api/enquiries";
 import { fetchCompanies, fetchCompany, type CompanyListItem } from "@/api/companies";
 import { createLead, fetchLeadOwners, fetchOpenLeadsUnderCompany } from "@/api/leads";
-import { Field, selectClass } from "@/components/company-fields";
+import { Field, MasterSelect, selectClass } from "@/components/company-fields";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeading } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -27,7 +27,7 @@ export function NewLeadPage() {
   const [term, setTerm] = useState("");
   const [creatingCompany, setCreatingCompany] = useState(false);
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
-  const [f, setF] = useState({ customerName: "", contactPerson: "", contactPersonDesignation: "", email: "", phone: "", reference: "", notes: "", ownerId: "" });
+  const [f, setF] = useState({ customerName: "", contactPerson: "", contactPersonDesignation: "", email: "", phone: "", reference: "", notes: "", ownerId: "", source: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const prefilled = useRef(false);
   useEffect(() => {
@@ -59,7 +59,7 @@ export function NewLeadPage() {
   const create = useMutation({
     mutationFn: () => createLead(activeEntityId!, {
       companyId, ...(enquiryId ? { enquiryId } : {}), customerName: f.customerName, contactPerson: f.contactPerson, contactPersonDesignation: f.contactPersonDesignation,
-      email: f.email, phone: f.phone, reference: f.reference, notes: f.notes || null, ...(isAdmin ? { ownerId: Number(f.ownerId) } : {}),
+      email: f.email, phone: f.phone, reference: f.reference, notes: f.notes || null, ...(enquiryId ? {} : { source: f.source }), ...(isAdmin ? { ownerId: Number(f.ownerId) } : {}),
     }),
     onSuccess: ({ lead }) => { notify.success("Lead created", lead.leadNumber); void qc.invalidateQueries({ queryKey: ["enquiries"] }); void qc.invalidateQueries({ queryKey: ["enquiry-count"] }); navigate(enquiryId ? `/leads/${lead.id}` : `/companies/${companyId}`); },
     onError: (e) => {
@@ -127,6 +127,7 @@ export function NewLeadPage() {
             <Field label="Designation" htmlFor="l-desig"><Input id="l-desig" value={f.contactPersonDesignation} onChange={(e) => set("contactPersonDesignation")(e.target.value)} /></Field>
             <Field label="Email" htmlFor="l-email" error={errors.email}><Input id="l-email" type="email" required value={f.email} onChange={(e) => set("email")(e.target.value)} /></Field>
             <Field label="Phone" htmlFor="l-phone" error={errors.phone}><Input id="l-phone" required value={f.phone} onChange={(e) => set("phone")(e.target.value)} /></Field>
+            {enquiryId ? null : <MasterSelect id="l-source" label="Lead source" category="leadSource" value={f.source} onChange={set("source")} />}
             <Field label="Reference" htmlFor="l-ref"><Input id="l-ref" value={f.reference} onChange={(e) => set("reference")(e.target.value)} /></Field>
             {isAdmin ? (
               <Field label="Owner" htmlFor="l-owner" error={errors.ownerId}>

@@ -18,6 +18,7 @@ function stub(role: string, calls: { url: string; body?: string }[] = []) {
     calls.push({ url, body: init?.body as string | undefined });
     if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: role as never, activeEntityId: 1 }) });
     if (url.startsWith("/api/leads/owners")) return jsonResponse(200, { owners: [] });
+    if (url.startsWith("/api/master-lists/leadSource")) return jsonResponse(200, { values: [{ code: "referral", label: "Referral", sortOrder: 10, active: true }, { code: "fax", label: "Fax", sortOrder: 20, active: false }] });
     if (url.startsWith("/api/leads/7/company")) return jsonResponse(200, { lead });
     if (url.startsWith("/api/leads/7")) return jsonResponse(200, { lead });
     if (url.startsWith("/api/leads?")) return jsonResponse(200, { leads: [lead], total: 1, page: 1, perPage: 25 });
@@ -35,6 +36,16 @@ describe("Leads list and detail", () => {
     expect(await screen.findByText("Alfa Plast LLC")).toBeInTheDocument();
     expect(screen.getByText("TE-UAE-CMP-000005")).toBeInTheDocument();
     expect(calls.some((c) => c.url.startsWith("/api/leads?") && c.url.includes("companyId=5"))).toBe(true);
+  });
+
+  it("filters the list by lead source, including retired sources (SPEC-0019-ADD-001)", async () => {
+    const calls: { url: string }[] = [];
+    stub("sales", calls);
+    view(<LeadsPage />, "/leads", "/leads");
+    await screen.findByText("Alfa Plast LLC");
+    expect(await screen.findByRole("option", { name: "Fax (retired)" })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Lead source"), "referral");
+    await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads?") && c.url.includes("source=referral"))).toBe(true));
   });
 
   it("detail has no editable company fields and hides the move button from Sales", async () => {

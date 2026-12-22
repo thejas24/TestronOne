@@ -196,21 +196,39 @@ model NumberingSequenceState {
 /// (never deleting one a transaction already references) preserves historical meaning — see
 /// `active`. A row is never deleted here; retirement is `active = false` only.
 model MasterList {
-  id        Int      @id @default(autoincrement())
+  id        Int                  @id @default(autoincrement())
   category  String
   code      String
   label     String
   entityId  Int?
-  entity    Entity?  @relation(fields: [entityId], references: [id])
-  sortOrder Int      @default(0)
-  active    Boolean  @default(true)
+  entity    Entity?              @relation(fields: [entityId], references: [id])
+  sortOrder Int                  @default(0)
+  active    Boolean              @default(true)
   metadata  Json?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  auditLogs MasterListAuditLog[]
 
   @@unique([category, code, entityId])
   @@index([category])
   @@index([entityId])
+}
+
+/// SPEC-0019-ADD-001 R7: every create, rename, reorder, deactivate or reactivate of a master list value.
+model MasterListAuditLog {
+  id           Int        @id @default(autoincrement())
+  masterListId Int
+  masterList   MasterList @relation(fields: [masterListId], references: [id], onDelete: Restrict)
+  actorId      Int
+  actor        User       @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  /// create | update | deactivate | reactivate
+  action       String
+  before       Json?
+  after        Json?
+  createdAt    DateTime   @default(now())
+
+  @@index([masterListId])
+  @@index([actorId])
 }
 
 /// DB-B03: the exact, owner-approved three primary requirement categories and five
@@ -328,6 +346,7 @@ model User {
   provisioningAuditLogs   AdministratorProvisioningAuditLog[]
   permissionAuditActed    PermissionAuditLog[]                @relation("PermissionAuditActor")
   permissionAuditTargeted PermissionAuditLog[]                @relation("PermissionAuditTarget")
+  masterListAuditLogs     MasterListAuditLog[]
   assignedEnquiries       Enquiry[]                           @relation("EnquiryAssignedTo")
   contactedEnquiries      Enquiry[]                           @relation("EnquiryContactedBy")
   handledEnquiries        Enquiry[]                           @relation("EnquiryHandledBy")
@@ -679,6 +698,8 @@ model Lead {
   /// SPEC-0004-ADD-002: ticked requirement-form types, a JSON text array of codes (machinery, spares, process_rd, service).
   requirementTypes         String                   @default("[]")
   requirementRequests      LeadRequirementRequest[]
+  /// SPEC-0019-ADD-001 R2: a code from the `leadSource` master list, "" when not set.
+  source                   String                   @default("")
 
   @@unique([entityId, id])
   @@index([status])

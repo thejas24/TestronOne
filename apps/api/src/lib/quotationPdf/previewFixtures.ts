@@ -66,6 +66,7 @@ export function referenceLead(): Lead {
     wonAt: null,
     lostAt: null,
     requirementTypes: "[]",
+    source: "",
   };
 }
 
