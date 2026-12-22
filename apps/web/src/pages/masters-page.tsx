@@ -207,23 +207,25 @@ function NumberingCard({ entity, canEdit }: { entity: MastersEntity; canEdit: bo
     <Card>
       <CardHeading>Numbering</CardHeading>
       <p className="text-label text-muted-foreground">A change applies to new numbers only. Numbers already given never change. Lead and quotation numbers are not configurable yet.</p>
-      <table className="mt-2 w-full text-left text-table">
-        <thead className="text-label text-muted-foreground"><tr><th className="py-1 pr-3">Document</th><th className="pr-3">Next number</th><th className="pr-3">Version</th><th /></tr></thead>
-        <tbody>
-          {entity.numbering.map((n) => (
-            editing === n.documentType ? (
-              <NumberingEditRow key={n.documentType} entityId={entity.profile.id} row={n} onDone={() => setEditing(null)} />
-            ) : (
-              <tr key={n.documentType} className="border-t border-border">
-                <td className="py-1.5 pr-3">{DOC_LABELS[n.documentType] ?? n.documentType}</td>
-                <td className="pr-3 font-mono">{n.preview}</td>
-                <td className="pr-3">{n.version}</td>
-                <td className="text-right">{canEdit ? <Button size="sm" variant="ghost" onClick={() => setEditing(n.documentType)}>Edit</Button> : null}</td>
-              </tr>
-            )
-          ))}
-        </tbody>
-      </table>
+      <div className="overflow-x-auto">
+        <table className="mt-2 w-full text-left text-table">
+          <thead className="text-label text-muted-foreground"><tr><th className="py-1 pr-3">Document</th><th className="pr-3">Next number</th><th className="pr-3">Version</th><th /></tr></thead>
+          <tbody>
+            {entity.numbering.map((n) => (
+              editing === n.documentType ? (
+                <NumberingEditRow key={n.documentType} entityId={entity.profile.id} row={n} onDone={() => setEditing(null)} />
+              ) : (
+                <tr key={n.documentType} className="border-t border-border">
+                  <td className="py-1.5 pr-3">{DOC_LABELS[n.documentType] ?? n.documentType}</td>
+                  <td className="pr-3 font-mono">{n.preview}</td>
+                  <td className="pr-3">{n.version}</td>
+                  <td className="text-right">{canEdit ? <Button size="sm" variant="ghost" onClick={() => setEditing(n.documentType)}>Edit</Button> : null}</td>
+                </tr>
+              )
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Card>
   );
 }

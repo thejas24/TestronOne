@@ -11,6 +11,8 @@ import { EmptyState, LoadingState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { PageHeading } from "@/components/ui/page-heading";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { RecordCard, RecordCardList } from "@/components/ui/record-card";
+import { useNarrowScreen } from "@/hooks/use-narrow-screen";
 import { useSession } from "@/context/session-context";
 import { notify } from "@/lib/notify";
 
@@ -23,6 +25,7 @@ function useDebounced<T>(value: T, ms = 300) {
 export function CompaniesPage() {
   const { activeEntityId } = useSession();
   const [search, setSearch] = useState("");
+  const narrow = useNarrowScreen();
   const [archived, setArchived] = useState(false);
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
@@ -42,7 +45,7 @@ export function CompaniesPage() {
         actions={<Button onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden="true" />New company</Button>}
       />
       <div className="flex flex-wrap items-end gap-3">
-        <div className="relative w-72">
+        <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <Input aria-label="Search companies" placeholder="Name or reference" className="pl-8" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
         </div>
@@ -59,6 +62,18 @@ export function CompaniesPage() {
       ) : null}
       {list.data && list.data.items.length > 0 ? (
         <>
+          {narrow ? (
+            <RecordCardList label="Companies">
+              {list.data.items.map((c) => (
+                <RecordCard
+                  key={c.id}
+                  title={<Link className="font-medium text-primary hover:underline" to={`/companies/${c.id}`}>{c.legalName}</Link>}
+                  badge={c.archivedAt ? <StatusBadge tone="neutral">Archived</StatusBadge> : null}
+                  fields={[["Reference", <span className="font-mono text-label">{c.reference}</span>], ["Trading name", c.tradingName], ["Country", c.country], ["Industry", c.industry || "—"], ["Owner", c.ownerName]]}
+                />
+              ))}
+            </RecordCardList>
+          ) : (
           <table className="w-full text-left text-table">
             <thead className="border-b border-border text-label text-muted-foreground">
               <tr><th className="py-2 pr-3">Reference</th><th className="pr-3">Company</th><th className="pr-3">Country</th><th className="pr-3">Industry</th><th className="pr-3">Owner</th><th /></tr>
@@ -74,7 +89,8 @@ export function CompaniesPage() {
               ))}
             </tbody>
           </table>
-          <div className="flex items-center gap-3 text-table">
+          )}
+          <div className="flex flex-wrap items-center gap-3 text-table">
             <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
             <span>Page {page} of {pages} · {list.data.total} companies</span>
             <Button variant="secondary" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</Button>

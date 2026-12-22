@@ -8,6 +8,8 @@ import { LEAD_STATUS_TONE } from "@/lib/lead-status-tone";
 import { ApiError } from "@/api/errors";
 import { fetchLeadOwners, fetchLeads } from "@/api/leads";
 import { useMasterValues } from "@/components/company-fields";
+import { RecordCard, RecordCardList } from "@/components/ui/record-card";
+import { useNarrowScreen } from "@/hooks/use-narrow-screen";
 import { NEW_LEAD_PATH } from "@/app/nav-config";
 import { Button } from "@/components/ui/button";
 import { EmptyState, LoadingState } from "@/components/ui/empty-state";
@@ -15,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { PageHeading } from "@/components/ui/page-heading";
 import { useSession } from "@/context/session-context";
 
-const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-table";
+const selectClass = "h-9 w-full rounded-md border border-input bg-background px-2 text-table sm:w-auto";
 
 function useDebounced<T>(value: T, ms = 300) {
   const [v, setV] = useState(value);
@@ -30,6 +32,7 @@ export function LeadsPage() {
   const [params, setParams] = useSearchParams();
   const companyId = Number(params.get("companyId")) || undefined;
   const [search, setSearch] = useState("");
+  const narrow = useNarrowScreen();
   const [status, setStatus] = useState("");
   const [ownerId, setOwnerId] = useState("");
   const [requirementType, setRequirementType] = useState("");
@@ -55,7 +58,7 @@ export function LeadsPage() {
         actions={<Button onClick={() => navigate(NEW_LEAD_PATH)}><Plus className="h-4 w-4" aria-hidden="true" />New lead</Button>}
       />
       <div className="flex flex-wrap items-end gap-3">
-        <div className="relative w-72">
+        <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <Input aria-label="Search leads" placeholder="Lead, company or contact" className="pl-8" value={search} onChange={(e) => reset(setSearch)(e.target.value)} />
         </div>
@@ -87,6 +90,24 @@ export function LeadsPage() {
       ) : null}
       {list.data && list.data.leads.length > 0 ? (
         <>
+          {narrow ? (
+            <RecordCardList label="Leads">
+              {list.data.leads.map((l) => (
+                <RecordCard
+                  key={l.id}
+                  title={<Link className="font-mono text-label text-primary hover:underline" to={`/leads/${l.id}`}>{l.leadNumber}</Link>}
+                  badge={<StatusBadge tone={LEAD_STATUS_TONE[l.status]}>{LEAD_STATUS_LABELS[l.status]}</StatusBadge>}
+                  fields={[
+                    ["Company", l.company ? <Link className="hover:underline" to={`/companies/${l.company.id}`}>{l.company.legalName}</Link> : l.companyName],
+                    ["Contact", l.contactPerson],
+                    ["Requirements", l.requirementTypes.length ? l.requirementTypes.map((t) => REQUIREMENT_TYPE_LABELS[t]).join(", ") : "—"],
+                    ["Owner", l.owner.name],
+                    ["Created", new Date(l.createdAt).toLocaleDateString()],
+                  ]}
+                />
+              ))}
+            </RecordCardList>
+          ) : (
           <table className="w-full text-left text-table">
             <thead className="border-b border-border text-label text-muted-foreground">
               <tr><th className="py-2 pr-3">Lead</th><th className="pr-3">Company</th><th className="pr-3">Contact</th><th className="pr-3">Status</th><th className="pr-3">Requirements</th><th className="pr-3">Owner</th><th>Created</th></tr>
@@ -107,7 +128,8 @@ export function LeadsPage() {
               ))}
             </tbody>
           </table>
-          <div className="flex items-center gap-3 text-table">
+          )}
+          <div className="flex flex-wrap items-center gap-3 text-table">
             <Button variant="secondary" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
             <span>Page {page} of {pages} · {list.data.total} leads</span>
             <Button variant="secondary" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</Button>

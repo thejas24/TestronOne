@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Plus, Search, UserCog } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_MODULES, MODULE_LABELS, type AppModule, type Role } from "@testron/shared";
 import { ApiError } from "@/api/errors";
 import {
@@ -15,6 +15,8 @@ import { EmptyState, LoadingState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { PageHeading } from "@/components/ui/page-heading";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { RecordCard, RecordCardList } from "@/components/ui/record-card";
+import { useNarrowScreen } from "@/hooks/use-narrow-screen";
 import { useSession } from "@/context/session-context";
 import { notify } from "@/lib/notify";
 
@@ -34,6 +36,13 @@ export function UsersPage() {
   const [role, setRole] = useState("");
   const [state, setState] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const narrow = useNarrowScreen();
+  const panelRef = useRef<HTMLDivElement>(null);
+  // On a phone the user panel sits under the list, so bring it into view after choosing a user.
+  const selectUser = (id: number) => {
+    setSelectedId(id);
+    if (narrow) requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
   const [creating, setCreating] = useState(false);
   const [shownPassword, setShownPassword] = useState<{ name: string; password: string } | null>(null);
 
@@ -54,13 +63,13 @@ export function UsersPage() {
     <div className="flex flex-col gap-4">
       <PageHeading title="Users" description="Create staff accounts, set their access and review permission changes." />
       <div className="flex flex-wrap items-end gap-3">
-        <div role="tablist" aria-label="Users sections" className="flex gap-1">
+        <div role="tablist" aria-label="Users sections" className="flex flex-wrap gap-1">
           <Button role="tab" aria-selected={tab === "users"} variant={tab === "users" ? "primary" : "secondary"} size="sm" onClick={() => setTab("users")}>Users</Button>
           {isSuper ? <Button role="tab" aria-selected={tab === "history"} variant={tab === "history" ? "primary" : "secondary"} size="sm" onClick={() => setTab("history")}>Permission history</Button> : null}
         </div>
         {tab === "users" ? (
           <>
-            <div className="relative w-72">
+            <div className="relative w-full sm:w-72">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
               <Input aria-label="Search users" placeholder="Name or email" className="pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
@@ -71,7 +80,7 @@ export function UsersPage() {
             <select aria-label="Filter by status" className={selectClass} value={state} onChange={(e) => setState(e.target.value)}>
               <option value="">Active and inactive</option><option value="active">Active</option><option value="inactive">Inactive</option>
             </select>
-            <Button className="ml-auto" onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden="true" />New user</Button>
+            <Button className="sm:ml-auto" onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden="true" />New user</Button>
           </>
         ) : null}
       </div>
@@ -84,7 +93,23 @@ export function UsersPage() {
             {users.isLoading ? <LoadingState label="Loading users…" /> : null}
             {users.isError ? <p role="alert" className="text-danger-foreground">Could not load users. {message(users.error, "")}</p> : null}
             {users.data && rows.length === 0 ? <EmptyState icon={UserCog} title="No users found" description="Change the search or filters." /> : null}
-            {rows.length > 0 ? (
+            {rows.length > 0 && narrow ? (
+              <RecordCardList label="Users">
+                {rows.map((u) => {
+                  const p = permById.get(u.id);
+                  return (
+                    <RecordCard
+                      key={u.id}
+                      className={u.id === selectedId ? "border-primary" : undefined}
+                      title={<button type="button" className="text-left font-medium text-primary hover:underline" onClick={() => selectUser(u.id)}>{u.name}</button>}
+                      badge={<StatusBadge tone={u.active ? "success" : "neutral"}>{u.active ? "Active" : "Inactive"}</StatusBadge>}
+                      fields={[["Email", u.email], ["Role", ROLE_LABELS[u.role]], ["Entities", p ? p.entities.map((e) => e.code.toUpperCase()).join(", ") || "—" : u.role === "super_admin" ? "All" : "—"], ["Modules", p ? String(p.modules.length) : "—"]]}
+                    />
+                  );
+                })}
+              </RecordCardList>
+            ) : null}
+            {rows.length > 0 && !narrow ? (
               <table className="w-full text-left text-table">
                 <thead className="border-b border-border text-label text-muted-foreground">
                   <tr><th className="py-2 pr-3">Name</th><th className="pr-3">Role</th><th className="pr-3">Entities</th><th className="pr-3">Modules</th><th>Status</th></tr>
@@ -109,7 +134,7 @@ export function UsersPage() {
               </table>
             ) : null}
           </div>
-          <div>
+          <div ref={panelRef} className="scroll-mt-16">
             {selected ? (
               <UserPanel key={selected.id} user={selected} perm={permById.get(selected.id)} allUsers={users.data?.users ?? []} entities={permissions.data?.entities ?? []} onPassword={setShownPassword} />
             ) : <Card><p className="text-table text-muted-foreground">Select a user to edit details and access.</p></Card>}
@@ -363,22 +388,24 @@ function HistoryTable({ names }: { names: Map<number, string> }) {
   const entries = audit.data?.entries ?? [];
   if (entries.length === 0) return <EmptyState icon={UserCog} title="No permission changes yet" description="Every grant and revoke is recorded here." />;
   return (
-    <table className="w-full text-left text-table">
-      <thead className="border-b border-border text-label text-muted-foreground">
-        <tr><th className="py-2 pr-3">When</th><th className="pr-3">By</th><th className="pr-3">User</th><th className="pr-3">Change</th><th className="pr-3">Before → after</th><th>Reason</th></tr>
-      </thead>
-      <tbody>
-        {entries.map((e) => (
-          <tr key={e.id} className="border-b border-border/60 align-top">
-            <td className="py-2 pr-3">{new Date(e.occurredAt).toLocaleString()}</td>
-            <td className="pr-3">{names.get(e.actorUserId) ?? `#${e.actorUserId}`}</td>
-            <td className="pr-3">{e.targetUserId ? names.get(e.targetUserId) ?? `#${e.targetUserId}` : "—"}</td>
-            <td className="pr-3">{e.action} {e.scope}: {e.subject}</td>
-            <td className="pr-3">{show(e.previousValue)} → {show(e.newValue)}</td>
-            <td>{e.reason ?? "—"}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-table">
+        <thead className="border-b border-border text-label text-muted-foreground">
+          <tr><th className="py-2 pr-3">When</th><th className="pr-3">By</th><th className="pr-3">User</th><th className="pr-3">Change</th><th className="pr-3">Before → after</th><th>Reason</th></tr>
+        </thead>
+        <tbody>
+          {entries.map((e) => (
+            <tr key={e.id} className="border-b border-border/60 align-top">
+              <td className="py-2 pr-3">{new Date(e.occurredAt).toLocaleString()}</td>
+              <td className="pr-3">{names.get(e.actorUserId) ?? `#${e.actorUserId}`}</td>
+              <td className="pr-3">{e.targetUserId ? names.get(e.targetUserId) ?? `#${e.targetUserId}` : "—"}</td>
+              <td className="pr-3">{e.action} {e.scope}: {e.subject}</td>
+              <td className="pr-3">{show(e.previousValue)} → {show(e.newValue)}</td>
+              <td>{e.reason ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

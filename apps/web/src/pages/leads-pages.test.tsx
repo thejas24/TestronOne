@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { renderWithProviders, jsonResponse } from "@/test/render-with-providers";
@@ -46,6 +46,17 @@ describe("Leads list and detail", () => {
     expect(await screen.findByRole("option", { name: "Fax (retired)" })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText("Lead source"), "referral");
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads?") && c.url.includes("source=referral"))).toBe(true));
+  });
+
+  it("on a phone the list shows one card per lead with the same links (SPEC-0009-ADD-001 R3)", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 767px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+    stub("sales");
+    view(<LeadsPage />, "/leads", "/leads");
+    const cards = await screen.findByRole("list", { name: "Leads" });
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(within(cards).getByRole("link", { name: "TE-1" })).toHaveAttribute("href", "/leads/7");
+    expect(within(cards).getByRole("link", { name: "Alfa Plast LLC" })).toHaveAttribute("href", "/companies/5");
+    expect(within(cards).getByText("Owner One")).toBeInTheDocument();
   });
 
   it("detail has no editable company fields and hides the move button from Sales", async () => {

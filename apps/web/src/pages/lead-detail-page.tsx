@@ -151,8 +151,8 @@ export function LeadDetailPage() {
               </div>
             )}
             {!pending ? (
-              <label className="mt-3 flex items-center gap-2 text-table">Upload a file (any type or size)
-                <input aria-label="Choose file" type="file" onChange={(e) => { const file = e.target.files?.[0]; if (file) setPending({ file, name: file.name, details: "" }); e.target.value = ""; }} />
+              <label className="mt-3 flex flex-wrap items-center gap-2 text-table">Upload a file (any type or size)
+                <input aria-label="Choose file" type="file" className="min-w-0 max-w-full" onChange={(e) => { const file = e.target.files?.[0]; if (file) setPending({ file, name: file.name, details: "" }); e.target.value = ""; }} />
               </label>
             ) : (
               <form className="mt-3 flex max-w-xl flex-col gap-3" onSubmit={(e) => { e.preventDefault(); upload.mutate(pending); }}>

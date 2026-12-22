@@ -2,12 +2,13 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchEnquiryCount } from "@/api/enquiries";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
-import { ChevronDown, ChevronLeft, ChevronRight, KeyRound, LogOut, Moon, Sun, UserCircle } from "lucide-react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { ChevronDown, ChevronLeft, ChevronRight, KeyRound, LogOut, Menu, Moon, Sun, UserCircle, X } from "lucide-react";
 import { ROLE_LABELS } from "@testron/shared";
 import { useSession } from "@/context/session-context";
 import { usePermissions } from "@/context/use-permissions";
 import { useTheme } from "@/context/theme-context";
-import { COMPANIES_ITEM, ENQUIRIES_ITEM, NAV_GROUPS, NAV_ITEMS, NEW_LEAD_PATH } from "./nav-config";
+import { COMPANIES_ITEM, ENQUIRIES_ITEM, NAV_GROUPS, NAV_ITEMS, NEW_LEAD_PATH, type NavItem } from "./nav-config";
 import { EntitySelector } from "./entity-selector";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Breadcrumb, type BreadcrumbItem } from "@/components/ui/breadcrumb";
@@ -70,9 +71,72 @@ function readStoredCollapsed(): boolean {
   }
 }
 
+type NavGroupItems = { group: string; items: NavItem[] }[];
+
+/** The grouped nav, shared by the desktop sidebar and the phone/tablet slide-out panel
+ *  (SPEC-0009-ADD-001 R1): both get the same permission-filtered items. */
+function NavList({ groups, collapsed, pathname, enquiryNew, onNavigate, label = "Primary" }: {
+  groups: NavGroupItems; collapsed: boolean; pathname: string; enquiryNew: number; onNavigate?: () => void; label?: string;
+}) {
+  return (
+    <nav aria-label={label} className="flex-1 space-y-3 overflow-y-auto p-2">
+      {groups.map(({ group, items }) => (
+        <div key={group}>
+          {!collapsed ? (
+            <p className="px-2 pb-1 text-supporting font-supporting uppercase tracking-wide text-muted-foreground">
+              {group}
+            </p>
+          ) : (
+            <div role="separator" aria-label={group} className="mx-2 mb-1 border-t border-border first:mt-0" />
+          )}
+          <div className="space-y-0.5">
+            {items.map((item) => {
+              const Icon = item.icon;
+              const isActive = item.path === pathname;
+              const link = (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={onNavigate}
+                  aria-label={item.label}
+                  className={cn(
+                    "flex items-center gap-2 rounded-md border-l-2 px-[calc(0.5rem-2px)] py-1.5 text-nav font-nav transition-colors duration-[var(--motion-duration-hover)]",
+                    collapsed ? "justify-center" : null,
+                    isActive
+                      ? "border-primary bg-accent text-primary"
+                      : "border-transparent text-foreground hover:bg-accent/60",
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  {!collapsed ? (
+                    <span className="flex-1 truncate text-left">{item.label}</span>
+                  ) : null}
+                  {!collapsed && item.path === "/enquiries" && enquiryNew > 0 ? <StatusBadge tone="info">{enquiryNew} new</StatusBadge> : null}
+                  {!collapsed && !item.implemented ? <StatusBadge tone="neutral">Soon</StatusBadge> : null}
+                </Link>
+              );
+              if (!collapsed) return link;
+              return (
+                <Tooltip key={item.path} delayDuration={300}>
+                  <TooltipTrigger asChild>{link}</TooltipTrigger>
+                  <TooltipContent side="right">{item.label}</TooltipContent>
+                </Tooltip>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
 export function Shell() {
   const [collapsed, setCollapsed] = useState(readStoredCollapsed);
   const [logoutOpen, setLogoutOpen] = useState(false);
+  // Below 1024 px the sidebar is a slide-out panel (SPEC-0009-ADD-001 R1). Never stored.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const userMenuTriggerRef = useRef<HTMLButtonElement>(null);
   // Only a cancellation (Escape, backdrop-adjacent close, or the Cancel button) calls this —
   // a confirmed logout navigates to /login instead, where this trigger no longer exists. Focus
@@ -110,6 +174,7 @@ export function Shell() {
     group,
     items: visibleNav.filter((item) => item.group === group),
   })).filter((g) => g.items.length > 0);
+  useEffect(() => setMenuOpen(false), [location.pathname]);
   const detailLabel = useDetailLabel(location.pathname);
   const breadcrumbItems = buildBreadcrumb(location.pathname, detailLabel);
 
@@ -117,7 +182,7 @@ export function Shell() {
     <div className="flex min-h-screen bg-background">
       <aside
         className={cn(
-          "flex flex-col border-r border-border bg-card transition-[width] duration-[var(--motion-duration-dialog)] ease-[var(--motion-ease-decelerate)]",
+          "hidden shrink-0 flex-col border-r border-border bg-card transition-[width] lg:flex duration-[var(--motion-duration-dialog)] ease-[var(--motion-ease-decelerate)]",
           collapsed ? "w-14" : "w-56",
         )}
       >
@@ -133,54 +198,7 @@ export function Shell() {
           )}
         </div>
 
-        <nav aria-label="Primary" className="flex-1 space-y-3 overflow-y-auto p-2">
-          {groupedNav.map(({ group, items }) => (
-            <div key={group}>
-              {!collapsed ? (
-                <p className="px-2 pb-1 text-supporting font-supporting uppercase tracking-wide text-muted-foreground">
-                  {group}
-                </p>
-              ) : (
-                <div role="separator" aria-label={group} className="mx-2 mb-1 border-t border-border first:mt-0" />
-              )}
-              <div className="space-y-0.5">
-                {items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = item.path === location.pathname;
-                  const link = (
-                    <Link
-                      key={item.path}
-                      to={item.path}
-                      aria-current={isActive ? "page" : undefined}
-                      aria-label={item.label}
-                      className={cn(
-                        "flex items-center gap-2 rounded-md border-l-2 px-[calc(0.5rem-2px)] py-1.5 text-nav font-nav transition-colors duration-[var(--motion-duration-hover)]",
-                        collapsed ? "justify-center" : null,
-                        isActive
-                          ? "border-primary bg-accent text-primary"
-                          : "border-transparent text-foreground hover:bg-accent/60",
-                      )}
-                    >
-                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      {!collapsed ? (
-                        <span className="flex-1 truncate text-left">{item.label}</span>
-                      ) : null}
-                      {!collapsed && item.path === "/enquiries" && (enquiryCount.data?.new ?? 0) > 0 ? <StatusBadge tone="info">{enquiryCount.data!.new} new</StatusBadge> : null}
-                      {!collapsed && !item.implemented ? <StatusBadge tone="neutral">Soon</StatusBadge> : null}
-                    </Link>
-                  );
-                  if (!collapsed) return link;
-                  return (
-                    <Tooltip key={item.path} delayDuration={300}>
-                      <TooltipTrigger asChild>{link}</TooltipTrigger>
-                      <TooltipContent side="right">{item.label}</TooltipContent>
-                    </Tooltip>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
-        </nav>
+        <NavList groups={groupedNav} collapsed={collapsed} pathname={location.pathname} enquiryNew={enquiryCount.data?.new ?? 0} />
 
         <button
           type="button"
@@ -193,13 +211,26 @@ export function Shell() {
         </button>
       </aside>
 
-      <div className="flex min-h-screen flex-1 flex-col">
-        <header className="flex h-12 items-center justify-between gap-3 border-b border-border bg-card px-4">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+        <header className="flex h-12 items-center justify-between gap-2 border-b border-border bg-card px-2 sm:gap-3 sm:px-4">
+          <button
+            ref={menuButtonRef}
+            type="button"
+            onClick={() => setMenuOpen(true)}
+            aria-label="Open menu"
+            aria-expanded={menuOpen}
+            className="rounded-md p-1.5 text-foreground transition-colors duration-[var(--motion-duration-hover)] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:hidden"
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
           <div className="min-w-0 flex-1 overflow-hidden">
-            <Breadcrumb items={breadcrumbItems} />
+            <div className="hidden sm:block">
+              <Breadcrumb items={breadcrumbItems} />
+            </div>
+            <p className="truncate text-label font-label text-foreground sm:hidden">{breadcrumbItems[breadcrumbItems.length - 1]?.label}</p>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             <EntitySelector />
 
             <Tooltip>
@@ -258,10 +289,42 @@ export function Shell() {
           </div>
         </header>
 
-        <main className="flex-1 p-6">
+        <main className="min-w-0 flex-1 p-3 sm:p-6">
           <Outlet />
         </main>
       </div>
+
+      <DialogPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay
+            className="fixed inset-0 z-50 bg-black/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 lg:hidden"
+            style={{ animationDuration: "var(--motion-duration-dialog)" }}
+          />
+          <DialogPrimitive.Content
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              menuButtonRef.current?.focus();
+            }}
+            className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col border-r border-border bg-card shadow-lg focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:slide-in-from-left data-[state=closed]:slide-out-to-left lg:hidden"
+            style={{ animationDuration: "var(--motion-duration-dialog)" }}
+          >
+            <div className="flex items-center justify-between border-b border-border px-3 py-3">
+              <div className="flex items-center gap-2">
+                <img src="/testron-logo.svg" alt="" className="h-8 w-auto" />
+                <DialogPrimitive.Title className="text-nav font-nav text-foreground">Testron ONE</DialogPrimitive.Title>
+              </div>
+              <DialogPrimitive.Close
+                aria-label="Close menu"
+                className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </DialogPrimitive.Close>
+            </div>
+            <NavList groups={groupedNav} collapsed={false} pathname={location.pathname} enquiryNew={enquiryCount.data?.new ?? 0} onNavigate={() => setMenuOpen(false)} label="Menu" />
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
 
       <Dialog
         open={logoutOpen}

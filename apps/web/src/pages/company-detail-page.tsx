@@ -93,12 +93,14 @@ function CompanyView({ company: c, entityId }: { company: CompanyDetail; entityI
       <Card>
         <CardHeading>Leads under this company ({c.leadCount})</CardHeading>
         {leads.data && leads.data.leads.length > 0 ? (
-          <table className="mt-2 w-full text-left text-table">
-            <thead className="text-label text-muted-foreground"><tr><th className="py-1">Lead</th><th>Status</th><th>Requirements</th><th>Owner</th><th>Created</th></tr></thead>
-            <tbody>{leads.data.leads.map((l) => (
-              <tr key={l.id} className="border-t border-border/60"><td className="py-1 font-mono text-label"><Link to={`/leads/${l.id}`} className="text-link-foreground hover:underline">{l.leadNumber}</Link></td><td><StatusBadge tone={LEAD_STATUS_TONE[l.status as LeadStatus] ?? "neutral"}>{LEAD_STATUS_LABELS[l.status as LeadStatus] ?? l.status}</StatusBadge></td><td>{l.requirementTypes.length ? <span className="flex flex-wrap gap-1">{l.requirementTypes.map((t) => <StatusBadge key={t} tone="neutral">{REQUIREMENT_TYPE_LABELS[t]}</StatusBadge>)}</span> : <span className="text-muted-foreground">Not set</span>}</td><td>{l.ownerName}</td><td>{new Date(l.createdAt).toLocaleDateString()}</td></tr>
-            ))}</tbody>
-          </table>
+          <div className="overflow-x-auto">
+            <table className="mt-2 w-full text-left text-table">
+              <thead className="text-label text-muted-foreground"><tr><th className="py-1">Lead</th><th>Status</th><th>Requirements</th><th>Owner</th><th>Created</th></tr></thead>
+              <tbody>{leads.data.leads.map((l) => (
+                <tr key={l.id} className="border-t border-border/60"><td className="py-1 font-mono text-label"><Link to={`/leads/${l.id}`} className="text-link-foreground hover:underline">{l.leadNumber}</Link></td><td><StatusBadge tone={LEAD_STATUS_TONE[l.status as LeadStatus] ?? "neutral"}>{LEAD_STATUS_LABELS[l.status as LeadStatus] ?? l.status}</StatusBadge></td><td>{l.requirementTypes.length ? <span className="flex flex-wrap gap-1">{l.requirementTypes.map((t) => <StatusBadge key={t} tone="neutral">{REQUIREMENT_TYPE_LABELS[t]}</StatusBadge>)}</span> : <span className="text-muted-foreground">Not set</span>}</td><td>{l.ownerName}</td><td>{new Date(l.createdAt).toLocaleDateString()}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
         ) : <p className="mt-2 text-table text-muted-foreground">{leads.isLoading ? "Loading…" : "No leads you can see under this company."}</p>}
       </Card>
 

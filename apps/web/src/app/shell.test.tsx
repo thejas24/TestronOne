@@ -44,6 +44,32 @@ function renderShell(user: ReturnType<typeof sessionUserFixture>) {
 }
 
 describe("Shell navigation", () => {
+  // SPEC-0009-ADD-001 R1: below 1024 px the same items open from a menu button.
+  it("menu button opens a panel with the same permission-filtered items and closes on navigation", async () => {
+    renderShell(sessionUserFixture({ role: "sales", modules: ["dashboard", "leads"] }));
+    await screen.findByText("dashboard-content");
+    const sidebar = screen.getByRole("navigation", { name: "Primary" });
+    const sidebarItems = within(sidebar).getAllByRole("link").map((a) => a.getAttribute("aria-label"));
+    await userEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    const panel = await screen.findByRole("navigation", { name: "Menu" });
+    expect(within(panel).getAllByRole("link").map((a) => a.getAttribute("aria-label"))).toEqual(sidebarItems);
+    expect(within(panel).queryByRole("link", { name: "Masters" })).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole("link", { name: "Leads" }));
+    expect(await screen.findByText("leads-coming-soon")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Menu" })).not.toBeInTheDocument());
+  });
+
+  it("menu closes with Escape and returns focus to the menu button", async () => {
+    renderShell(sessionUserFixture({ role: "admin", modules: ["dashboard"] }));
+    await screen.findByText("dashboard-content");
+    const button = screen.getByRole("button", { name: "Open menu" });
+    await userEvent.click(button);
+    await screen.findByRole("navigation", { name: "Menu" });
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("navigation", { name: "Menu" })).not.toBeInTheDocument());
+    expect(button).toHaveFocus();
+  });
+
   it("shows only the nav items the user's modules grant", async () => {
     renderShell(sessionUserFixture({ role: "admin", modules: ["dashboard"] }));
     await screen.findByText("dashboard-content");
