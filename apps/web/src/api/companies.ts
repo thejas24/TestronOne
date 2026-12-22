@@ -1,3 +1,4 @@
+import type { RequirementType } from "@testron/shared";
 import { apiRequest } from "./http";
 
 /** Mirrors apps/api/src/routes/companies.ts and masterLists.ts (SPEC-0017-ADD-001). */
@@ -14,7 +15,7 @@ export type CompanyDetail = CompanyListItem & {
   permissions: { canEdit: boolean; canChangeOwner: boolean; canArchive: boolean; canMerge: boolean };
 };
 export type DuplicateMatch = { id: number; reference: string; legalName: string; country: string; archived: boolean; tier: "strong" | "possible"; reasons: string[] };
-export type CompanyLead = { id: number; leadNumber: string; status: string; ownerId: number; ownerName: string; createdAt: string };
+export type CompanyLead = { id: number; leadNumber: string; status: string; ownerId: number; ownerName: string; createdAt: string; requirementTypes: RequirementType[] };
 export type MasterValue = { code: string; label: string; sortOrder: number; active: boolean };
 
 const q = (entityId: number, extra: Record<string, string | number | boolean | undefined> = {}) => {

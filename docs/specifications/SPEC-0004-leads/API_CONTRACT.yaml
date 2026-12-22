@@ -496,6 +496,200 @@
           }
         }
       }
+    },
+    "/api/leads/{id}/requirement-types": {
+      "patch": {
+        "operationId": "SPEC-0004-API-020",
+        "x-source": "apps/api/src/routes/leadWorkspaceRequirements.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/requirement-request": {
+      "post": {
+        "operationId": "SPEC-0004-API-021",
+        "x-source": "apps/api/src/routes/leadWorkspaceRequirements.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/requirement-request/reopen": {
+      "post": {
+        "operationId": "SPEC-0004-API-022",
+        "x-source": "apps/api/src/routes/leadWorkspaceRequirements.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/requirement-request/revoke": {
+      "post": {
+        "operationId": "SPEC-0004-API-023",
+        "x-source": "apps/api/src/routes/leadWorkspaceRequirements.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/leads/{id}/requirement-request/answers": {
+      "put": {
+        "operationId": "SPEC-0004-API-024",
+        "x-source": "apps/api/src/routes/leadWorkspaceRequirements.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/public/forms/{token}": {
+      "get": {
+        "operationId": "SPEC-0004-API-025",
+        "x-source": "apps/api/src/routes/publicForms.ts",
+        "x-guard-hints": [
+          "\"/forms\", (_req, res, next) => { res.setHeader(\"Cache-Control\", \"no-store\""
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "404": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      },
+      "put": {
+        "operationId": "SPEC-0004-API-026",
+        "x-source": "apps/api/src/routes/publicForms.ts",
+        "x-guard-hints": [
+          "\"/forms\", (_req, res, next) => { res.setHeader(\"Cache-Control\", \"no-store\""
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/public/forms/{token}/submit": {
+      "post": {
+        "operationId": "SPEC-0004-API-027",
+        "x-source": "apps/api/src/routes/publicForms.ts",
+        "x-guard-hints": [
+          "\"/forms\", (_req, res, next) => { res.setHeader(\"Cache-Control\", \"no-store\""
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
     }
   }
 }

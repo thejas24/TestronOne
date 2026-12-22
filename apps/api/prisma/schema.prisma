@@ -35,6 +35,7 @@ model Entity {
   leads                   Lead[]
   companies               Company[]
   enquiries               Enquiry[]
+  leadRequirementRequests LeadRequirementRequest[]
   userAccess              UserEntityAccess[]
   products                Product[]
   reminderDigestSends     ReminderDigestSend[]
@@ -309,6 +310,10 @@ model User {
   mustChangePassword      Boolean                             @default(false)
   createdAt               DateTime                            @default(now())
   updatedAt               DateTime                            @updatedAt
+  /// SPEC-0002-ADD-004: set when a Super Admin deletes a deactivated user. The row is kept
+  /// (history, leads and audit records still name the user); it is hidden from the user list,
+  /// can never sign in or be reactivated, and its email is released for reuse.
+  deletedAt               DateTime?
   leads                   Lead[]
   leadOpens               LeadOpen[]
   createdActivities       Activity[]                          @relation("ActivityCreator")
@@ -326,6 +331,7 @@ model User {
   assignedEnquiries       Enquiry[]                           @relation("EnquiryAssignedTo")
   contactedEnquiries      Enquiry[]                           @relation("EnquiryContactedBy")
   handledEnquiries        Enquiry[]                           @relation("EnquiryHandledBy")
+  requirementRequests     LeadRequirementRequest[]            @relation("RequirementRequestCreator")
 }
 
 /// SPEC-0002-ADD-002 (owner-approved 2026-12-22): append-only permission-change history.
@@ -622,9 +628,9 @@ model Enquiry {
 }
 
 model Lead {
-  id                       Int            @id @default(autoincrement())
+  id                       Int                      @id @default(autoincrement())
   entityId                 Int
-  entity                   Entity         @relation(fields: [entityId], references: [id])
+  entity                   Entity                   @relation(fields: [entityId], references: [id])
   /// CRM-P0-DB (DB-A, item 1): every qualified Lead requires a valid, active, same-entity
   /// Company — enforced at the database level, NOT NULL plus the compound FK below
   /// (entityId, companyId) against Company's own (entityId, id) key, not application-only.
@@ -636,8 +642,8 @@ model Lead {
   /// longer creates a Lead at all — it persists a minimal `Enquiry` instead, which has its
   /// own, optional, companyId. Synthetic fixtures create a real same-entity Company first.
   companyId                Int
-  company                  Company        @relation(fields: [entityId, companyId], references: [entityId, id])
-  leadNumber               String         @unique
+  company                  Company                  @relation(fields: [entityId, companyId], references: [entityId, id])
+  leadNumber               String                   @unique
   customerName             String
   companyName              String
   companyAddress           String
@@ -651,14 +657,14 @@ model Lead {
   website                  String
   industryType             String
   reference                String
-  status                   String         @default("new")
+  status                   String                   @default("new")
   ownerId                  Int
-  owner                    User           @relation(fields: [ownerId], references: [id])
+  owner                    User                     @relation(fields: [ownerId], references: [id])
   notes                    String?
   nextFollowUpAt           DateTime?
   followUpTimezone         String?
-  createdAt                DateTime       @default(now())
-  updatedAt                DateTime       @updatedAt
+  createdAt                DateTime                 @default(now())
+  updatedAt                DateTime                 @updatedAt
   openedAt                 DateTime?
   lostReason               String?
   lostReasonNotes          String?
@@ -670,6 +676,9 @@ model Lead {
   editAuditLogs            EditAuditLog[]
   quotations               Quotation[]
   qualifiesFromEnquiry     Enquiry?
+  /// SPEC-0004-ADD-002: ticked requirement-form types, a JSON text array of codes (machinery, spares, process_rd, service).
+  requirementTypes         String                   @default("[]")
+  requirementRequests      LeadRequirementRequest[]
 
   @@unique([entityId, id])
   @@index([status])
@@ -680,6 +689,32 @@ model Lead {
   @@index([entityId, nextFollowUpAt])
   @@index([companyName])
   @@index([customerName])
+}
+
+/// SPEC-0004-ADD-002: one customer requirements-form link per lead. Only the SHA-256 hash of the
+/// 32-byte random token is stored; the token itself is shown to staff once. Same-entity composite
+/// FK to Lead. At most one non-revoked request per lead is enforced in the route transaction.
+model LeadRequirementRequest {
+  id            Int       @id @default(autoincrement())
+  entityId      Int
+  entity        Entity    @relation(fields: [entityId], references: [id])
+  leadId        Int
+  lead          Lead      @relation(fields: [entityId, leadId], references: [entityId, id], onDelete: Restrict)
+  tokenHash     String    @unique
+  /// sent | in_progress | submitted | revoked
+  status        String    @default("sent")
+  /// Answers keyed by type code, then field id (see packages/shared requirementForms.ts).
+  answers       Json
+  expiresAt     DateTime
+  createdBy     Int
+  creator       User      @relation("RequirementRequestCreator", fields: [createdBy], references: [id])
+  createdAt     DateTime  @default(now())
+  firstOpenedAt DateTime?
+  submittedAt   DateTime?
+  updatedAt     DateTime  @updatedAt
+
+  @@index([leadId])
+  @@index([entityId, leadId])
 }
 
 /// One row per year, e.g. key "LD-2026", holding the last lead sequence issued.

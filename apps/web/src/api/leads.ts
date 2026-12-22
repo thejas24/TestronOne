@@ -21,7 +21,7 @@ export const createLead = (entityId: number, body: Record<string, unknown>) =>
   apiRequest<{ lead: { id: number; leadNumber: string } }>(`/api/leads?${q(entityId)}`, { method: "POST", body });
 
 /** SPEC-0004-ADD-001 A12-A15: list with company filter, detail with company, contact edit, company move. */
-export type LeadListFilters = { search?: string; status?: string; ownerId?: string; companyId?: number; page?: number };
+export type LeadListFilters = { search?: string; status?: string; ownerId?: string; requirementType?: string; companyId?: number; page?: number };
 export const fetchLeads = (entityId: number, f: LeadListFilters, signal?: AbortSignal) =>
   apiRequest<{ leads: Lead[]; total: number; page: number; perPage: number }>(`/api/leads?${q(entityId, f)}`, { signal });
 export const fetchLead = (entityId: number, id: number, signal?: AbortSignal) =>

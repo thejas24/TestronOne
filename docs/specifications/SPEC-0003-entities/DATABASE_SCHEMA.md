@@ -113,3 +113,5 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 Generated rows added for the new table and its relations; nothing above was changed.
 
 - permissionAuditLogs → PermissionAuditLog[] (SPEC-0002-TBL-003) 
+
+- leadRequirementRequests → LeadRequirementRequest[] (SPEC-0004-TBL-005) 

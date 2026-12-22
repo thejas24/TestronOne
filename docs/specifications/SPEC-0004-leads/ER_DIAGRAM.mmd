@@ -29,6 +29,7 @@ erDiagram
         String lostReasonNotes
         DateTime wonAt
         DateTime lostAt
+        String requirementTypes
     }
     Entity ||--o{ Lead : entity
     Company ||--o{ Lead : company
@@ -69,3 +70,20 @@ erDiagram
     }
     Lead ||--o{ LeadDocument : lead
     User ||--o{ LeadDocument : uploader
+    LeadRequirementRequest {
+        Int id PK
+        Int entityId
+        Int leadId
+        String tokenHash UK
+        String status
+        Json answers
+        DateTime expiresAt
+        Int createdBy
+        DateTime createdAt
+        DateTime firstOpenedAt
+        DateTime submittedAt
+        DateTime updatedAt
+    }
+    Entity ||--o{ LeadRequirementRequest : entity
+    Lead ||--o{ LeadRequirementRequest : lead
+    User ||--o{ LeadRequirementRequest : creator

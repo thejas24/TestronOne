@@ -254,6 +254,30 @@ describe("7. Module and role enforcement", () => {
     expect(res.status).toBe(403);
     expect(res.body.error).toBe("No entity access configured");
   });
+
+  it("dashboard requirement-form counts include only the active entity's leads", async () => {
+    const india = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.india } });
+    const agent = await loginAs(app, emailOf("superAdmin"));
+    const csrf = await refreshCsrfToken(agent);
+    await agent.post("/api/auth/entity").set("X-CSRF-Token", csrf).send({ entityId: ctx.entityIds.uae });
+    const before = await agent.get("/api/dashboard").query({ entityId: ctx.entityIds.uae });
+    expect(before.status).toBe(200);
+    const req = await prisma.leadRequirementRequest.create({
+      data: {
+        entityId: india.entityId, leadId: india.id, tokenHash: `dash-test-${Date.now()}`, status: "submitted",
+        answers: {}, expiresAt: new Date(Date.now() + 86_400_000), createdBy: ctx.userIds.superAdmin, submittedAt: new Date(),
+      },
+    });
+    try {
+      const uae = await agent.get("/api/dashboard").query({ entityId: ctx.entityIds.uae });
+      expect(uae.body.dashboard.requirementForms).toEqual(before.body.dashboard.requirementForms);
+      await agent.post("/api/auth/entity").set("X-CSRF-Token", await refreshCsrfToken(agent)).send({ entityId: ctx.entityIds.india });
+      const ind = await agent.get("/api/dashboard").query({ entityId: ctx.entityIds.india });
+      expect(ind.body.dashboard.requirementForms.submitted).toBeGreaterThanOrEqual(1);
+    } finally {
+      await prisma.leadRequirementRequest.delete({ where: { id: req.id } });
+    }
+  });
 });
 
 describe("8. Permission revocation during an active session (fresh-query verification)", () => {
@@ -421,6 +445,10 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
   async function activeAdminCount() {
     return prisma.user.count({ where: { role: "admin", active: true } });
   }
+  /** SPEC-0002-ADD-004: the "keep an administrator" invariant counts Admin and Super Admin. */
+  async function activeAdminTierCount() {
+    return prisma.user.count({ where: { role: { in: ["admin", "super_admin"] }, active: true } });
+  }
   async function activeSuperAdminCount() {
     return prisma.user.count({ where: { role: "super_admin", active: true } });
   }
@@ -475,10 +503,11 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
     await prisma.lead.update({ where: { id: ctx.leadIds.india }, data: { ownerId: ctx.userIds.adminIndia } });
   }
 
-  it("concurrent requests deactivating the last two active admins cannot both succeed (the P0-003 race)", async () => {
-    // Fixture has 3 active admins (adminUae, adminIndia, raceAdmin). Pin the pool to exactly 2
-    // active admins for this test, then fire two concurrent deactivations at both of them from
-    // the same super_admin actor — the exact TOCTOU shape the risk register documented.
+  // SPEC-0002-ADD-004 (owner decision 2026-12-22): active Super Admins count as administrators,
+  // so removing the last plain Admins is allowed while a Super Admin remains. The race protection
+  // itself is still exercised at the Super Admin tier (the mutual-deactivation test below), which
+  // is now the only way to reach the "no administrator left" boundary through the API.
+  it("concurrent deactivation of the last two plain admins both succeed while Super Admins remain, and at least one administrator stays active", async () => {
     await setActive(ctx.userIds.raceAdmin, false);
     try {
       expect(await activeAdminCount()).toBe(2);
@@ -490,11 +519,9 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
         patchActiveWithToken(actor, ctx.userIds.adminIndia, csrf),
       ]);
 
-      const statuses = [resA.status, resB.status].sort();
-      // Exactly one request may succeed; the invariant-violating one must be rejected, whichever
-      // request the race happens to let through first.
-      expect(statuses).toEqual([200, 400]);
-      expect(await activeAdminCount()).toBeGreaterThanOrEqual(1);
+      expect([resA.status, resB.status]).toEqual([200, 200]);
+      expect(await activeAdminCount()).toBe(0);
+      expect(await activeAdminTierCount()).toBeGreaterThanOrEqual(1);
     } finally {
       await setActive(ctx.userIds.adminUae, true);
       await setActive(ctx.userIds.adminIndia, true);
@@ -503,7 +530,7 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
     }
   });
 
-  it("concurrent requests demoting the last two active admins to a non-admin role cannot both succeed (the P0-003 race, role-demotion variant)", async () => {
+  it("concurrent demotion of the last two plain admins both succeed while Super Admins remain (role-demotion variant)", async () => {
     await setActive(ctx.userIds.raceAdmin, false);
     try {
       expect(await activeAdminCount()).toBe(2);
@@ -517,9 +544,8 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
         patchUserWithToken(actor, ctx.userIds.adminIndia, { name: india.name, email: india.email, role: "sales", active: true }, csrf),
       ]);
 
-      const statuses = [resA.status, resB.status].sort();
-      expect(statuses).toEqual([200, 400]);
-      expect(await activeAdminCount()).toBeGreaterThanOrEqual(1);
+      expect([resA.status, resB.status]).toEqual([200, 200]);
+      expect(await activeAdminTierCount()).toBeGreaterThanOrEqual(1);
     } finally {
       await restoreAdmin(ctx.userIds.adminUae);
       await restoreAdmin(ctx.userIds.adminIndia);
@@ -527,7 +553,7 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
     }
   });
 
-  it("a mixed concurrent pair — one deactivation, one demotion — targeting the last two active admins cannot both succeed (the P0-003 race, mixed variant)", async () => {
+  it("a mixed concurrent pair — one deactivation, one demotion — of the last two plain admins both succeed while Super Admins remain (mixed variant)", async () => {
     await setActive(ctx.userIds.raceAdmin, false);
     try {
       expect(await activeAdminCount()).toBe(2);
@@ -540,9 +566,8 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
         patchUserWithToken(actor, ctx.userIds.adminIndia, { name: india.name, email: india.email, role: "sales", active: true }, csrf),
       ]);
 
-      const statuses = [resA.status, resB.status].sort();
-      expect(statuses).toEqual([200, 400]);
-      expect(await activeAdminCount()).toBeGreaterThanOrEqual(1);
+      expect([resA.status, resB.status]).toEqual([200, 200]);
+      expect(await activeAdminTierCount()).toBeGreaterThanOrEqual(1);
     } finally {
       await restoreAdmin(ctx.userIds.adminUae);
       await restoreAdmin(ctx.userIds.adminIndia);
@@ -551,7 +576,7 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
     }
   });
 
-  it("sequential two-actor removal: the second of two individually-issued deactivations is blocked once only one active admin remains", async () => {
+  it("sequential removal: a Super Admin can deactivate the last remaining plain admin (the reported Supriya case)", async () => {
     await setActive(ctx.userIds.raceAdmin, false);
     try {
       expect(await activeAdminCount()).toBe(2);
@@ -562,9 +587,9 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
       expect(await activeAdminCount()).toBe(1);
 
       const second = await patchActive(actor, ctx.userIds.adminIndia);
-      expect(second.status).toBe(400);
-      expect(second.body.error).toBe("Cannot remove the last active admin.");
-      expect(await activeAdminCount()).toBe(1);
+      expect(second.status).toBe(200);
+      expect(await activeAdminCount()).toBe(0);
+      expect(await activeSuperAdminCount()).toBe(2);
     } finally {
       await setActive(ctx.userIds.adminUae, true);
       await setActive(ctx.userIds.adminIndia, true);
@@ -573,7 +598,7 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
     }
   });
 
-  it("denies demoting the last active admin to a non-admin role", async () => {
+  it("allows a Super Admin to demote the last plain admin to a non-admin role", async () => {
     await setActive(ctx.userIds.adminIndia, false);
     await setActive(ctx.userIds.raceAdmin, false);
     try {
@@ -588,11 +613,11 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
         active: true,
       });
 
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe("Cannot remove the last active admin.");
+      expect(res.status).toBe(200);
       const after = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminUae } });
-      expect(after.role).toBe("admin");
+      expect(after.role).toBe("sales");
     } finally {
+      await restoreAdmin(ctx.userIds.adminUae);
       await setActive(ctx.userIds.adminIndia, true);
       await setActive(ctx.userIds.raceAdmin, true);
     }
@@ -630,12 +655,67 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
     }
   });
 
-  it("user deletion is not a supported operation — no DELETE route exists for users, so it cannot bypass admin-removal protection", async () => {
+  // SPEC-0002-ADD-004: deleting a user (Super Admin only, deactivated users only).
+  it("DELETE refuses an active user: it must be deactivated first, and nothing changes", async () => {
     const actor = await loginAs(app, emailOf("superAdmin"));
     const csrf = await refreshCsrfToken(actor);
     const res = await actor.delete(`/api/users/${ctx.userIds.adminUae}`).set("X-CSRF-Token", csrf);
-    expect([404, 405]).toContain(res.status);
-    expect(await prisma.user.findUnique({ where: { id: ctx.userIds.adminUae } })).not.toBeNull();
+    expect(res.status).toBe(400);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminUae } });
+    expect(after.active).toBe(true);
+    expect(after.deletedAt).toBeNull();
+  });
+
+  it("DELETE is refused for an Admin actor, even on a deactivated Sales user they manage", async () => {
+    await setActive(ctx.userIds.salesUae, false);
+    try {
+      const actor = await loginAs(app, emailOf("adminUae"));
+      const csrf = await refreshCsrfToken(actor);
+      const res = await actor.delete(`/api/users/${ctx.userIds.salesUae}`).set("X-CSRF-Token", csrf);
+      expect(res.status).toBe(403);
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.salesUae } })).deletedAt).toBeNull();
+    } finally {
+      await setActive(ctx.userIds.salesUae, true);
+    }
+  });
+
+  it("a Super Admin deletes a deactivated user: hidden, email released, leads moved to the deleter with history kept, audited, and never reactivatable", async () => {
+    const uaeEntityId = (await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } })).entityId;
+    const doomed = await prisma.user.create({
+      data: { name: "Doomed Sales", email: "doomed.sales@test.local", password: "x", role: "sales", active: false },
+    });
+    await prisma.userEntityAccess.create({ data: { userId: doomed.id, entityId: uaeEntityId } });
+    const originalOwner = (await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } })).ownerId;
+    await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: doomed.id } });
+    try {
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const csrf = await refreshCsrfToken(actor);
+      const res = await actor.delete(`/api/users/${doomed.id}`).set("X-CSRF-Token", csrf);
+      expect(res.status).toBe(200);
+      expect(res.body.leadsMoved).toBe(1);
+
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: doomed.id } });
+      expect(after.deletedAt).not.toBeNull();
+      expect(after.active).toBe(false);
+      expect(after.email).not.toBe("doomed.sales@test.local");
+
+      const lead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+      expect(lead.ownerId).toBe(ctx.userIds.superAdmin);
+      const note = await prisma.activity.findFirst({ where: { leadId: ctx.leadIds.uae }, orderBy: { id: "desc" } });
+      expect(note?.summary).toContain("Doomed Sales");
+
+      const audit = await prisma.permissionAuditLog.findFirst({ where: { targetUserId: doomed.id, subject: "account deleted" } });
+      expect(audit?.actorUserId).toBe(ctx.userIds.superAdmin);
+
+      const list = await actor.get("/api/users");
+      expect(list.body.users.some((u: { id: number }) => u.id === doomed.id)).toBe(false);
+      const reactivate = await actor.patch(`/api/users/${doomed.id}/active`).set("X-CSRF-Token", await refreshCsrfToken(actor)).send({});
+      expect(reactivate.status).toBe(404);
+      const again = await actor.delete(`/api/users/${doomed.id}`).set("X-CSRF-Token", await refreshCsrfToken(actor));
+      expect(again.status).toBe(404);
+    } finally {
+      await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: originalOwner } });
+    }
   });
 
   it("legitimate admin removal still succeeds while other active admins remain (regression)", async () => {
@@ -659,23 +739,19 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
   });
 
   it("a blocked administrative-removal attempt leaves the target's role, active flag and grants unchanged", async () => {
-    await setActive(ctx.userIds.raceAdmin, false);
-    await setActive(ctx.userIds.adminUae, false);
-    try {
-      expect(await activeAdminCount()).toBe(1);
-      const actor = await loginAs(app, emailOf("superAdmin"));
+    // SPEC-0002-ADD-004: removing the last plain admin is no longer blocked while Super Admins
+    // remain, so the blocked case used here is an Admin actor trying to deactivate a peer Admin.
+    {
+      const actor = await loginAs(app, emailOf("adminUae"));
       const grantsBefore = await prisma.userEntityAccess.count({ where: { userId: ctx.userIds.adminIndia } });
 
       const blocked = await patchActive(actor, ctx.userIds.adminIndia);
-      expect(blocked.status).toBe(400);
+      expect([403, 404]).toContain(blocked.status);
 
       const after = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminIndia } });
       expect(after.active).toBe(true);
       expect(after.role).toBe("admin");
       expect(await prisma.userEntityAccess.count({ where: { userId: ctx.userIds.adminIndia } })).toBe(grantsBefore);
-    } finally {
-      await setActive(ctx.userIds.adminUae, true);
-      await setActive(ctx.userIds.raceAdmin, true);
     }
   });
 
@@ -701,7 +777,10 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
   // lead-reassignment step each deactivation performs. These cases check what happens to that
   // lead ownership specifically for whichever request the atomic admin-tier guard *rejects*.
 
-  it("REPRODUCTION: a deactivation rejected by the atomic admin-tier guard must not leave its lead reassigned", async () => {
+  // SPEC-0002-ADD-004: with Super Admins active the plain-admin race no longer has a losing side,
+  // so this now checks both concurrent deactivations reassign their own leads correctly. The
+  // all-or-nothing rollback of a failed reassignment is covered by the safety check further below.
+  it("concurrent deactivations of two admins each reassign their own open lead to the chosen owner", async () => {
     await setActive(ctx.userIds.raceAdmin, false);
     const originalUaeOwner = (await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } })).ownerId;
     const originalIndiaOwner = (await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.india } })).ownerId;
@@ -715,22 +794,9 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
         patchActiveWithToken(actor, ctx.userIds.adminIndia, csrf),
       ]);
 
-      const statuses = [resA.status, resB.status].sort();
-      expect(statuses).toEqual([200, 400]);
-
-      const rejectedIsUae = resA.status === 400;
-      const rejectedLeadId = rejectedIsUae ? ctx.leadIds.uae : ctx.leadIds.india;
-      const rejectedOriginalOwner = rejectedIsUae ? originalUaeOwner : originalIndiaOwner;
-      const acceptedLeadId = rejectedIsUae ? ctx.leadIds.india : ctx.leadIds.uae;
-
-      const rejectedLead = await prisma.lead.findUniqueOrThrow({ where: { id: rejectedLeadId } });
-      // The core assertion: the deactivation that the atomic guard rejected (400) must not have
-      // had its lead reassigned — reassignment and the admin-tier change must succeed or fail together.
-      expect(rejectedLead.ownerId).toBe(rejectedOriginalOwner);
-
-      const acceptedLead = await prisma.lead.findUniqueOrThrow({ where: { id: acceptedLeadId } });
-      // The accepted (200) deactivation's lead reassignment must still have gone through as normal.
-      expect(acceptedLead.ownerId).not.toBe(rejectedIsUae ? originalIndiaOwner : originalUaeOwner);
+      expect([resA.status, resB.status]).toEqual([200, 200]);
+      expect((await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } })).ownerId).toBe(ctx.userIds.salesUae);
+      expect((await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.india } })).ownerId).toBe(ctx.userIds.salesIndia);
     } finally {
       // Restore lead ownership regardless of which side effects landed, then restore admin state.
       await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: originalUaeOwner } });
@@ -4668,5 +4734,164 @@ describe("SPEC-0002 users management (ADD-003)", () => {
     expect(await bcrypt.compare(temp, row.password)).toBe(true);
     // restore the shared fixture password and flag so later tests are unaffected
     await prisma.user.update({ where: { id: target.id }, data: { password: target.password, mustChangePassword: target.mustChangePassword } });
+  }, 60_000);
+});
+
+describe("SPEC-0004-ADD-002 lead requirement types and customer requirements form", () => {
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["adminUae", "adminIndia", "salesUae", "salesIndia"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+    await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: ctx.userIds.adminUae, requirementTypes: "[]" } });
+    await prisma.leadRequirementRequest.deleteMany({ where: { leadId: ctx.leadIds.uae } });
+  });
+
+  async function staff(who: PersonaKey, method: "get" | "post" | "patch" | "put", leadId: number, path: string, body?: Record<string, unknown>) {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    const entityId = await currentEntityId(agent);
+    const req = agent[method](`/api/leads/${leadId}${path}`).query({ entityId }).set("X-CSRF-Token", csrf);
+    return body ? req.send(body) : req;
+  }
+  const lead = () => ctx.leadIds.uae;
+  let token = "";
+  const GENERIC = "This link is no longer available. Please contact Testron for a new one.";
+
+  it("types: only the ticked, known codes are saved, and other entities or non-owners are refused", async () => {
+    const bad = await staff("adminUae", "patch", lead(), "/requirement-types", { types: ["machinery", "bogus"] });
+    expect(bad.status).toBe(400);
+    const none = await staff("adminUae", "post", lead(), "/requirement-request");
+    expect(none.status).toBe(409);
+    const ok = await staff("adminUae", "patch", lead(), "/requirement-types", { types: ["spares", "machinery"] });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.lead.requirementTypes).toEqual(["machinery", "spares"]);
+    expect((await staff("adminIndia", "patch", lead(), "/requirement-types", { types: ["service"] })).status).toBeGreaterThanOrEqual(403);
+    expect((await staff("salesIndia", "patch", lead(), "/requirement-types", { types: ["service"] })).status).toBeGreaterThanOrEqual(403);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: lead() } })).requirementTypes).toBe('["machinery","spares"]');
+    const activity = await prisma.activity.findFirst({ where: { leadId: lead(), summary: { contains: "Requirement types changed" } } });
+    expect(activity).not.toBeNull();
+  }, 120_000);
+
+  it("link: created once, token returned once, only its hash is stored", async () => {
+    const res = await staff("adminUae", "post", lead(), "/requirement-request");
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.headers["cache-control"]).toContain("no-store");
+    token = res.body.token as string;
+    expect(token.length).toBeGreaterThanOrEqual(40);
+    expect(res.body.lead.requirement.status).toBe("sent");
+    const row = await prisma.leadRequirementRequest.findFirstOrThrow({ where: { leadId: lead() } });
+    expect(row.tokenHash).not.toBe(token);
+    expect(row.tokenHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(row)).not.toContain(token);
+    expect((await staff("adminUae", "post", lead(), "/requirement-request")).status).toBe(409);
+    const again = await staff("adminUae", "get", lead(), "");
+    expect(JSON.stringify(again.body)).not.toContain(token);
+  }, 120_000);
+
+  it("public: GET shows only the ticked forms with pre-filled section 01, with no-store and no-referrer", async () => {
+    const res = await request(app).get(`/api/public/forms/${token}`);
+    expect(res.status).toBe(200);
+    expect(res.headers["cache-control"]).toContain("no-store");
+    expect(res.headers["referrer-policy"]).toBe("no-referrer");
+    expect(res.body.form.types).toEqual(["machinery", "spares"]);
+    expect(res.body.form.answers.machinery["company-name"]).toBeTruthy();
+    expect(res.body.form.answers.service).toBeUndefined();
+    expect(JSON.stringify(res.body)).not.toContain("tokenHash");
+    expect((await prisma.leadRequirementRequest.findFirstOrThrow({ where: { leadId: lead() } })).firstOpenedAt).not.toBeNull();
+  });
+
+  it("public: unknown, malformed and revoked tokens get one identical generic refusal", async () => {
+    const unknown = await request(app).get("/api/public/forms/" + "A".repeat(43));
+    const short = await request(app).get("/api/public/forms/abc");
+    expect(unknown.status).toBe(404);
+    expect(short.status).toBe(404);
+    expect(unknown.body.error).toBe(GENERIC);
+    expect(short.body).toEqual(unknown.body);
+    const put = await request(app).put("/api/public/forms/" + "B".repeat(43)).send({ answers: {} });
+    expect(put.status).toBe(404);
+    expect(put.body).toEqual(unknown.body);
+  });
+
+  it("public: draft saves validate against the ticked types and field definitions", async () => {
+    const put = (answers: unknown) => request(app).put(`/api/public/forms/${token}`).send({ answers });
+    const ok = await put({ machinery: { "company-name": "Acme Polymers", "target-output-kg-hr": "500" } });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.status).toBe("in_progress");
+    expect((await put({ machinery: { "no-such-field": "x" } })).status).toBe(400);
+    expect((await put({ service: { "equipment-type": "x" } })).status).toBe(400);
+    expect((await put({ machinery: { "company-name": "x".repeat(1001) } })).status).toBe(400);
+    expect((await put({ machinery: { "company-name": ["not", "text"] } })).status).toBe(400);
+    expect((await request(app).put(`/api/public/forms/${token}`).set("Content-Type", "application/json").send('{"answers":{"__proto__":{"a":1}}}')).status).toBe(400);
+    expect((await put({ machinery: { "company-name": "y".repeat(900) }, spares: Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`k${i}`, "z".repeat(900)])) })).status).toBe(400);
+    const row = await prisma.leadRequirementRequest.findFirstOrThrow({ where: { leadId: lead() } });
+    expect((row.answers as Record<string, Record<string, string>>).machinery["company-name"]).toBe("Acme Polymers");
+    expect(JSON.stringify(row.answers)).not.toContain("no-such-field");
+  });
+
+  it("public: unticking a type keeps its answers but hides the tab; ticking adds a tab", async () => {
+    await request(app).put(`/api/public/forms/${token}`).send({ answers: { spares: { "company-name": "Spare Co" } } });
+    expect((await staff("adminUae", "patch", lead(), "/requirement-types", { types: ["machinery"] })).status).toBe(200);
+    const hidden = await request(app).get(`/api/public/forms/${token}`);
+    expect(hidden.body.form.types).toEqual(["machinery"]);
+    expect(hidden.body.form.answers.spares).toBeUndefined();
+    const staffView = await staff("adminUae", "get", lead(), "");
+    expect(staffView.body.lead.requirement.answers.spares["company-name"]).toBe("Spare Co");
+    expect((await staff("adminUae", "patch", lead(), "/requirement-types", { types: ["machinery", "service"] })).status).toBe(200);
+    const added = await request(app).get(`/api/public/forms/${token}`);
+    expect(added.body.form.types).toEqual(["machinery", "service"]);
+  }, 120_000);
+
+  it("submit locks the form; staff reopen restores editing; staff can enter answers", async () => {
+    const submit = await request(app).post(`/api/public/forms/${token}/submit`).send({ answers: { machinery: { "target-output-kg-hr": "750" } } });
+    expect(submit.status, JSON.stringify(submit.body)).toBe(200);
+    expect(submit.body.status).toBe("submitted");
+    const locked = await request(app).put(`/api/public/forms/${token}`).send({ answers: { machinery: { "company-name": "Changed" } } });
+    expect(locked.status).toBe(404);
+    expect((await request(app).get(`/api/public/forms/${token}`)).body.form.readOnly).toBe(true);
+    const staffView = await staff("adminUae", "get", lead(), "");
+    expect(staffView.body.lead.requirement.status).toBe("submitted");
+    expect(staffView.body.lead.requirement.answers.machinery["target-output-kg-hr"]).toBe("750");
+    const reopened = await staff("adminUae", "post", lead(), "/requirement-request/reopen");
+    expect(reopened.status).toBe(200);
+    expect(reopened.body.lead.requirement.status).toBe("in_progress");
+    expect((await request(app).put(`/api/public/forms/${token}`).send({ answers: { machinery: { "company-name": "Back" } } })).status).toBe(200);
+    const entered = await staff("adminUae", "put", lead(), "/requirement-request/answers", { answers: { machinery: { "project-location": "Dubai" } } });
+    expect(entered.status, JSON.stringify(entered.body)).toBe(200);
+    expect(entered.body.lead.requirement.answers.machinery["project-location"]).toBe("Dubai");
+    expect((await staff("adminUae", "put", lead(), "/requirement-request/answers", { answers: { spares: { "company-name": "x" } } })).status).toBe(400);
+    expect((await staff("adminIndia", "put", lead(), "/requirement-request/answers", { answers: { machinery: { "project-location": "x" } } })).status).toBeGreaterThanOrEqual(403);
+  }, 180_000);
+
+  it("expired and revoked links are refused identically; a new link can then be created", async () => {
+    await prisma.leadRequirementRequest.updateMany({ where: { leadId: lead() }, data: { expiresAt: new Date(Date.now() - 1000) } });
+    const expired = await request(app).get(`/api/public/forms/${token}`);
+    expect(expired.status).toBe(404);
+    expect(expired.body.error).toBe(GENERIC);
+    expect((await staff("adminUae", "get", lead(), "")).body.lead.requirement.status).toBe("expired");
+    const reopened = await staff("adminUae", "post", lead(), "/requirement-request/reopen");
+    expect(reopened.status).toBe(200);
+    expect((await request(app).get(`/api/public/forms/${token}`)).status).toBe(200);
+    expect((await staff("adminUae", "post", lead(), "/requirement-request/revoke")).status).toBe(200);
+    const revoked = await request(app).get(`/api/public/forms/${token}`);
+    expect(revoked.status).toBe(404);
+    expect(revoked.body.error).toBe(GENERIC);
+    const fresh = await staff("adminUae", "post", lead(), "/requirement-request");
+    expect(fresh.status).toBe(200);
+    expect(fresh.body.token).not.toBe(token);
+    expect(fresh.body.lead.requirement.status).toBe("sent");
+  }, 180_000);
+
+  it("list filter returns only leads with the requested type and rejects unknown codes", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const entityId = await currentEntityId(agent);
+    const hit = await agent.get("/api/leads").query({ entityId, requirementType: "machinery" });
+    expect(hit.status).toBe(200);
+    expect(hit.body.leads.map((l: { id: number }) => l.id)).toContain(lead());
+    expect(hit.body.leads.every((l: { requirementTypes: string[] }) => l.requirementTypes.includes("machinery"))).toBe(true);
+    expect((await agent.get("/api/leads").query({ entityId, requirementType: "bogus" })).status).toBe(400);
   }, 60_000);
 });

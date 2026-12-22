@@ -3,8 +3,11 @@ import { prisma } from "./prisma.js";
 
 type DbClient = typeof prisma | Prisma.TransactionClient;
 
+/** SPEC-0002-ADD-004 (owner decision 2026-12-22): an active Super Admin counts as an
+ *  administrator, so the last plain Admin can be deactivated while a Super Admin remains.
+ *  The last active Super Admin is still protected separately below. */
 async function activeAdminCount() {
-  return prisma.user.count({ where: { role: "admin", active: true } });
+  return prisma.user.count({ where: { role: { in: ["admin", "super_admin"] }, active: true } });
 }
 
 async function activeSuperAdminCount() {
@@ -40,7 +43,7 @@ export async function applyAdminTierChange(
       AND NOT (
         "role" = 'admin'
         AND (${nextRole} != 'admin' OR ${nextActiveInt} = 0)
-        AND (SELECT COUNT(*) FROM "User" WHERE "role" = 'admin' AND "active" = 1 AND "id" != ${id}) = 0
+        AND (SELECT COUNT(*) FROM "User" WHERE "role" IN ('admin', 'super_admin') AND "active" = 1 AND "id" != ${id}) = 0
       )
       AND NOT (
         "role" = 'super_admin'

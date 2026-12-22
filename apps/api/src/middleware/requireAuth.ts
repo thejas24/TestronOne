@@ -10,7 +10,7 @@ export const requireAuth: RequestHandler = async (req, res, next) => {
   }
 
   const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user || !user.active) {
+  if (!user || !user.active || user.deletedAt) {
     req.session.destroy(() => {
       res.status(401).json({ error: "Unauthorized" });
     });

@@ -145,3 +145,23 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - SPEC-0004-REL-010 uploader → User (SPEC-0002-TBL-001) @relation(fields: [uploadedBy], references: [id])
 
 - Constraint: @@index([leadId])
+
+|SPEC-0004-TBL-001-COL-030|requirementTypes|String|@default("[]")|
+- requirementRequests → LeadRequirementRequest[] (SPEC-0004-TBL-005) 
+## SPEC-0004-TBL-005 · LeadRequirementRequest
+|SPEC-0004-TBL-005-COL-001|id|Int|@id @default(autoincrement())|
+|SPEC-0004-TBL-005-COL-002|entityId|Int||
+|SPEC-0004-TBL-005-COL-003|leadId|Int||
+|SPEC-0004-TBL-005-COL-004|tokenHash|String|@unique|
+|SPEC-0004-TBL-005-COL-005|status|String|@default("sent")|
+|SPEC-0004-TBL-005-COL-006|answers|Json||
+|SPEC-0004-TBL-005-COL-007|expiresAt|DateTime||
+|SPEC-0004-TBL-005-COL-008|createdBy|Int||
+|SPEC-0004-TBL-005-COL-009|createdAt|DateTime|@default(now())|
+|SPEC-0004-TBL-005-COL-010|firstOpenedAt|DateTime?||
+|SPEC-0004-TBL-005-COL-011|submittedAt|DateTime?||
+|SPEC-0004-TBL-005-COL-012|updatedAt|DateTime|@updatedAt|
+- SPEC-0004-REL-011 entity → Entity (SPEC-0003-TBL-001) @relation(fields: [entityId], references: [id])
+- SPEC-0004-REL-012 lead → Lead (SPEC-0004-TBL-001) @relation(fields: [entityId, leadId], references: [entityId, id], onDelete: Restrict)
+- SPEC-0004-REL-013 creator → User (SPEC-0002-TBL-001) @relation("RequirementRequestCreator", fields: [createdBy], references: [id])
+- Constraint: @@index([entityId, leadId])

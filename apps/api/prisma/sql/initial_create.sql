@@ -5,7 +5,7 @@
 -- crm_p0_db_initial_constraints.sql (partial indexes + triggers Prisma cannot express) +
 -- numbering_allocation_immutability.sql (append-only protection, DB-C01 §6).
 --
--- Generated: 2026-12-22T12:54:56Z from Prisma 6.19.3.
+-- Generated: 2026-12-22T18:06:17Z from Prisma 6.19.3.
 
 -- CreateTable
 CREATE TABLE "Session" (
@@ -193,7 +193,8 @@ CREATE TABLE "User" (
     "active" BOOLEAN NOT NULL DEFAULT true,
     "mustChangePassword" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" DATETIME NOT NULL
+    "updatedAt" DATETIME NOT NULL,
+    "deletedAt" DATETIME
 );
 
 -- CreateTable
@@ -411,9 +412,29 @@ CREATE TABLE "Lead" (
     "lostReasonNotes" TEXT,
     "wonAt" DATETIME,
     "lostAt" DATETIME,
+    "requirementTypes" TEXT NOT NULL DEFAULT '[]',
     CONSTRAINT "Lead_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "Lead_entityId_companyId_fkey" FOREIGN KEY ("entityId", "companyId") REFERENCES "Company" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "Lead_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "LeadRequirementRequest" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "leadId" INTEGER NOT NULL,
+    "tokenHash" TEXT NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'sent',
+    "answers" JSONB NOT NULL,
+    "expiresAt" DATETIME NOT NULL,
+    "createdBy" INTEGER NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "firstOpenedAt" DATETIME,
+    "submittedAt" DATETIME,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "LeadRequirementRequest_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "LeadRequirementRequest_entityId_leadId_fkey" FOREIGN KEY ("entityId", "leadId") REFERENCES "Lead" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "LeadRequirementRequest_createdBy_fkey" FOREIGN KEY ("createdBy") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -780,6 +801,15 @@ CREATE INDEX "Lead_customerName_idx" ON "Lead"("customerName");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Lead_entityId_id_key" ON "Lead"("entityId", "id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "LeadRequirementRequest_tokenHash_key" ON "LeadRequirementRequest"("tokenHash");
+
+-- CreateIndex
+CREATE INDEX "LeadRequirementRequest_leadId_idx" ON "LeadRequirementRequest"("leadId");
+
+-- CreateIndex
+CREATE INDEX "LeadRequirementRequest_entityId_leadId_idx" ON "LeadRequirementRequest"("entityId", "leadId");
 
 -- CreateIndex
 CREATE INDEX "LeadOpen_userId_idx" ON "LeadOpen"("userId");

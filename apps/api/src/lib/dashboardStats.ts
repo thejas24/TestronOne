@@ -3,10 +3,12 @@ import {
   LEAD_STATUSES,
   isActivityType,
   type DashboardActivity,
+  type DashboardRequirementForms,
   type DashboardStats,
   type PublicUser,
   type StatusCount,
 } from "@testron/shared";
+import type { Prisma } from "@prisma/client";
 import { leadListInclude, visibleLeadWhere } from "./leadAccess.js";
 import { pipelineValueReport } from "./pipelineValue.js";
 import { prisma } from "./prisma.js";
@@ -88,6 +90,7 @@ export async function dashboardStats(
     })(),
     pipelineValueReport(user, activeEntityId, null, timezone),
   ]);
+  const requirementForms = await requirementFormCounts(where);
 
   const statusTotals = new Map(statusGroups.map((row) => [row.status, row._count._all]));
   const leadsByStatus: StatusCount[] = LEAD_STATUSES.map((status) => ({
@@ -153,5 +156,31 @@ export async function dashboardStats(
       openPipelineValue: pipelineValue.openPipelineValue,
       weightedForecast: pipelineValue.weightedForecast,
     },
+    requirementForms,
   };
+}
+
+/** Requirement link counts, limited to leads the user can see (same `where` as every other
+ *  dashboard figure, so entity isolation and Sales-sees-own-leads apply unchanged). A lead has at
+ *  most one non-revoked link, so counting links counts leads. */
+async function requirementFormCounts(where: Prisma.LeadWhereInput): Promise<DashboardRequirementForms> {
+  const now = new Date();
+  const live = { lead: where, status: { not: "revoked" } };
+  const [sent, inProgress, submitted, expired, awaitingLink] = await Promise.all([
+    prisma.leadRequirementRequest.count({ where: { ...live, status: "sent", expiresAt: { gte: now } } }),
+    prisma.leadRequirementRequest.count({ where: { ...live, status: "in_progress", expiresAt: { gte: now } } }),
+    prisma.leadRequirementRequest.count({ where: { ...live, status: "submitted" } }),
+    prisma.leadRequirementRequest.count({ where: { ...live, status: { in: ["sent", "in_progress"] }, expiresAt: { lt: now } } }),
+    prisma.lead.count({
+      where: {
+        AND: [
+          where,
+          { status: { notIn: [...TERMINAL] } },
+          { requirementTypes: { not: "[]" } },
+          { requirementRequests: { none: { status: { not: "revoked" } } } },
+        ],
+      },
+    }),
+  ]);
+  return { awaitingLink, sent, inProgress, submitted, expired };
 }

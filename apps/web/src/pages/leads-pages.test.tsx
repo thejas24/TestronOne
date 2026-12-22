@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const company = { id: 5, reference: "TE-UAE-CMP-000005", legalName: "Alfa Plast LLC", country: "United Arab Emirates", archived: false };
 const lead = { id: 7, leadNumber: "TE-1", companyId: 5, company, customerName: "Acme", companyName: "Alfa Plast LLC", companyAddress: "Plot 1", city: "Dubai", state: "Dubai", country: "United Arab Emirates",
-  contactPerson: "Jo", contactPersonDesignation: "", email: "jo@example.com", phone: "1", status: "new", allowedTransitions: ["contacted", "lost"], ownerId: 1, owner: { id: 1, name: "Owner One" }, createdAt: "2026-12-01T00:00:00Z", activities: [], documents: [{ id: 3, originalName: "quote.pdf", description: "Rev A", mimeType: "application/pdf", size: 2048, createdAt: "2026-12-02T00:00:00Z", uploader: { id: 1, name: "Owner One" } }], nextFollowUpAt: null };
+  contactPerson: "Jo", contactPersonDesignation: "", email: "jo@example.com", phone: "1", status: "new", allowedTransitions: ["contacted", "lost"], ownerId: 1, owner: { id: 1, name: "Owner One" }, createdAt: "2026-12-01T00:00:00Z", activities: [], requirementTypes: [], requirement: { status: "not_sent", expiresAt: null, firstOpenedAt: null, submittedAt: null, updatedAt: null, answers: {} }, documents: [{ id: 3, originalName: "quote.pdf", description: "Rev A", mimeType: "application/pdf", size: 2048, createdAt: "2026-12-02T00:00:00Z", uploader: { id: 1, name: "Owner One" } }], nextFollowUpAt: null };
 
 function stub(role: string, calls: { url: string; body?: string }[] = []) {
   vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {

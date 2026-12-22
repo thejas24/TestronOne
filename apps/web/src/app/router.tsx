@@ -3,7 +3,7 @@ import { createBrowserRouter, type RouteObject } from "react-router";
 import type { ReactNode } from "react";
 import { ProtectedRoute } from "./protected-route";
 import { lazy, Suspense } from "react";
-import { COMPANIES_ITEM, ENQUIRIES_ITEM, LEADS_PATH, NAV_ITEMS, NEW_LEAD_PATH, USERS_PATH, type NavItem } from "./nav-config";
+import { COMPANIES_ITEM, ENQUIRIES_ITEM, LEADS_PATH, NAV_ITEMS, NEW_LEAD_PATH, PUBLIC_FORM_PATH, USERS_PATH, type NavItem } from "./nav-config";
 import { usePermissions } from "@/context/use-permissions";
 import { RouteErrorBoundary, RouteFallback } from "./route-boundary";
 
@@ -16,6 +16,7 @@ import { RouteErrorBoundary, RouteFallback } from "./route-boundary";
 // splitting introduces no risk of showing authenticated content before authorization is
 // established — the lazy import is only triggered once `ProtectedRoute` actually returns
 // `children` to render.
+const PublicFormPage = lazy(() => import("@/pages/public-form-page").then((m) => ({ default: m.PublicFormPage })));
 const LoginPage = lazy(() => import("@/pages/login-page").then((m) => ({ default: m.LoginPage })));
 const ForgotPasswordPage = lazy(() =>
   import("@/pages/forgot-password-page").then((m) => ({ default: m.ForgotPasswordPage })),
@@ -34,6 +35,7 @@ const EnquiriesPage = lazy(() => import("@/pages/enquiries-page").then((m) => ({
 const EnquiryDetailPage = lazy(() => import("@/pages/enquiry-detail-page").then((m) => ({ default: m.EnquiryDetailPage })));
 const NewLeadPage = lazy(() => import("@/pages/new-lead-page").then((m) => ({ default: m.NewLeadPage })));
 const ProfilePage = lazy(() => import("@/pages/profile-page").then((m) => ({ default: m.ProfilePage })));
+const NotFoundPage = lazy(() => import("@/pages/not-found-page").then((m) => ({ default: m.NotFoundPage })));
 const ComingSoonPage = lazy(() => import("@/pages/coming-soon-page").then((m) => ({ default: m.ComingSoonPage })));
 
 function routeElement(label: string, children: ReactNode) {
@@ -118,6 +120,7 @@ if (import.meta.env.DEV) {
 // stays unreachable, by sidebar filtering and by ModuleRoute on direct URL navigation.
 export const router = createBrowserRouter([
   ...devOnlyRoutes,
+  { path: PUBLIC_FORM_PATH, element: routeElement("Loading your form…", <PublicFormPage />) },
   { path: "/login", element: routeElement("Loading sign-in…", <LoginPage />) },
   { path: "/forgot-password", element: routeElement("Loading…", <ForgotPasswordPage />) },
   {
@@ -153,6 +156,7 @@ export const router = createBrowserRouter([
       { path: LEADS_PATH, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading leads…", <LeadsPage />)}</ModuleRoute> },
       { path: `${LEADS_PATH}/:id`, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading lead…", <LeadDetailPage />)}</ModuleRoute> },
       { path: NEW_LEAD_PATH, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading…", <NewLeadPage />)}</ModuleRoute> },
+      { path: "*", element: routeElement("Loading…", <NotFoundPage />) },
     ],
   },
 ]);

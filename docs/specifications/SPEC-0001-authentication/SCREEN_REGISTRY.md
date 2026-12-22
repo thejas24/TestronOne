@@ -97,6 +97,7 @@ Open questions (kept open, not decided by this revision):
 |SPEC-0001.001.005|SCR-002 email|API-005 email|RULE-009, RULE-010|SPEC-0002 User.password, User.mustChangePassword|Email format. Limiter 5 per 15 minutes per IP|None (OQ-012)|
 |SPEC-0001.001.006|SCR-003 current, new, confirm password|API-006 currentPassword, newPassword, newPasswordConfirm|RULE-011, RULE-012|SPEC-0002 User.password, User.mustChangePassword|Minimum 8, match, current verified|TC-003, TC-001|
 |SPEC-0001.001.007|/profile name, job title (SPEC-0002-SCR-001)|API-006 name, jobTitle|RULE-012|SPEC-0002 User.name, User.jobTitle|Name 1 to 255, job title up to 255|SPEC-0002-TC-001|
+|SPEC-0001-SCR-004|*|Route present|Review|Review|Pending|
 
 ## Automated test references
 
@@ -124,6 +125,7 @@ Related coverage registered elsewhere (not re-registered here): the entity-isola
 |CHG-000001|2026-12-19 / Codex|SPEC-0001 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
 |CHG-000003|2026-12-19 / Codex|SPEC-0001 quality|Register existing test suites|[Checks](../SESSION_HANDOVER.md)|Owner requested quality maintenance|No functional version change|
 |CHG-000004|2026-12-19 / Claude|SPEC-0001 documentation (no application code)|Inventory only → source-verified baseline: scope and boundaries, 12 rules, per-layer status, field mappings, 12 open questions, contract review notes and added error responses|This file and API_CONTRACT.yaml. Source read: apps/api/src/routes/auth.ts and the files listed in Scope|Owner instruction 2026-12-19: authentication approved, record completed items, keep the rest as open questions|Module, API and schema 0.1.0. Not committed|
+|CHG-000022|2026-12-22 / Claude|SPEC-0001 frontend shell (SCR-004 `*`), SPEC-0004 lead lists, SPEC-0004-SCR-005 public form|Browser-test fixes: React Router developer error page → "Page not found" with Back to dashboard (catch-all route `*`); breadcrumb "Page" → section link plus Lead/Company/Enquiry/New lead; public /form/:token no longer calls /api/auth/me, so it sets no session or CSRF cookie; Leads list and company leads table show status badges instead of plain text or raw codes|router.tsx, shell.tsx, pages/not-found-page.tsx, session-context.tsx, leads-page.tsx, company-detail-page.tsx; web 123/123, typecheck and build clean, verified in Chrome|Owner: "Go ahead with your recommended small fixes first" (2026-12-22)|Uncommitted|
 
 ## Versions and acceptance
 

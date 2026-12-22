@@ -18,11 +18,13 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { Cell, Pie, PieChart } from "recharts";
-import type { ActivityType, Lead, LeadStatus } from "@testron/shared";
+import type { ActivityType, DashboardRequirementForms, Lead, LeadStatus } from "@testron/shared";
 import { LEAD_STATUSES } from "@testron/shared";
 import { fetchDashboard } from "@/api/dashboard";
 import { ApiError } from "@/api/errors";
+import { Link } from "react-router";
 import { useSession } from "@/context/session-context";
+import { usePermissions } from "@/context/use-permissions";
 import { PageHeading } from "@/components/ui/page-heading";
 import { Card, CardHeading } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -131,7 +133,32 @@ function KpiCard({
   );
 }
 
-function OpenLeadsPreview({ leads }: { leads: Lead[] }) {
+/** Customer requirement links on the leads this user can see (SPEC-0004-ADD-002 follow-up). */
+function RequirementFormsCard({ counts }: { counts: DashboardRequirementForms }) {
+  const items: { label: string; value: number; hint: string; tone: string }[] = [
+    { label: "Awaiting link", value: counts.awaitingLink, hint: "Types ticked, no link created yet", tone: "text-muted-foreground" },
+    { label: "Sent", value: counts.sent, hint: "Link sent, nothing filled in yet", tone: "text-info-foreground" },
+    { label: "In progress", value: counts.inProgress, hint: "Customer has started filling in", tone: "text-warning-foreground" },
+    { label: "Submitted", value: counts.submitted, hint: "Answers received", tone: "text-success-foreground" },
+    { label: "Expired", value: counts.expired, hint: "Link expired before submission", tone: "text-danger-foreground" },
+  ];
+  return (
+    <Card>
+      <CardHeading>Customer requirement forms</CardHeading>
+      <dl className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {items.map((item) => (
+          <div key={item.label} className="rounded-md border border-border p-3" title={item.hint}>
+            <dt className="text-label text-muted-foreground">{item.label}</dt>
+            <dd className={`mt-1 text-2xl font-semibold tabular-nums ${item.value > 0 ? item.tone : "text-muted-foreground"}`}>{item.value}</dd>
+            <dd className="mt-0.5 text-label text-muted-foreground">{item.hint}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+function OpenLeadsPreview({ leads, linkable }: { leads: Lead[]; linkable: boolean }) {
   if (leads.length === 0) {
     return (
       <div className="mt-2">
@@ -153,12 +180,13 @@ function OpenLeadsPreview({ leads }: { leads: Lead[] }) {
         </thead>
         <tbody>
           {/* Server already excludes won/lost from this list (dashboardStats.ts: `status: {
-              notIn: ["won", "lost"] }`) — no re-filtering needed here. Leads remains Coming
-              Soon this sprint, so these rows are plain text, not links to a record view that
-              does not exist yet. */}
+              notIn: ["won", "lost"] }`) — no re-filtering needed here. Rows link to the lead
+              when the user holds the leads module. */}
           {leads.map((lead) => (
             <tr key={lead.id} className="border-b border-border last:border-0">
-              <td className="py-1.5 pr-3 text-foreground">{lead.companyName}</td>
+              <td className="py-1.5 pr-3 text-foreground">
+                {linkable ? <Link to={`/leads/${lead.id}`} className="hover:underline">{lead.companyName}</Link> : lead.companyName}
+              </td>
               <td className="py-1.5 pr-3 text-muted-foreground">{lead.contactPerson || "—"}</td>
               <td className="py-1.5 pr-3">
                 <StatusBadge tone={LEAD_STATUS_TONE[lead.status]}>
@@ -259,6 +287,7 @@ function LeadDistributionChart({ leadsByStatus }: { leadsByStatus: { status: Lea
 
 export function DashboardPage() {
   const session = useSession();
+  const canOpenLeads = usePermissions().hasModule("leads");
   const query = useQuery({
     // Tagged with the active entity so a switch (which clears every non-session query, see
     // session-context.tsx) always triggers a real refetch rather than reusing a stale cache
@@ -417,9 +446,18 @@ export function DashboardPage() {
       </div>
 
       <Card>
-        <CardHeading>Open leads</CardHeading>
-        <OpenLeadsPreview leads={dashboard.openLeads} />
+        <div className="flex items-center justify-between gap-3">
+          <CardHeading>Open leads</CardHeading>
+          {canOpenLeads ? (
+            <Link to="/leads" className="text-table text-link-foreground hover:underline">
+              View all{dashboard.openLeadsCount > dashboard.openLeads.length ? ` ${dashboard.openLeadsCount}` : ""} →
+            </Link>
+          ) : null}
+        </div>
+        <OpenLeadsPreview leads={dashboard.openLeads} linkable={canOpenLeads} />
       </Card>
+
+      {dashboard.requirementForms ? <RequirementFormsCard counts={dashboard.requirementForms} /> : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>

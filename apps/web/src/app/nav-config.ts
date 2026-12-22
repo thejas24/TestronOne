@@ -42,6 +42,8 @@ export const ENQUIRIES_ITEM: NavItem = { label: "Enquiries", module: "leads", pa
 export const NEW_LEAD_PATH = "/leads/new";
 export const LEADS_PATH = "/leads";
 export const USERS_PATH = "/users";
+/** Public customer requirements form (SPEC-0004-ADD-002); outside the app shell and sign-in. */
+export const PUBLIC_FORM_PATH = "/form/:token";
 
 export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", path: "/", module: "dashboard", icon: LayoutDashboard, group: "Overview", implemented: true },

@@ -4,6 +4,7 @@ import {
   isAdminRole,
   isLeadFollowUpFilter,
   type PublicUser,
+  isRequirementType,
 } from "@testron/shared";
 import multer from "multer";
 import { z } from "zod";
@@ -47,6 +48,7 @@ import {
   authorizeOwnerCandidate,
   MutationAuthorizationError,
 } from "../lib/mutationAuthorization.js";
+import { registerLeadRequirements } from "./leadWorkspaceRequirements.js";
 import { registerLeadWorkspace } from "./leadWorkspace.js";
 
 export const leadsRouter = Router();
@@ -373,6 +375,16 @@ leadsRouter.get("/", async (req, res) => {
     where.companyId = companyFilterRaw;
   }
 
+  const requirementTypeRaw = typeof req.query.requirementType === "string" ? req.query.requirementType.trim() : "";
+  if (requirementTypeRaw) {
+    if (!isRequirementType(requirementTypeRaw)) {
+      fieldError(res, "requirementType", "Invalid requirement type");
+      return;
+    }
+    // requirementTypes is a JSON text array of fixed codes, so a quoted-code match is exact.
+    where.requirementTypes = { contains: `"${requirementTypeRaw}"` };
+  }
+
   if (search) {
     where.OR = [
       { leadNumber: { contains: search } },
@@ -607,6 +619,7 @@ leadsRouter.post("/", async (req, res) => {
 });
 
 registerLeadWorkspace(leadsRouter, moveCompanyHandler);
+registerLeadRequirements(leadsRouter);
 
 leadsRouter.get("/:id", async (req, res) => {
   const id = parseLeadId(req.params.id);

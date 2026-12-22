@@ -1,4 +1,5 @@
 import { Router, type Response } from "express";
+import { parseRequirementTypes } from "../lib/requirementRequests.js";
 import { z } from "zod";
 import { isAdminRole, type PublicUser } from "@testron/shared";
 import type { Prisma } from "@prisma/client";
@@ -444,7 +445,7 @@ companiesRouter.get("/:id/leads", async (req, res) => {
   const leads = await prisma.lead.findMany({
     where: { ...visibleLeadWhere(userOf(res), entityId), companyId: id! },
     orderBy: { createdAt: "desc" }, take: 200,
-    select: { id: true, leadNumber: true, status: true, ownerId: true, createdAt: true, owner: { select: { name: true } } },
+    select: { id: true, leadNumber: true, status: true, ownerId: true, createdAt: true, requirementTypes: true, owner: { select: { name: true } } },
   });
-  res.json({ leads: leads.map((l) => ({ id: l.id, leadNumber: l.leadNumber, status: l.status, ownerId: l.ownerId, ownerName: l.owner.name, createdAt: l.createdAt })) });
+  res.json({ leads: leads.map((l) => ({ id: l.id, leadNumber: l.leadNumber, status: l.status, ownerId: l.ownerId, ownerName: l.owner.name, createdAt: l.createdAt, requirementTypes: parseRequirementTypes(l.requirementTypes) })) });
 });

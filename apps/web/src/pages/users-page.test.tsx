@@ -13,6 +13,7 @@ const users = [
   { id: 2, name: "Ada Admin", email: "ada@x.test", role: "admin", jobTitle: "", mustChangePassword: false, active: true },
   { id: 4, name: "Other Admin", email: "other@x.test", role: "admin", jobTitle: "", mustChangePassword: false, active: true },
   { id: 3, name: "Sally Sales", email: "sally@x.test", role: "sales", jobTitle: "", mustChangePassword: false, active: true },
+  { id: 5, name: "Ina Inactive", email: "ina@x.test", role: "sales", jobTitle: "", mustChangePassword: false, active: false },
 ];
 const entities = [{ id: 1, code: "uae", name: "Testron UAE" }, { id: 2, code: "india", name: "Testron India" }];
 const permRow = (id: number, role: string, modules: string[]) => ({ id, name: "", email: "", role, active: true, entityIds: [1], entities: [entities[0]], modules });
@@ -88,5 +89,29 @@ describe("Users page", () => {
     await vi.waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
     expect(JSON.parse(calls.find((c) => c.method === "PUT")!.body!)).toEqual({ entityIds: [1, 2], modules: ["dashboard", "leads"], reason: "Covers India accounts" });
     expect(screen.getByRole("tab", { name: "Permission history" })).toBeInTheDocument();
+  });
+
+  // SPEC-0002-ADD-004
+  it("only a Super Admin gets Delete user, only on a deactivated user, and it confirms before deleting", async () => {
+    stub("admin");
+    const first = view();
+    await userEvent.click(await screen.findByRole("button", { name: "Ina Inactive" }));
+    expect(await screen.findByRole("button", { name: "Activate" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete user" })).not.toBeInTheDocument();
+    first.unmount();
+    vi.unstubAllGlobals();
+
+    const calls: { url: string; method?: string; body?: string }[] = [];
+    stub("super_admin", calls);
+    view();
+    await userEvent.click(await screen.findByRole("button", { name: "Sally Sales" }));
+    expect(await screen.findByRole("button", { name: "Deactivate" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete user" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Ina Inactive" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete user" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/still owns moves to you/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete user" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/users/5")).toBe(true));
   });
 });

@@ -1,3 +1,4 @@
+import type { RequirementAnswers, RequirementType } from "./requirementForms.js";
 export const APP_NAME = "Testron";
 
 export {
@@ -372,9 +373,24 @@ export type Lead = {
   updatedAt: string;
   allowedTransitions: LeadStatus[];
   unread: boolean;
+  /** SPEC-0004-ADD-002: ticked customer requirement-form types. */
+  requirementTypes: RequirementType[];
+};
+
+export type RequirementRequestStatus = "not_sent" | "sent" | "in_progress" | "submitted" | "revoked" | "expired";
+
+/** Staff view of the customer requirements form link. The link itself is never returned after creation. */
+export type RequirementRequestView = {
+  status: RequirementRequestStatus;
+  expiresAt: string | null;
+  firstOpenedAt: string | null;
+  submittedAt: string | null;
+  updatedAt: string | null;
+  answers: RequirementAnswers;
 };
 
 export type LeadWorkspace = Lead & {
+  requirement: RequirementRequestView;
   activities: LeadActivity[];
   documents: LeadDocument[];
   /** Present when exactly one quotation row exists for this lead (draft or released). */
@@ -583,6 +599,18 @@ export type DashboardStats = {
   dueFollowUps: Lead[];
   recentActivities: DashboardActivity[];
   managerKpis: DashboardManagerKpis;
+  /** SPEC-0004-ADD-002 follow-up: customer requirement forms on the leads this user can see. */
+  requirementForms: DashboardRequirementForms;
+};
+
+/** Counts of customer requirement links. `awaitingLink` = open leads with requirement types
+ *  ticked but no live link yet. `expired` = sent or in progress links past their expiry. */
+export type DashboardRequirementForms = {
+  awaitingLink: number;
+  sent: number;
+  inProgress: number;
+  submitted: number;
+  expired: number;
 };
 
 export const REPORT_TABS = [
@@ -1137,3 +1165,5 @@ export {
 } from "./quotationExpiry.js";
 export type { QuotationValidityInput } from "./quotationExpiry.js";
 
+
+export * from "./requirementForms.js";

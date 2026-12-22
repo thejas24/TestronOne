@@ -10,6 +10,8 @@ import { prisma } from "../lib/prisma.js";
 import { getFallbackEntityId } from "../lib/entity.js";
 import { countOpenLeadsForOwner, reassignOpenLeads } from "../lib/leadOwnerReassign.js";
 import { invalidateUserSessions } from "../lib/invalidateUserSessions.js";
+import { findOwnerCandidate } from "../lib/leadAccess.js";
+import { recordActivity } from "../lib/leadStatus.js";
 import { StaleActorAuthorizationError } from "../lib/staleActorAuthorization.js";
 import { authorizeGlobalMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
 import { toManagedUser, asRole } from "../lib/publicUser.js";
@@ -76,11 +78,13 @@ const updateSchema = z
 
 usersRouter.get("/", async (req, res) => {
   const actor = res.locals.user as PublicUser;
-  let where: Prisma.UserWhereInput | undefined;
+  // SPEC-0002-ADD-004: deleted users are never listed.
+  let where: Prisma.UserWhereInput = { deletedAt: null };
   if (actorIsAdminOnly(actor)) {
     // G2: an Admin sees only users who share an entity with the Admin (plus self), never Super Admins.
     const mine = await prisma.userEntityAccess.findMany({ where: { userId: actor.id }, select: { entityId: true } });
     where = {
+      deletedAt: null,
       NOT: { role: "super_admin" },
       OR: [{ id: actor.id }, { entityAccess: { some: { entityId: { in: mine.map((row) => row.entityId) } } } }],
     };
@@ -180,7 +184,7 @@ usersRouter.get("/:id/open-leads", async (req, res) => {
     return;
   }
   const actor = res.locals.user as PublicUser;
-  const subject = await prisma.user.findUnique({ where: { id } });
+  const subject = await prisma.user.findFirst({ where: { id, deletedAt: null } });
   if (!subject) {
     res.status(404).json({ error: "User not found" });
     return;
@@ -202,7 +206,7 @@ usersRouter.get("/:id", async (req, res) => {
     return;
   }
 
-  const user = await prisma.user.findUnique({ where: { id } });
+  const user = await prisma.user.findFirst({ where: { id, deletedAt: null } });
   if (!user) {
     res.status(404).json({ error: "User not found" });
     return;
@@ -225,7 +229,7 @@ usersRouter.patch("/:id/active", async (req, res) => {
     return;
   }
 
-  const target = await prisma.user.findUnique({ where: { id } });
+  const target = await prisma.user.findFirst({ where: { id, deletedAt: null } });
   if (!target) {
     res.status(404).json({ error: "User not found" });
     return;
@@ -362,7 +366,7 @@ usersRouter.patch("/:id", async (req, res) => {
     return;
   }
 
-  const target = await prisma.user.findUnique({ where: { id } });
+  const target = await prisma.user.findFirst({ where: { id, deletedAt: null } });
   if (!target) {
     res.status(404).json({ error: "User not found" });
     return;
@@ -523,4 +527,83 @@ usersRouter.patch("/:id", async (req, res) => {
 
   if (generatedPassword) res.set("Cache-Control", "no-store");
   res.json({ user: toManagedUser(user), ...(generatedPassword ? { temporaryPassword: generatedPassword } : {}) });
+});
+
+class DeleteRefused extends Error {}
+
+/**
+ * SPEC-0002-ADD-004: delete a deactivated user (Super Admin only). The row is kept so past
+ * leads, activity and audit records still name the user; it is marked deleted, hidden from the
+ * list, can never sign in or be reactivated, and its email is released for reuse. Every lead
+ * the user still owns (open or closed) moves to the deleting Super Admin, with an activity line
+ * on each lead. The deletion is written to Permission history in the same transaction.
+ */
+usersRouter.delete("/:id", async (req, res) => {
+  const actor = res.locals.user as PublicUser;
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: "Invalid user" });
+    return;
+  }
+  if (actor.role !== "super_admin") {
+    res.status(403).json({ error: "Only a Super Admin can delete users." });
+    return;
+  }
+
+  try {
+    const moved = await prisma.$transaction(async (tx) => {
+      const freshActor = await authorizeGlobalMutation(tx, { actorId: actor.id, allowedRoles: ["super_admin"], requiredModule: "users" });
+      const target = await tx.user.findFirst({ where: { id, deletedAt: null } });
+      if (!target) throw new DeleteRefused("notfound");
+      if (target.id === freshActor.id) throw new DeleteRefused("You cannot delete your own account.");
+      if (target.active) throw new DeleteRefused("Deactivate this user before deleting them.");
+
+      const leads = await tx.lead.findMany({ where: { ownerId: target.id }, select: { id: true, entityId: true } });
+      for (const entityId of new Set(leads.map((lead) => lead.entityId))) {
+        if (!(await findOwnerCandidate(freshActor.id, entityId, tx))) {
+          throw new DeleteRefused("This user owns leads in an entity you do not have access to. Ask a Super Admin with that entity to delete them.");
+        }
+      }
+      if (leads.length > 0) {
+        await tx.lead.updateMany({ where: { ownerId: target.id }, data: { ownerId: freshActor.id } });
+        for (const lead of leads) {
+          await recordActivity(
+            { leadId: lead.id, type: "note", summary: `Owner changed from ${target.name} to ${freshActor.name}: ${target.name}'s account was deleted.`, actorId: freshActor.id },
+            tx,
+          );
+        }
+      }
+
+      await tx.user.update({
+        where: { id: target.id },
+        data: { deletedAt: new Date(), active: false, email: `deleted-${target.id}-${Date.now()}@deleted.invalid` },
+      });
+      await tx.permissionAuditLog.create({
+        data: {
+          actorUserId: freshActor.id,
+          targetUserId: target.id,
+          entityId: null,
+          scope: "user",
+          action: "revoke",
+          subject: "account deleted",
+          previousValue: { email: target.email, role: target.role },
+          newValue: { deleted: true, leadsMovedTo: freshActor.name, leadsMoved: leads.length },
+        },
+      });
+      return leads.length;
+    });
+    await invalidateUserSessions(id);
+    res.json({ deleted: true, leadsMoved: moved });
+  } catch (cause) {
+    if (cause instanceof DeleteRefused) {
+      if (cause.message === "notfound") res.status(404).json({ error: "User not found" });
+      else res.status(400).json({ error: cause.message });
+      return;
+    }
+    if (cause instanceof MutationAuthorizationError) {
+      res.status(cause.status).json({ error: cause.message });
+      return;
+    }
+    throw cause;
+  }
 });

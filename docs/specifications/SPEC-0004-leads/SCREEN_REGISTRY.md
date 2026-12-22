@@ -39,6 +39,7 @@ Proposed screens (not implemented; IDs reserved by this draft):
 |SPEC-0004-SCR-002|/leads/new|Proposed|SPEC-0004-API-006 and SPEC-0017 company search|leads module grant; active entity|Pending|
 |SPEC-0004-SCR-003|/leads/:id|Proposed|SPEC-0004-API-007, API-008, API-010 and workspace routes|leads module grant; owner or admin tier|Pending|
 |SPEC-0004-SCR-004|(company card inside lead detail)|Proposed|SPEC-0004-API-007 plus ADD-001-A13|leads module grant|Pending|
+|SPEC-0004-SCR-005|/form/:token|Route present|SPEC-0004-API-025, API-026 and API-027 (ADD-002)|public token link; no sign-in|Pending|
 
 ## Backend and API register
 
@@ -63,6 +64,14 @@ Proposed screens (not implemented; IDs reserved by this draft):
 |SPEC-0004-API-017|DELETE|/api/leads/{id}/documents/{documentId}|apps/api/src/routes/leadWorkspace.ts|
 |SPEC-0004-API-018|POST|/api/leads/{id}/company|apps/api/src/routes/leadWorkspace.ts|
 |SPEC-0004-API-019|PATCH|/api/leads/{id}/documents/{documentId}|apps/api/src/routes/leadWorkspace.ts|
+|SPEC-0004-API-020|PATCH|/api/leads/{id}/requirement-types|apps/api/src/routes/leadWorkspaceRequirements.ts|
+|SPEC-0004-API-021|POST|/api/leads/{id}/requirement-request|apps/api/src/routes/leadWorkspaceRequirements.ts|
+|SPEC-0004-API-022|POST|/api/leads/{id}/requirement-request/reopen|apps/api/src/routes/leadWorkspaceRequirements.ts|
+|SPEC-0004-API-023|POST|/api/leads/{id}/requirement-request/revoke|apps/api/src/routes/leadWorkspaceRequirements.ts|
+|SPEC-0004-API-024|PUT|/api/leads/{id}/requirement-request/answers|apps/api/src/routes/leadWorkspaceRequirements.ts|
+|SPEC-0004-API-025|GET|/api/public/forms/{token}|apps/api/src/routes/publicForms.ts|
+|SPEC-0004-API-026|PUT|/api/public/forms/{token}|apps/api/src/routes/publicForms.ts|
+|SPEC-0004-API-027|POST|/api/public/forms/{token}/submit|apps/api/src/routes/publicForms.ts|
 
 ## Implementation status (revision 003, source-read, nothing executed)
 
@@ -192,6 +201,68 @@ IDs identify suites. Use the full test title to identify each assertion scenario
 
 **Rollback.** Restore the 503 gate and hide the screens. Leads created through the new screens remain valid rows.
 
+### SPEC-0004-ADD-002 - Lead requirement types and customer requirements form (APPROVED 2026-12-22, IMPLEMENTED in the local development checkout, NOT COMMITTED, owner browser check pending)
+
+**Request (owner, 2026-12-22).** Staff currently email four PDF forms and re-type the answers. After a lead exists, staff tick the requirement types the lead needs (Machinery, Spares, Process Development and R&D, Service; any combination). Staff send one link; the customer sees a tab per ticked type, fills it online, and the answers appear on the lead detail page. Enquiry inbox flow is unchanged (no tagging at enquiry stage).
+
+**Owner decisions already given.** Types are chosen on the lead detail page. One link per lead with a tab per ticked type. Delivery is copy-link only (no email sending). No customer file uploads in this slice (customers list file names and email files as today). Quotations, quotation sheets, products, reminders and reports are not touched.
+
+**Source forms (owner documents, labels transcribed unchanged, revision 00).**
+
+|Type code|Form|Sections to build|
+|---|---|---|
+|machinery|TE-QF-001 New Machinery and Extrusion Line Requirements|01 Customer and company; 02 Project and application; 03 Raw materials and formulation; 04 Extruder configuration; 05 Feeding and degassing; 06 Downstream and line integration; 07 Utilities, controls and layout; 08 Performance and acceptance; T01 to T07 technical schedules (feedstock and recipe, extruder mechanical design, barrel zoning and thermal control, feeding liquid injection and venting, downstream equipment, electrical utilities and site interfaces, performance guarantees and acceptance protocol); 09 Commercial and delivery; 10 Supporting documents and confirmation|
+|spares|TE-QF-002 Twin Screw Extruder Spare Parts Requirements|01 Customer and company; 02 Existing extruder specifications; 03 Spare parts required; 04 Screw elements (kneading blocks, internal spline, material, complete assembly); 05 Barrel and liner (ports, liner, housing, heating and cooling); 06 Spline shaft and adapter stud; 07 Side feeder and vent stuffer; 08 Die head and custom components; 09 Process and application; 10 Failure and wear analysis; 11 Material selection and performance; 12 Item-wise BOM (10-row table); 13 Reverse engineering and custom development; 14 Quality assurance and inspection; 15 Installation and technical support; 16 Commercial and delivery; 17 Supporting documents; 18 Additional requirements; 19 Customer confirmation|
+|service|TE-QF-004 Service, Maintenance and Refurbishment Requirements|01 Customer and company; 02 Equipment identification and service scope; 03 Fault and operating history; 04 Inspection and refurbishment scope; 05 Site readiness and safety; 06 Testing, reporting and AMC; T01 to T08 technical schedules; 07 Commercial and delivery; 08 Supporting documents and confirmation|
+|process_rd|TE-QF-005 Process Development and R&D Requirements|01 Customer and company; 02 Project objectives and confidentiality; 03 Feedstock and formulation; 04 Process conditions and equipment; 05 Experimental plan and measurement; 06 Safety, samples and waste handling; 07 Scale-up and deliverables; T01 to T09 technical schedules; 08 Commercial and delivery; 09 Supporting documents and confirmation|
+
+TE-QF-003 was not supplied; no form is built for it.
+
+**Behaviour.**
+
+|Ref|Behaviour|
+|---|---|
+|ADD-002-R01|Lead detail gets a Requirements card with four checkboxes. Saving a change uses the lead's expectedVersion, needs the Leads grant, and writes a lead Activity line. The lead list shows type badges and a type filter; the company page's leads list shows each lead's types|
+|ADD-002-R02|Form definitions are data in packages/shared (sections, fields; field types text, textarea, checkbox group, yes/no/N/A, table). One definition renders both the customer page and the staff card. T-sections are optional. QF-002 sections 04 to 08 allow "add another item" (they ask for one block per part number)|
+|ADD-002-R03|"Send requirements form" creates one request per lead and shows the link once with its expiry (default 30 days) and a Copy button. The customer page is /form/{token}, outside sign-in. It shows tabs only for the ticked types, pre-fills section 01 from the lead and its company (answers stay editable), autosaves drafts, and has one Submit. After submit it is read-only|
+|ADD-002-R04|Staff can reopen (new expiry), revoke, or enter answers on the customer's behalf from a returned PDF. Staff edits are logged|
+|ADD-002-R05|Ticking a type later adds its tab to the same link. Unticking a type that already has answers keeps the answers (hidden from the customer, shown to staff as no longer requested) after a confirmation|
+|ADD-002-R06|Status shown on the lead: Not sent, Sent, In progress, Submitted, Revoked. Link created, submitted, reopened, revoked and type changes write lead Activity lines|
+|ADD-002-R07|Company master data is never changed automatically from answers; staff copy anything across by hand|
+
+**Schema (additive; separate approval step before it is applied).** Lead.requirementTypes (JSON text array, default empty, appended at the end of the model). New table LeadRequirementRequest: id, entityId, leadId (RESTRICT, same-entity composite foreign key like Enquiry.company), tokenHash (unique SHA-256 of a 32-byte random token; the token itself is never stored), status (sent, in_progress, submitted, revoked), answers (JSON keyed by type code then field id), expiresAt, createdBy, createdAt, firstOpenedAt, submittedAt, updatedAt; at most one non-revoked request per lead. Dev database tables are rebuilt to match initial_create.sql exactly after a backup; SQL regenerated and verified; startup fingerprint checked.
+
+**API (new routes appended last in each route file so existing ids do not shift).** Staff, under the existing chain (sign-in, fresh password, role, entity, Leads module, authorization re-checked inside the write transaction): PATCH /api/leads/{id}/requirement-types; POST /api/leads/{id}/requirement-request; POST reopen and revoke; PUT answers (staff entry). GET /api/leads/{id} returns types, status and answers. Public, token only, mounted under /api/public before CSRF like the enquiry intake: GET /api/public/forms/{token}; PUT (save draft); POST submit.
+
+**Security rules for the public link (the part needing your closest review).**
+- Token is unguessable, stored only as a hash. Expired, revoked, submitted or unknown tokens get one generic refusal that reveals nothing.
+- Server-side validation against the form definition and the lead's ticked types: unknown field ids rejected; per-field and total size caps (answers about 200 KB); text only; nothing rendered as HTML.
+- Rate limit per IP and per token. No cookies or session, so no CSRF exposure; Referrer-Policy no-referrer and Cache-Control no-store on these routes.
+- A token reaches exactly one lead's form: no listing, and nothing beyond the pre-filled contact block the customer is asked to confirm.
+- Entity isolation: the request carries the lead's entity; staff routes authorize entity and lead inside the transaction. Customer text is stored as submitted and never executed or used in a query.
+- The forms state they are not binding offers and that typed confirmation is not a digital signature; that wording is shown unchanged on the page.
+
+**Tests to define first.** Shared: unique field ids per form; every section above present. Security: token stored hashed; wrong, expired, revoked and submitted tokens refused; unknown field ids and oversize answers rejected; only ticked types accepted; draft and submit flow; staff cannot read or change another entity's lead or request; type change audited and uses expectedVersion; Sales without the Leads grant refused; rate limit configured; no token or answers in logs. Web: renderer per field type, tabs follow ticked types, autosave, submit lock, Reopen and Revoke, badges and filter.
+
+**Acceptance criteria for you.** (1) Tick Machinery and Spares on a lead and see only those tabs on the customer page. (2) Open the link in a private window, fill, save, return later and continue, then submit. (3) The lead page shows the answers and status. (4) Reopen as staff lets the customer edit again; Revoke stops the link. (5) Unticking a type with answers keeps them after confirmation. (6) The old link does not work after Revoke or expiry.
+
+**Owner answers (2026-12-22: "Approve with your recommendations", all recommendations accepted).** SPEC-0004-OQ-009: link expiry 30 days, staff can reopen [yes]. OQ-010: any user with the Leads grant may tick types and send the link, same as other lead edits [yes]. OQ-011: repeatable "add another item" blocks for QF-002 sections 04 to 08 [yes]. OQ-012: answers capped at about 200 KB per request [yes]. OQ-013: English only for now [yes]. OQ-014: Section 01 pre-fill comes from the lead and its company's primary contact [yes].
+
+**Implementation record (2026-12-22).**
+- Shared definitions: packages/shared/src/requirementForms.ts (four forms, field ids unique across each form, strict answer validation, section 01 pre-fill).
+- Schema: Lead.requirementTypes (appended last) and table LeadRequirementRequest; initial_create.sql regenerated and verified; dev database backed up to backups/local-dev/dev.local.sqlite.pre-reqforms-20261222 then rebuilt to match exactly; startup check passes.
+- Staff routes (API-020 to API-024) are in apps/api/src/routes/leadWorkspaceRequirements.ts, a file sorted after leadWorkspace.ts so existing generated route ids did not shift. Public routes (API-025 to API-027) are in publicForms.ts, mounted under /api/public before the CSRF layer.
+- Deviation from R01: saving the type set does not send expectedVersion. The set is replaced as a whole and every change is written to the lead Activity, so a later save simply wins and is visible in the history.
+- Public GET of a submitted link stays readable (read-only) so the customer sees the confirmation; every write to a submitted, revoked, expired or unknown token gets the same generic refusal. Revoked and expired tokens get the same refusal on GET.
+- Customer-submitted activity lines are attributed to the staff member who created the link (there is no system user).
+- Lead list: Requirement type filter (?requirementType=) and a Requirements column; the company page's leads table shows each lead's types.
+- SPEC-0004-SCR-005 is the public page /form/{token}.
+- Verification: security suite 229/229 (9 new), shared unit tests 5/5, web 123/123 (4 new), both typechecks and the spec tool clean.
+
+**Out of scope.** Customer file upload, email sending, PDF export of answers, translation, the website enquiry form itself, quotation drafting from answers.
+
+**Rollback.** Revert routes, screens and the two schema additions (restore the dev database backup); the enquiry inbox is untouched.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -202,6 +273,10 @@ IDs identify suites. Use the full test title to identify each assertion scenario
 |CHG-000007|2026-12-22 / Claude|SPEC-0004 documentation (no application code)|Duplicate warning (A16) and company picker now follow SPEC-0017 Rule 012 tiers; company create from the lead form needs the Leads create permission (Rule 015); archived companies refused; ADD-001 still not approved|This file, SPEC-0017|Owner answers in session|Unreleased, not committed|
 |CHG-000015|2026-12-22 / Claude|SPEC-0004 backend (POST /api/leads, GET /api/leads/duplicates), frontend, tests|503 gate and free-text company identity → company required, identity copied from it, open-leads warning, /leads/new screen with company picker|apps/api/src/routes/leads.ts, security-tests/entityIsolation.test.ts, apps/web/src/{api/leads.ts,pages/new-lead-page.tsx,pages/companies-page.tsx,pages/company-detail-page.tsx,app/router.tsx,app/nav-config.ts}; security 202/202, web 106/106|Owner instruction 2026-12-22 (picker and create path only)|Unreleased, not committed|
 |CHG-000016|2026-12-22 / Claude|SPEC-0004 backend (leads list/detail/PATCH, POST /api/leads/{id}/company), frontend /leads and /leads/:id, tests|Leads list and detail screens; company on list/detail; identity read-only on edit; admin-tier company move with audit|Contract: PATCH refuses changed identity fields; one new endpoint. Rollback: revert the change set; no schema change|Security 207/207, web 109/109, spec tool passes|
+|CHG-000021|2026-12-22 / Claude|SPEC-0004 ADD-002 (schema, API, web, tests)|Lead requirement types and customer requirements form link from the four TE-QF forms; implemented after owner approval|This file; see Implementation record|Owner approved with recommendations; browser acceptance pending|Unreleased|
+|CHG-000024|2026-12-23 / Claude|SPEC-0004 frontend (lead requirements card, company leads table, dashboard open leads, shell breadcrumb)|Quick wins after the browser test: link expiry shown as a countdown ("Link expires in 28 days", highlighted in the last 3 days); "Opened by customer <date>" or "Not opened by the customer yet" (first open is the only open recorded); copy-ready email with the link, ticked forms and validity date beside Copy link; company page lead number links to the lead and requirement types show as badges ("Not set" when none ticked); dashboard open-lead rows link to the lead and a "View all" link goes to the Leads list; breadcrumb shows the lead number, company name or enquirer name. No API or schema change|lead-requirements-card.tsx, company-detail-page.tsx, dashboard-page.tsx, shell.tsx, requirement-forms.test.tsx, dashboard-page.test.tsx; web 124/124, typecheck and build clean, checked in Chrome|Owner: "yes go ahead with the quick wins" and company-page requests (2026-12-23)|Uncommitted|
+|CHG-000025|2026-12-23 / Claude|SPEC-0004-SCR-005 public form, lead requirements card (frontend only)|Customer form navigation: overall progress bar ("N of M questions answered", optional technical schedules not counted); percentage on each form tab; section list beside the form on wide screens (tick when complete, dashed circle when started, answered/total, click opens and scrolls to the section) and a "Go to section" select on phones; each section header shows "N of M answered" with a tick when complete; sections already fully answered start collapsed when the form opens (never collapsed while typing). Staff answers view shows the same section counts and a percentage per tab. No API or schema change|components/requirement-form/progress.ts (new) and progress.test.ts (new), form-renderer.tsx, pages/public-form-page.tsx, lead-requirements-card.tsx, requirement-forms.test.tsx; web 127/127, typecheck clean, checked in Chrome at 1440 and 390 px wide (test link re-created on lead TE-20261251)|Owner: "yes go ahead with the customer form navigation, also put a progress bar" (2026-12-23)|Uncommitted|
+|CHG-000026|2026-12-23 / Claude|SPEC-0004 lead detail (SCR-003/004), SPEC-0011 dashboard (API response addition), SCR-005 public form|Lead detail in two columns on wide screens: main column Status (now a coloured badge), Requirements, Documents (kept here because its table needs the width), Activity; side column Company, Contact, Owner (own card), Follow-up; one column below 1024 px. Dashboard: new "Customer requirement forms" card with Awaiting link (open leads with types ticked and no live link), Sent, In progress, Submitted and Expired counts, from a new requirementForms object in GET /api/dashboard computed over the same visible-lead filter as every other dashboard figure (entity isolation and Sales-own-leads unchanged; compatible addition). Customer form: overall progress shown as the bar only, without the question count text (owner request)|lead-detail-page.tsx, dashboard-page.tsx, public-form-page.tsx, packages/shared index.ts (DashboardRequirementForms), apps/api lib/dashboardStats.ts, test fixtures, dashboard-page.test.tsx, entityIsolation.test.ts (new entity-scoping test); security 232/232, web 127/127, typechecks and spec tool clean, checked in Chrome|Owner: "yes go ahead with the lead detail layout and dashboard tile", "just put the progress bar" (2026-12-23)|Uncommitted|
 
 ## Versions and acceptance
 

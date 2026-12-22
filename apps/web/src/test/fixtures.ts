@@ -30,6 +30,7 @@ export function leadFixture(overrides: Partial<Lead> = {}): Lead {
     updatedAt: "2026-12-01T00:00:00.000Z",
     allowedTransitions: [],
     unread: false,
+    requirementTypes: [],
     ...overrides,
   };
 }
@@ -69,6 +70,7 @@ export function dashboardFixture(overrides: Partial<DashboardStats> = {}): Dashb
       openPipelineValue: 50000,
       weightedForecast: 25000,
     },
+    requirementForms: { awaitingLink: 1, sent: 2, inProgress: 1, submitted: 3, expired: 0 },
     ...overrides,
   };
 }

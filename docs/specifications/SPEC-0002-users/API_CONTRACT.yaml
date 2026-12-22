@@ -135,6 +135,38 @@
             "description": "Response contract pending review"
           }
         }
+      },
+      "delete": {
+        "operationId": "SPEC-0002-API-007",
+        "x-source": "apps/api/src/routes/users.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"super_admin\"), requireModule(\"users\"),"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "403": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "404": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
       }
     },
     "/api/users/{id}/active": {

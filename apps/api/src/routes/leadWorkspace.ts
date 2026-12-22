@@ -59,19 +59,19 @@ const activityUpdateSchema = z
   })
   .strict();
 
-function actor(res: import("express").Response): PublicUser {
+export function actor(res: import("express").Response): PublicUser {
   return res.locals.user;
 }
 
-function activeEntityId(res: import("express").Response): number {
+export function activeEntityId(res: import("express").Response): number {
   return res.locals.entityId as number;
 }
 
-function sendAuthorizationError(res: import("express").Response, error: MutationAuthorizationError) {
+export function sendAuthorizationError(res: import("express").Response, error: MutationAuthorizationError) {
   res.status(error.status).json(error.field ? { error: error.message, field: error.field } : { error: error.message });
 }
 
-async function reloadWorkspace(id: number, userId: number) {
+export async function reloadWorkspace(id: number, userId: number) {
   const lead = await prisma.lead.findUniqueOrThrow({
     where: { id },
     include: workspaceInclude(userId),

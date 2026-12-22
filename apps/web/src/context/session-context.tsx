@@ -28,6 +28,10 @@ export type SessionContextValue = {
  */
 export const SessionContext = createContext<SessionContextValue | undefined>(undefined);
 
+function isPublicFormPath(): boolean {
+  return typeof window !== "undefined" && window.location.pathname.startsWith("/form/");
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
@@ -47,6 +51,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     retry: false,
     staleTime: 60_000,
+    // The customer requirements form (/form/:token) is token-only: it must not call
+    // /api/auth/me, which would hand an outside visitor session and CSRF cookies.
+    enabled: !isPublicFormPath(),
+    // A signed-in user who was deactivated, or signed out elsewhere, is noticed within a
+    // minute even while idle (the /me answer becomes null and ProtectedRoute redirects).
+    refetchInterval: (query) => (query.state.data ? 60_000 : false),
+    refetchOnWindowFocus: true,
   });
 
   /**

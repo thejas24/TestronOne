@@ -1,6 +1,7 @@
 import type {
   Activity as ActivityRow,
   Lead as LeadRow,
+  LeadRequirementRequest as LeadRequirementRequestRow,
   LeadDocument as DocumentRow,
   Quotation as QuotationRow,
   QuotationLineItem as QuotationLineItemRow,
@@ -25,6 +26,7 @@ import {
   type QuotationSummary,
 } from "@testron/shared";
 import { toQuotationLineItem } from "./quotation.js";
+import { parseRequirementTypes, toRequirementView } from "./requirementRequests.js";
 
 type Owner = Pick<User, "id" | "name">;
 
@@ -43,6 +45,7 @@ export type WorkspaceLead = LeadWithOwner & {
     }
   >;
   documents: Array<DocumentRow & { uploader: Owner }>;
+  requirementRequests: LeadRequirementRequestRow[];
   quotations: Array<
     Pick<
       QuotationRow,
@@ -106,6 +109,7 @@ export function toLead(lead: LeadWithOwner): Lead {
     updatedAt: lead.updatedAt.toISOString(),
     allowedTransitions: allowedTransitions(status),
     unread: !lead.opens?.length,
+    requirementTypes: parseRequirementTypes(lead.requirementTypes),
   };
 }
 
@@ -224,6 +228,7 @@ export function toWorkspace(lead: WorkspaceLead): LeadWorkspace {
     ...base,
     activities: lead.activities.map(toActivity),
     documents: lead.documents.map(toDocument),
+    requirement: toRequirementView(lead.requirementRequests[0]),
     quotation,
     quotationSnapshotRevisions,
     quotationAmbiguous,
@@ -249,6 +254,7 @@ export function workspaceInclude(userId: number) {
       include: { uploader: { select: { id: true, name: true } } },
       orderBy: { createdAt: "desc" as const },
     },
+    requirementRequests: { orderBy: { createdAt: "desc" as const }, take: 1 },
     quotations: {
       select: {
         quotationNumber: true,

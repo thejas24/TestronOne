@@ -13,6 +13,7 @@ import { leadsRouter } from "./routes/leads.js";
 import { companiesRouter } from "./routes/companies.js";
 import { masterListsRouter } from "./routes/masterLists.js";
 import { publicEnquiriesRouter } from "./routes/publicEnquiries.js";
+import { publicFormsRouter } from "./routes/publicForms.js";
 import { enquiriesRouter } from "./routes/publicEnquiriesInbox.js";
 import { quotationsRouter } from "./routes/quotations.js";
 import { remindersRouter } from "./routes/reminders.js";
@@ -90,6 +91,7 @@ export function createApp({ webOrigin, sessionSecret, environmentId }: CreateApp
   // Mounted before the CSRF layer: the website contact form authenticates with
   // ENQUIRY_SECRET and cannot hold a CRM token.
   app.use("/api/public", publicEnquiriesRouter);
+  app.use("/api/public", publicFormsRouter);
 
   app.use(csrfCookie);
   app.use(requireCsrf);

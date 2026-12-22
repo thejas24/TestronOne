@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, Search, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { LEAD_STATUSES, LEAD_STATUS_LABELS } from "@testron/shared";
+import { LEAD_STATUSES, LEAD_STATUS_LABELS, REQUIREMENT_TYPES, REQUIREMENT_TYPE_LABELS } from "@testron/shared";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { LEAD_STATUS_TONE } from "@/lib/lead-status-tone";
 import { ApiError } from "@/api/errors";
 import { fetchLeadOwners, fetchLeads } from "@/api/leads";
 import { NEW_LEAD_PATH } from "@/app/nav-config";
@@ -29,13 +31,14 @@ export function LeadsPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [ownerId, setOwnerId] = useState("");
+  const [requirementType, setRequirementType] = useState("");
   const [page, setPage] = useState(1);
   const term = useDebounced(search);
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
   const owners = useQuery({ queryKey: ["lead-owners", activeEntityId], queryFn: ({ signal }) => fetchLeadOwners(activeEntityId!, signal), enabled: activeEntityId !== undefined && isAdmin });
   const list = useQuery({
-    queryKey: ["leads", activeEntityId, term, status, ownerId, companyId, page],
-    queryFn: ({ signal }) => fetchLeads(activeEntityId!, { search: term, status, ownerId, companyId, page }, signal),
+    queryKey: ["leads", activeEntityId, term, status, ownerId, requirementType, companyId, page],
+    queryFn: ({ signal }) => fetchLeads(activeEntityId!, { search: term, status, ownerId, requirementType, companyId, page }, signal),
     enabled: activeEntityId !== undefined,
   });
   const pages = list.data ? Math.max(Math.ceil(list.data.total / list.data.perPage), 1) : 1;
@@ -57,6 +60,10 @@ export function LeadsPage() {
           <option value="">All statuses</option>
           {LEAD_STATUSES.map((s) => <option key={s} value={s}>{LEAD_STATUS_LABELS[s]}</option>)}
         </select>
+        <select aria-label="Requirement type" className={selectClass} value={requirementType} onChange={(e) => reset(setRequirementType)(e.target.value)}>
+          <option value="">All requirements</option>
+          {REQUIREMENT_TYPES.map((t) => <option key={t} value={t}>{REQUIREMENT_TYPE_LABELS[t]}</option>)}
+        </select>
         {isAdmin ? (
           <select aria-label="Owner" className={selectClass} value={ownerId} onChange={(e) => reset(setOwnerId)(e.target.value)}>
             <option value="">All owners</option>
@@ -69,13 +76,13 @@ export function LeadsPage() {
       {list.isLoading ? <LoadingState label="Loading leads…" /> : null}
       {list.isError ? <p role="alert" className="text-danger-foreground">Could not load leads. {list.error instanceof ApiError ? list.error.message : ""}</p> : null}
       {list.data && list.data.leads.length === 0 ? (
-        <EmptyState icon={Users} title="No leads found" description={term || status || ownerId || companyId ? "Nothing matches the filters." : "Create the first lead from a company."} />
+        <EmptyState icon={Users} title="No leads found" description={term || status || ownerId || requirementType || companyId ? "Nothing matches the filters." : "Create the first lead from a company."} />
       ) : null}
       {list.data && list.data.leads.length > 0 ? (
         <>
           <table className="w-full text-left text-table">
             <thead className="border-b border-border text-label text-muted-foreground">
-              <tr><th className="py-2 pr-3">Lead</th><th className="pr-3">Company</th><th className="pr-3">Contact</th><th className="pr-3">Status</th><th className="pr-3">Owner</th><th>Created</th></tr>
+              <tr><th className="py-2 pr-3">Lead</th><th className="pr-3">Company</th><th className="pr-3">Contact</th><th className="pr-3">Status</th><th className="pr-3">Requirements</th><th className="pr-3">Owner</th><th>Created</th></tr>
             </thead>
             <tbody>
               {list.data.leads.map((l) => (
@@ -85,7 +92,8 @@ export function LeadsPage() {
                     {l.company ? <Link className="hover:underline" to={`/companies/${l.company.id}`}><span className="font-mono text-label text-muted-foreground">{l.company.reference}</span> {l.company.legalName}</Link> : l.companyName}
                   </td>
                   <td className="pr-3">{l.contactPerson}</td>
-                  <td className="pr-3">{LEAD_STATUS_LABELS[l.status]}</td>
+                  <td className="pr-3"><StatusBadge tone={LEAD_STATUS_TONE[l.status]}>{LEAD_STATUS_LABELS[l.status]}</StatusBadge></td>
+                  <td className="pr-3">{l.requirementTypes.length ? l.requirementTypes.map((t) => REQUIREMENT_TYPE_LABELS[t]).join(", ") : "—"}</td>
                   <td className="pr-3">{l.owner.name}</td>
                   <td>{new Date(l.createdAt).toLocaleDateString()}</td>
                 </tr>

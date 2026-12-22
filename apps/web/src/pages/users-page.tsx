@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { APP_MODULES, MODULE_LABELS, type AppModule, type Role } from "@testron/shared";
 import { ApiError } from "@/api/errors";
 import {
-  ADMIN_NEVER_GRANTS, REASON_MODULES, ROLE_LABELS, assignableRoles, createUser, fetchAudit, fetchOpenLeadCount, fetchPermissionUsers,
+  ADMIN_NEVER_GRANTS, REASON_MODULES, ROLE_LABELS, assignableRoles, createUser, deleteUser, fetchAudit, fetchOpenLeadCount, fetchPermissionUsers,
   fetchUsers, savePermissions, setUserActive, updateUser, type PermissionRow, type UserRow,
 } from "@/api/users";
 import { Field, selectClass } from "@/components/company-fields";
@@ -187,7 +187,8 @@ function UserPanel({ user, perm, allUsers, entities, onPassword }: {
   const [role, setRole] = useState<Role>(user.role);
   const [error, setError] = useState("");
   const [deactivating, setDeactivating] = useState(false);
-  const roles = assignableRoles(actor!.role);
+  const [deleting, setDeleting] = useState(false);
+  const roles =assignableRoles(actor!.role);
   const save = useMutation({
     mutationFn: () => updateUser(user.id, { name: name.trim(), email: email.trim(), role, active: user.active }),
     onSuccess: () => { notify.success("User saved"); invalidateUsers(qc); },
@@ -224,12 +225,15 @@ function UserPanel({ user, perm, allUsers, entities, onPassword }: {
               {!isSelf ? (user.active
                 ? <Button type="button" variant="destructive" onClick={() => setDeactivating(true)}>Deactivate</Button>
                 : <Button type="button" variant="secondary" disabled={activate.isPending} onClick={() => { setError(""); activate.mutate(); }}>Activate</Button>) : null}
+              {isSuper && !isSelf && !user.active
+                ? <Button type="button" variant="destructive" onClick={() => setDeleting(true)}>Delete user</Button> : null}
             </div>
           ) : null}
         </form>
       </Card>
       <AccessCard user={user} perm={perm} canManage={canManage && !isSelf} entities={entities} />
       {deactivating ? <DeactivateDialog user={user} others={allUsers.filter((u) => u.active && u.id !== user.id)} onClose={() => setDeactivating(false)} /> : null}
+      {deleting ? <DeleteDialog user={user} onClose={() => setDeleting(false)} /> : null}
     </div>
   );
 }
@@ -316,6 +320,37 @@ function DeactivateDialog({ user, others, onClose }: { user: UserRow; others: Us
           <Button type="submit" variant="destructive" disabled={deactivate.isPending || count.isLoading || (open > 0 && !reassign)}>{deactivate.isPending ? "Deactivating…" : "Deactivate"}</Button>
         </div>
       </form>
+    </Dialog>
+  );
+}
+
+/** SPEC-0002-ADD-004: permanent; the account row is kept for history but hidden. */
+function DeleteDialog({ user, onClose }: { user: UserRow; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [error, setError] = useState("");
+  const remove = useMutation({
+    mutationFn: () => deleteUser(user.id),
+    onSuccess: (res) => {
+      notify.success("User deleted", res.leadsMoved ? `${res.leadsMoved} lead(s) moved to you.` : undefined);
+      invalidateUsers(qc);
+      onClose();
+    },
+    onError: (e) => setError(message(e, "Could not delete")),
+  });
+  return (
+    <Dialog open onClose={onClose} title={`Delete ${user.name}`} description="This cannot be undone. The user disappears from this list and can never sign in or be activated again.">
+      <div className="flex flex-col gap-3">
+        <ul className="list-disc pl-5 text-table text-muted-foreground">
+          <li>Every lead {user.name} still owns moves to you. You can reassign them later from each lead.</li>
+          <li>Past activity, notes and history keep {user.name}'s name.</li>
+          <li>The email address {user.email} can be used for a new account.</li>
+        </ul>
+        {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => { setError(""); remove.mutate(); }}>{remove.isPending ? "Deleting…" : "Delete user"}</Button>
+        </div>
+      </div>
     </Dialog>
   );
 }

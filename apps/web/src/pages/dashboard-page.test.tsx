@@ -242,8 +242,13 @@ describe("DashboardPage", () => {
     render(renderWithProviders(<DashboardPage />).tree);
     expect(await screen.findByText("Omar Al Farsi")).toBeInTheDocument();
     expect(screen.getAllByText("Contacted").length).toBeGreaterThan(0);
-    // Leads remains Coming Soon this sprint — no drill-down link into a module that isn't built.
-    expect(screen.queryByRole("link", { name: /Gulf Precision Machinery LLC/ })).not.toBeInTheDocument();
+    // Leads screens exist now: rows open the lead, and "View all" goes to the Leads list.
+    expect(screen.getByRole("link", { name: /Gulf Precision Machinery LLC/ })).toHaveAttribute("href", "/leads/101");
+    expect(screen.getByRole("link", { name: /View all/ })).toHaveAttribute("href", "/leads");
+    // Customer requirement forms tile (fixture: 1 awaiting, 2 sent, 1 in progress, 3 submitted, 0 expired).
+    expect(screen.getByText("Customer requirement forms")).toBeInTheDocument();
+    expect(screen.getByText("Submitted").nextElementSibling).toHaveTextContent("3");
+    expect(screen.getByText("Awaiting link").nextElementSibling).toHaveTextContent("1");
   });
 
   it("shows the empty-leads state for the open-leads preview, not fabricated rows", async () => {

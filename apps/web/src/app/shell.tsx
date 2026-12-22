@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { fetchEnquiryCount } from "@/api/enquiries";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { ChevronDown, ChevronLeft, ChevronRight, KeyRound, LogOut, Moon, Sun, UserCircle } from "lucide-react";
@@ -7,16 +7,52 @@ import { ROLE_LABELS } from "@testron/shared";
 import { useSession } from "@/context/session-context";
 import { usePermissions } from "@/context/use-permissions";
 import { useTheme } from "@/context/theme-context";
-import { NAV_GROUPS, NAV_ITEMS } from "./nav-config";
+import { COMPANIES_ITEM, ENQUIRIES_ITEM, NAV_GROUPS, NAV_ITEMS, NEW_LEAD_PATH } from "./nav-config";
 import { EntitySelector } from "./entity-selector";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { Breadcrumb } from "@/components/ui/breadcrumb";
+import { Breadcrumb, type BreadcrumbItem } from "@/components/ui/breadcrumb";
 import { Dialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
 import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
+
+const DETAIL_LABELS: Record<string, string> = { "/leads": "Lead", "/companies": "Company", "/enquiries": "Enquiry" };
+const DETAIL_QUERY_KEYS: Record<string, string> = { "/leads": "lead", "/companies": "company", "/enquiries": "enquiry" };
+
+/** Reads the record the detail page has already loaded, so the breadcrumb shows e.g. the lead
+ *  number instead of a generic "Lead". It only subscribes to the query cache: it must NOT
+ *  register a second useQuery observer on the page's key, because a second observer without the
+ *  page's queryFn can become the one the query fetches with, and the page then fails to load. */
+function useDetailLabel(pathname: string): string | undefined {
+  const qc = useQueryClient();
+  const [, base, rawId] = pathname.split("/");
+  const keyName = DETAIL_QUERY_KEYS[`/${base ?? ""}`];
+  const id = Number(rawId);
+  const active = keyName !== undefined && Number.isInteger(id) && id > 0;
+  const subscribe = useCallback((onChange: () => void) => qc.getQueryCache().subscribe(onChange), [qc]);
+  const data = useSyncExternalStore(subscribe, () => (active ? qc.getQueryData([keyName, id]) : undefined)) as
+    | { lead?: { leadNumber?: string }; company?: { legalName?: string }; enquiry?: { sourceName?: string } }
+    | undefined;
+  if (!active) return undefined;
+  return data?.lead?.leadNumber ?? data?.company?.legalName ?? data?.enquiry?.sourceName ?? undefined;
+}
+
+/** Home > section > page. Detail pages (`/leads/12`) get their section as a link and the
+ *  record's own label (lead number, company or enquirer name), never a generic "Page". */
+function buildBreadcrumb(pathname: string, detailLabel?: string): BreadcrumbItem[] {
+  const home: BreadcrumbItem = { label: "Testron ONE", to: "/" };
+  if (pathname === "/profile") return [home, { label: "My Profile" }];
+  const sections = [...NAV_ITEMS, COMPANIES_ITEM, ENQUIRIES_ITEM];
+  const exact = sections.find((item) => item.path === pathname);
+  if (exact) return [home, { label: exact.label }];
+  const base = `/${pathname.split("/")[1] ?? ""}`;
+  const section = sections.find((item) => item.path === base && base !== "/");
+  if (!section) return [home, { label: "Page not found" }];
+  const label = pathname === NEW_LEAD_PATH ? "New lead" : (detailLabel || DETAIL_LABELS[base] || "Details");
+  return [home, { label: section.label, to: section.path }, { label }];
+}
 
 // UI preference only (desktop sidebar), never a credential or session value — same pattern as
 // theme-context.tsx, separate key so it never collides with it. Deliberately distinct from any
@@ -74,8 +110,8 @@ export function Shell() {
     group,
     items: visibleNav.filter((item) => item.group === group),
   })).filter((g) => g.items.length > 0);
-  const currentNav = NAV_ITEMS.find((item) => item.path === location.pathname);
-  const breadcrumbLabel = location.pathname === "/profile" ? "My Profile" : (currentNav?.label ?? "Page");
+  const detailLabel = useDetailLabel(location.pathname);
+  const breadcrumbItems = buildBreadcrumb(location.pathname, detailLabel);
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -160,7 +196,7 @@ export function Shell() {
       <div className="flex min-h-screen flex-1 flex-col">
         <header className="flex h-12 items-center justify-between gap-3 border-b border-border bg-card px-4">
           <div className="min-w-0 flex-1 overflow-hidden">
-            <Breadcrumb items={[{ label: "Testron ONE", to: "/" }, { label: breadcrumbLabel }]} />
+            <Breadcrumb items={breadcrumbItems} />
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">

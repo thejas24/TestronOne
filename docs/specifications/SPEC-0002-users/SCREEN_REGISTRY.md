@@ -29,6 +29,7 @@ Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not 
 |SPEC-0002-API-004|GET|/api/users/{id}|apps/api/src/routes/users.ts|
 |SPEC-0002-API-005|PATCH|/api/users/{id}/active|apps/api/src/routes/users.ts|
 |SPEC-0002-API-006|PATCH|/api/users/{id}|apps/api/src/routes/users.ts|
+|SPEC-0002-API-007|DELETE|/api/users/{id}|apps/api/src/routes/users.ts|
 
 ## Field mappings and business rules
 
@@ -179,6 +180,26 @@ Using Restrict (not Cascade) means a user with history cannot be hard-deleted; t
 
 **IMPLEMENTED 2026-12-22.** Backend: lib/userScope.ts (denyUserAccess, roleAssignableBy), lib/temporaryPassword.ts, routes/users.ts (create without a typed password and with mustChangePassword, resetPassword on PATCH, scoped list/by-id/open-leads/edit/deactivate, role limits rechecked inside the write transaction, Cache-Control no-store on responses that carry a temporary password). Frontend: api/users.ts, pages/users-page.tsx (list with search and filters, create dialog, one-time password dialog with Copy, edit, reset password, deactivate with open-lead reassignment, Access card with reason box, Super Admin only Permission history tab), router and nav (Users now implemented). No schema change, no new dependency, no new route. Answers: OQ-007 approved with the G1 and G2 decisions above; OQ-008 approved (generated, shown once, no email); OQ-009 job title stays read-only (not shown or edited in this slice). Evidence: security suite 220/220 (213 plus 7 new ADD-003 cases), web 119/119 (115 plus 4), typecheck and production build clean, spec tool passes.
 
+### SPEC-0002-ADD-004 · Delete users, Super Admins count as administrators, forced sign-out (APPROVED and IMPLEMENTED 2026-12-22)
+
+**Request (owner, 2026-12-22).** Deactivating the only plain Admin was refused ("Cannot remove the last active admin") although two Super Admins were active. A deactivated user who is still signed in must be signed out automatically. Only a Super Admin may delete users, and only after deactivation; Admins can only deactivate. A Super Admin can be deactivated or deleted only by another Super Admin. When a user is deleted (not merely deactivated), the leads they still own move to the Super Admin doing the deletion; earlier entries keep the deleted user's name, and later changes show the new owner, who may reassign the lead to someone else later.
+
+|Item|Before|After|
+|---|---|---|
+|R1 administrator count|"At least one active Admin" counted only the admin role (P0-003, Sprint 0.2C)|Active Admins and active Super Admins both count. The last active Super Admin stays protected separately. Checked atomically in the same SQL UPDATE as before (lib/lastAdmin.ts)|
+|R2 forced sign-out|Deactivation already deleted the user's sessions on the server, but an open browser kept showing the app until the next failed call|Any 401 from any call clears the cached session and entity data, so the browser goes to sign-in. The session is re-checked every 60 seconds and when the tab regains focus (apps/web query-client.ts, session-context.tsx)|
+|R3 delete|No delete operation|DELETE /api/users/{id}: Super Admin only (403 otherwise), target must be deactivated (400 otherwise), never self, rechecked inside the transaction. Super Admin accounts are therefore only ever deleted by another Super Admin; the existing rule that an Admin never manages a Super Admin is unchanged|
+|R4 what delete does|—|The user row is kept and marked deletedAt (new nullable column User.deletedAt). It is hidden from the list and from get, edit, activate and open-leads (404), can never sign in or be reactivated, and its email is replaced by a placeholder so the address can be reused. Every lead the user still owns, open or closed, moves to the deleting Super Admin with an activity line on each lead naming both people. Existing activity, notes and history keep the deleted user's name. A Permission history row (scope user, action revoke, subject "account deleted", old email and role, number of leads moved) is written in the same transaction. Remaining sessions are removed|
+|R5 Users screen|—|"Delete user" shown only to a Super Admin, only on a deactivated user, never on their own row. A confirmation dialog explains the lead move, kept history and released email|
+
+**Not moved by delete (unchanged, review later if wanted):** company ownership and enquiry assignment still name the deleted user.
+
+**Schema and data.** One additive nullable column, User.deletedAt. initial_create.sql regenerated (verify script AGREE). Dev database backed up to backups/local-dev/dev.local.sqlite.pre-userdelete-20261222, User table rebuilt to the new definition, integrity and foreign-key checks clean.
+
+**Tests.** Security suite rewritten where it encoded the old plain-Admin rule (concurrent and sequential removal of the last plain Admins now succeed while a Super Admin remains; the race protection is still covered at the Super Admin tier). New: delete refuses an active user, delete refused for an Admin actor, full delete case (hidden, email released, lead moved with activity, audit row, no reactivation, second delete 404). Web: Delete user visible only to a Super Admin on a deactivated user, confirmation sends DELETE.
+
+**Rollback.** Remove the route and screen button, restore the admin-only count; the deletedAt column can stay (nullable, unused).
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -191,6 +212,7 @@ Using Restrict (not Cascade) means a user with history cannot be hard-deleted; t
 |CHG-000013|2026-12-22 / Claude|SPEC-0002 backend (permissions routes), tests, test config|Super Admin only → delegated model (Admin modules-only with limits), audit rows written, audit read route, 8 tests, vitest fresh config fix|apps/api/src/lib/permissionDelegation.ts, routes/permissions.ts, security-tests/entityIsolation.test.ts, vitest.security.fresh.config.ts; security 189/189|ADD-001 approved by owner 2026-12-22|Unreleased, not committed|
 |CHG-000019|2026-12-22 / Claude|SPEC-0002 documentation (no application code, no schema change)|Added ADD-003 proposal: Users and Access screens, three backend tightening gaps (G1-G3), tests and acceptance criteria|This file|Owner chose recommendations; exact revision awaiting approval|Unreleased|
 |CHG-000020|2026-12-22 / Claude|SPEC-0002 backend (users routes, userScope, temporaryPassword), frontend (Users screen), tests|Users placeholder → Users and Access screen; Admin role limits and entity scoping tightened; generated one-time temporary passwords|users.ts, userScope.ts, temporaryPassword.ts, api/users.ts, users-page.tsx, router, nav-config, entityIsolation.test.ts, users-page.test.tsx|Owner approved ADD-003 with G1 and G2 decisions 2026-12-22|Uncommitted|
+|CHG-000023|2026-12-22 / Claude|SPEC-0002 schema (User.deletedAt), backend (lastAdmin, requireAuth, users routes), frontend (Users screen, session handling), tests|Plain-Admin-only count → Admin and Super Admin count; no delete → Super Admin deletes deactivated users with leads moved to them; open browsers of deactivated users signed out automatically|schema.prisma, initial_create.sql, lastAdmin.ts, requireAuth.ts, routes/users.ts, web api/users.ts, users-page.tsx, query-client.ts, session-context.tsx, entityIsolation.test.ts, users-page.test.tsx|ADD-004 approved by owner 2026-12-22 ("yes to both, go with your recommendations")|Uncommitted|
 
 ## Versions and acceptance
 
