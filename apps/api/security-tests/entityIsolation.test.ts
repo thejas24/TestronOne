@@ -1,6 +1,7 @@
 import type { Server } from "node:http";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
+import bcrypt from "bcryptjs";
 import request from "supertest";
 import { CookieAccessInfo } from "cookiejar";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -4551,5 +4552,121 @@ describe("SPEC-0014 enquiry inbox", () => {
     expect((await call("adminUae", "post", `/api/enquiries/${e2.id}/contacted`, "uae", {})).status).toBe(200);
     expect((await call("adminUae", "post", `/api/enquiries/${e2.id}/reject`, "uae", { reason: "duplicate" })).status).toBe(200);
     expect((await call("adminUae", "post", `/api/enquiries/${e2.id}/contacted`, "uae", {})).status).toBe(409);
+  }, 60_000);
+});
+
+/**
+ * SPEC-0002-ADD-003: Users screen backend rules. G1 role limits for Admin, G2 entity-scoped
+ * user list, G3 server-generated temporary password that forces a change.
+ */
+describe("SPEC-0002 users management (ADD-003)", () => {
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["superAdmin", "adminUae", "adminIndia", "raceAdmin", "salesUae", "salesIndia"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+  });
+
+  async function call(who: PersonaKey, method: "get" | "post" | "patch", path: string, body?: Record<string, unknown>) {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    const req = agent[method](path).set("X-CSRF-Token", csrf);
+    return body ? req.send(body) : req;
+  }
+  const patchBody = (u: { name: string; email: string; role: string; active: boolean }, extra: Record<string, unknown> = {}) => ({
+    name: u.name, email: u.email, role: u.role, active: u.active, ...extra,
+  });
+  let seq = 0;
+  const newEmail = () => `adduser-${Date.now()}-${seq++}@security-test.invalid`;
+
+  it("G3: create returns a generated temporary password once, stores only its hash, and forces a change", async () => {
+    const email = newEmail();
+    const res = await call("adminUae", "post", "/api/users", { name: "New Sales", email, role: "sales" });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.headers["cache-control"]).toContain("no-store");
+    const temp = res.body.temporaryPassword as string;
+    expect(typeof temp).toBe("string");
+    expect(temp.length).toBeGreaterThanOrEqual(12);
+    const row = await prisma.user.findUniqueOrThrow({ where: { email } });
+    expect(row.mustChangePassword).toBe(true);
+    expect(row.password).not.toBe(temp);
+    expect(await bcrypt.compare(temp, row.password)).toBe(true);
+    // the password is never returned again
+    const again = await call("superAdmin", "get", `/api/users/${row.id}`);
+    expect(JSON.stringify(again.body)).not.toContain(temp);
+    // a typed password is no longer accepted on create
+    const typed = await call("adminUae", "post", "/api/users", { name: "X", email: newEmail(), role: "sales", password: "Typed-pass-1", passwordConfirm: "Typed-pass-1" });
+    expect(typed.status).toBe(400);
+  }, 60_000);
+
+  it("G1: Admin creates only Sales and Billing; Super Admin creates Admin and Super Admin", async () => {
+    expect((await call("adminUae", "post", "/api/users", { name: "A", email: newEmail(), role: "billing" })).status).toBe(201);
+    for (const role of ["admin", "super_admin"]) {
+      const res = await call("adminUae", "post", "/api/users", { name: "A", email: newEmail(), role });
+      expect(res.status, role).toBe(400);
+    }
+    for (const role of ["admin", "super_admin"]) {
+      const res = await call("superAdmin", "post", "/api/users", { name: "S", email: newEmail(), role });
+      expect(res.status, role).toBe(201);
+    }
+  }, 60_000);
+
+  it("G1: Admin cannot edit, promote or deactivate Admin or Super Admin accounts", async () => {
+    const sales = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.salesUae } });
+    const promote = await call("adminUae", "patch", `/api/users/${sales.id}`, patchBody(sales, { role: "admin" }));
+    expect(promote.status).toBe(400);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: sales.id } })).role).toBe("sales");
+    const self = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminUae } });
+    expect((await call("adminUae", "patch", `/api/users/${self.id}`, patchBody(self))).status).toBe(403);
+    const sup = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.superAdmin } });
+    expect((await call("adminUae", "patch", `/api/users/${sup.id}`, patchBody(sup))).status).toBe(403);
+    expect((await call("adminUae", "patch", `/api/users/${sup.id}/active`, {})).status).toBe(403);
+    const other = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminIndia } });
+    expect((await call("adminUae", "patch", `/api/users/${other.id}`, patchBody(other))).status).toBe(404);
+  }, 60_000);
+
+  it("G2: Admin sees only users sharing an entity (plus self), never Super Admins", async () => {
+    const adminList = await call("adminUae", "get", "/api/users");
+    const ids = (adminList.body.users as { id: number }[]).map((u) => u.id);
+    expect(ids).toContain(ctx.userIds.salesUae);
+    expect(ids).toContain(ctx.userIds.adminUae);
+    expect(ids).not.toContain(ctx.userIds.salesIndia);
+    expect(ids).not.toContain(ctx.userIds.adminIndia);
+    expect(ids).not.toContain(ctx.userIds.superAdmin);
+    const superIds = ((await call("superAdmin", "get", "/api/users")).body.users as { id: number }[]).map((u) => u.id);
+    expect(superIds).toEqual(expect.arrayContaining([ctx.userIds.salesIndia, ctx.userIds.adminIndia, ctx.userIds.superAdmin]));
+  }, 60_000);
+
+  it("G2: an Admin with both entities sees both entities' users", async () => {
+    await prisma.userEntityAccess.create({ data: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.india } });
+    try {
+      const ids = ((await call("adminUae", "get", "/api/users")).body.users as { id: number }[]).map((u) => u.id);
+      expect(ids).toEqual(expect.arrayContaining([ctx.userIds.salesUae, ctx.userIds.salesIndia]));
+    } finally {
+      await prisma.userEntityAccess.deleteMany({ where: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.india } });
+    }
+  }, 60_000);
+
+  it("G2: by-id, open-leads, edit and deactivate hide users outside the Admin's entities", async () => {
+    const out = ctx.userIds.salesIndia;
+    expect((await call("adminUae", "get", `/api/users/${out}`)).status).toBe(404);
+    expect((await call("adminUae", "get", `/api/users/${out}/open-leads`)).status).toBe(404);
+    expect((await call("adminUae", "patch", `/api/users/${out}/active`, {})).status).toBe(404);
+    expect((await call("adminUae", "get", `/api/users/${ctx.userIds.salesUae}`)).status).toBe(200);
+  }, 60_000);
+
+  it("G3: password reset generates a temporary password and forces a change at next login", async () => {
+    const target = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.salesUae } });
+    const res = await call("superAdmin", "patch", `/api/users/${target.id}`, patchBody(target, { resetPassword: true }));
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const temp = res.body.temporaryPassword as string;
+    const row = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+    expect(row.mustChangePassword).toBe(true);
+    expect(await bcrypt.compare(temp, row.password)).toBe(true);
+    // restore the shared fixture password and flag so later tests are unaffected
+    await prisma.user.update({ where: { id: target.id }, data: { password: target.password, mustChangePassword: target.mustChangePassword } });
   }, 60_000);
 });

@@ -41,6 +41,7 @@ export const ENQUIRIES_ITEM: NavItem = { label: "Enquiries", module: "leads", pa
 /** New-lead form (SPEC-0004-SCR-002); a constant so the inventory tool does not count it as an authentication screen. */
 export const NEW_LEAD_PATH = "/leads/new";
 export const LEADS_PATH = "/leads";
+export const USERS_PATH = "/users";
 
 export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", path: "/", module: "dashboard", icon: LayoutDashboard, group: "Overview", implemented: true },
@@ -51,5 +52,5 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Quotations", path: "/quotations", module: "quotations", icon: FileText, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3D" },
   { label: "Reports", path: "/reports", module: "reports", icon: BarChart3, group: "Insights", implemented: false, plannedPhase: "FE-0.3E" },
   { label: "Masters", path: "/masters", module: "quotation_sheets", icon: Package, group: "Administration", implemented: false, plannedPhase: "FE-0.3C" },
-  { label: "Users", path: "/users", module: "users", icon: UserCog, group: "Administration", implemented: false, plannedPhase: "FE-0.3C" },
+  { label: "Users", path: "/users", module: "users", icon: UserCog, group: "Administration", implemented: true },
 ];

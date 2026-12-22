@@ -17,7 +17,7 @@ Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not 
 |Screen ID|Path|Frontend|API mapping|Permissions / entity|Tests / acceptance|
 |---|---|---|---|---|---|
 |SPEC-0002-SCR-001|/profile|Route present|SPEC-0001-API-006|Review|Pending|
-|SPEC-0002-SCR-002|/users|Placeholder|Review|Review|Pending|
+|SPEC-0002-SCR-002|/users|Route present|Review|Review|Pending|
 
 ## Backend and API register
 
@@ -137,6 +137,48 @@ Using Restrict (not Cascade) means a user with history cannot be hard-deleted; t
 
 **Rollback.** Restore the backup above and revert the model, SQL and gate lists.
 
+### SPEC-0002-ADD-003 - Users and Access screens (APPROVED by owner 2026-12-22 with the G1 and G2 decisions below; IMPLEMENTED 2026-12-22)
+
+**Request (owner, 2026-12-22).** Build the Users page and its related module on the existing backend: user list, create, edit, deactivate, per-user access, permission history. Owner chose the recommendations for password handling, who may create users and layout.
+
+**No schema change.** Every table needed exists (User, UserEntityAccess, UserModuleGrant, PermissionAuditLog). No new dependency.
+
+**Screen SPEC-0002-SCR-002 (/users), one screen, list plus side panel.** Nav item Users (module users, admin tier) changes from placeholder to implemented.
+
+|Ref|Behaviour|API used|
+|---|---|---|
+|ADD-003-U01|List: name, email, role, job title, Active/Inactive, entity codes, module count. Search by name or email, filter by role and by active state. Admin sees only what the backend returns for Admin (see G2)|GET /api/users, GET /api/permissions/users|
+|ADD-003-U02|Create user dialog: name, email, role, job title is not collected (field exists but no create input today). Role choices: Super Admin sees Admin, Sales, Billing, Super Admin; Admin sees Sales and Billing only (see G1). No password field: the server generates a temporary password, returns it ONCE, the screen shows it with a Copy button and a warning that it cannot be shown again. New user must change it at first login (see G3)|POST /api/users|
+|ADD-003-U03|Edit user: name, email, role (same role limits), active. Optional reset password: generates a new temporary password shown once, forces change at next login|PATCH /api/users/{id}|
+|ADD-003-U04|Deactivate/Activate: if the user has open leads the dialog lists the count and requires choosing a colleague to reassign to; the last active Super Admin cannot be deactivated (backend refuses, message shown)|PATCH /api/users/{id}/active, GET /api/users/{id}/open-leads|
+|ADD-003-U05|Access panel for a selected user. Super Admin: entity checkboxes and module checkboxes. Admin: module checkboxes only, limited to modules the Admin holds; entity controls hidden. A reason box appears and is required when the change touches entity access or the users, masters or quotation_sheets modules. Save sends one PUT; refused changes show the backend message|PUT /api/permissions/users/{id}|
+|ADD-003-U06|Permission history tab, Super Admin only (hidden for Admin): time, who acted, who was affected, entity, action, subject, before and after, reason. Optional filter by user|GET /api/permissions/audit|
+|ADD-003-U07|Self protection in the UI: your own row is read-only for role, active and access (backend already refuses self permission change)|none|
+
+**Gaps found in the current backend (read-only inspection of routes/users.ts and routes/permissions.ts). These are real and need a backend change in this slice; each only TIGHTENS access, none widens it. Approve or reject each.**
+
+|Gap|Today|Change proposed|
+|---|---|---|
+|G1|POST and PATCH /api/users let an Admin create or promote an account to the admin role and edit another Admin. SPEC-0002-RULE-002 says an Admin cannot create, edit or change the permissions of Admin or Super Admin accounts|**OWNER DECISION 2026-12-22:** only a Super Admin creates Admins; an Admin creates any other role (Sales, Billing) but never a Super Admin; a Super Admin may create another Super Admin. Admin also never edits, promotes or deactivates an Admin or Super Admin account (RULE-002). Checked again inside the write transaction|
+|G2|GET /api/users returns every user except Super Admins to an Admin, across all entities, so an Admin sees staff of entities the Admin does not belong to. RULE-003 says permissions are evaluated within the Admin's own entities|**OWNER DECISION 2026-12-22:** the Admin list shows the users of the entities assigned to that Admin: both entities if both are assigned, only that entity's users if one. Built as: users sharing at least one entity with the Admin, plus the Admin's own row, never Super Admins; other Admins in a shared entity are listed read-only. GET by id, open-leads, edit and deactivate answer 404 outside that scope|
+|G3 (approved as proposed)|Create takes a typed password and does not set mustChangePassword, so a new account is usable with the password the admin chose. Password reset on PATCH was not seen to force a change either (verify in tests)|Create and password reset generate a random temporary password server-side (never logged, never stored in clear, returned once in the response only), and set mustChangePassword true. The typed-password path is removed for create; the existing change-password screen already handles the forced change|
+
+**Entity assignment of a new user.** Today create gives Admin and Sales the fallback entity and default modules for the role, Super Admin all entities. Unchanged. Super Admin then adjusts entities and modules in the Access panel (U05). An Admin-created user gets only the Admin's entity context, never another.
+
+**Authorization (unchanged rules, restated).** Every screen call is backend-authorized; hiding a control is convenience only. Admin tier plus the users module is required for the screen. Nobody changes their own role, active state or permissions. Last active Super Admin protected. No password, hash or temporary password is ever written to logs, audit rows or URLs.
+
+**Tests to define first.** Admin cannot create or edit admin or super_admin accounts (G1). Admin list excludes users outside own entities and excludes admins (G2). Create returns a temporary password once, stores only the hash, sets mustChangePassword (G3); the same for reset. Existing rules stay green: last Super Admin, self change refused, reason required, audit row written, Admin entity change refused. Web tests: list and filters, create dialog shows the password once, Admin sees no entity controls and no history tab, reason box appears when required.
+
+**Acceptance criteria for you.** (1) Users page lists staff with search and filters. (2) Create a Sales user, see the temporary password once, log in as that user and be forced to change it. (3) Edit and deactivate, with the open-leads reassignment prompt. (4) Super Admin changes entities and modules with a reason; Admin sees only module boxes. (5) Permission history shows each change; Admin cannot see it. (6) Admin cannot create or edit an Admin.
+
+**Out of scope.** Roles and teams editor, per-entity module grants, temporary grants, email delivery of passwords, 2FA (REQ-AUTH-01), job title editing unless you want it added.
+
+**Questions for approval.** SPEC-0002-OQ-007: approve G1, G2 and G3 as backend tightening. SPEC-0002-OQ-008: server-generated temporary password shown once, no email (recommended and already chosen). SPEC-0002-OQ-009: keep job title read-only in this slice.
+
+**Rollback.** Revert the screen and the three backend changes; no data migration to undo.
+
+**IMPLEMENTED 2026-12-22.** Backend: lib/userScope.ts (denyUserAccess, roleAssignableBy), lib/temporaryPassword.ts, routes/users.ts (create without a typed password and with mustChangePassword, resetPassword on PATCH, scoped list/by-id/open-leads/edit/deactivate, role limits rechecked inside the write transaction, Cache-Control no-store on responses that carry a temporary password). Frontend: api/users.ts, pages/users-page.tsx (list with search and filters, create dialog, one-time password dialog with Copy, edit, reset password, deactivate with open-lead reassignment, Access card with reason box, Super Admin only Permission history tab), router and nav (Users now implemented). No schema change, no new dependency, no new route. Answers: OQ-007 approved with the G1 and G2 decisions above; OQ-008 approved (generated, shown once, no email); OQ-009 job title stays read-only (not shown or edited in this slice). Evidence: security suite 220/220 (213 plus 7 new ADD-003 cases), web 119/119 (115 plus 4), typecheck and production build clean, spec tool passes.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -147,6 +189,8 @@ Using Restrict (not Cascade) means a user with history cannot be hard-deleted; t
 |CHG-000011|2026-12-22 / Claude|SPEC-0002 documentation (no application code, no schema change)|Added ADD-002: reuse assessment of the four existing audit tables, exact PermissionAuditLog definition, triggers, indexes, migration and fingerprint impact, targeted tests; OQ-005 and OQ-006|This file|Approved in principle by owner; definition awaits separate approval|Unreleased, not committed|
 |CHG-000012|2026-12-22 / Claude|SPEC-0002 schema (PermissionAuditLog), SQL, startup gate|No table → PermissionAuditLog with append-only and value-check triggers; initial_create.sql regenerated; dev database upgraded|schema.prisma, crm_p0_db_initial_constraints.sql, initial_create.sql, startupDatabaseGate.ts, create_database.sh; dbc01 and dbc03 suites pass|ADD-002 approved by owner 2026-12-22|Unreleased, not committed|
 |CHG-000013|2026-12-22 / Claude|SPEC-0002 backend (permissions routes), tests, test config|Super Admin only → delegated model (Admin modules-only with limits), audit rows written, audit read route, 8 tests, vitest fresh config fix|apps/api/src/lib/permissionDelegation.ts, routes/permissions.ts, security-tests/entityIsolation.test.ts, vitest.security.fresh.config.ts; security 189/189|ADD-001 approved by owner 2026-12-22|Unreleased, not committed|
+|CHG-000019|2026-12-22 / Claude|SPEC-0002 documentation (no application code, no schema change)|Added ADD-003 proposal: Users and Access screens, three backend tightening gaps (G1-G3), tests and acceptance criteria|This file|Owner chose recommendations; exact revision awaiting approval|Unreleased|
+|CHG-000020|2026-12-22 / Claude|SPEC-0002 backend (users routes, userScope, temporaryPassword), frontend (Users screen), tests|Users placeholder → Users and Access screen; Admin role limits and entity scoping tightened; generated one-time temporary passwords|users.ts, userScope.ts, temporaryPassword.ts, api/users.ts, users-page.tsx, router, nav-config, entityIsolation.test.ts, users-page.test.tsx|Owner approved ADD-003 with G1 and G2 decisions 2026-12-22|Uncommitted|
 
 ## Versions and acceptance
 

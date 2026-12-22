@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import type { Prisma } from "@prisma/client";
 import { Router } from "express";
 import type { PublicUser } from "@testron/shared";
 import { ROLES } from "@testron/shared";
@@ -13,6 +14,8 @@ import { StaleActorAuthorizationError } from "../lib/staleActorAuthorization.js"
 import { authorizeGlobalMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
 import { toManagedUser, asRole } from "../lib/publicUser.js";
 import { defaultModulesForRole, grantAllEntityAccess, grantModules, syncModuleGrantsForRole } from "../lib/userPermissions.js";
+import { generateTemporaryPassword } from "../lib/temporaryPassword.js";
+import { denyUserAccess, roleAssignableBy } from "../lib/userScope.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireModule } from "../middleware/requireModule.js";
 import { requireFreshPassword } from "../middleware/requireFreshPassword.js";
@@ -35,22 +38,19 @@ function actorIsAdminOnly(actor: PublicUser) {
   return actor.role === "admin";
 }
 
-function adminCannotManageSuperAdmin(actor: PublicUser, targetRole: string) {
-  return actorIsAdminOnly(actor) && targetRole === "super_admin";
+// SPEC-0002-ADD-003: refusals from denyUserAccess map to 404 (not visible) or 403.
+function sendDenied(res: import("express").Response, denial: "notfound" | "forbidden") {
+  if (denial === "notfound") res.status(404).json({ error: "User not found" });
+  else res.status(403).json({ error: "Forbidden" });
 }
 
 const createSchema = z
   .object({
     name: z.string().trim().min(1).max(255),
     email: z.string().trim().email().max(255),
-    password: z.string().min(8),
-    passwordConfirm: z.string().min(8),
     role: roleSchema,
   })
-  .refine((data) => data.password === data.passwordConfirm, {
-    message: "Passwords do not match",
-    path: ["passwordConfirm"],
-  });
+  .strict();
 
 const updateSchema = z
   .object({
@@ -58,6 +58,7 @@ const updateSchema = z
     email: z.string().trim().email().max(255),
     role: roleSchema,
     active: z.boolean(),
+    resetPassword: z.boolean().optional(),
     password: z.string().min(8).optional().or(z.literal("")),
     passwordConfirm: z.string().optional().or(z.literal("")),
   })
@@ -75,10 +76,16 @@ const updateSchema = z
 
 usersRouter.get("/", async (req, res) => {
   const actor = res.locals.user as PublicUser;
-  const users = await prisma.user.findMany({
-    where: actorIsAdminOnly(actor) ? { NOT: { role: "super_admin" } } : undefined,
-    orderBy: { name: "asc" },
-  });
+  let where: Prisma.UserWhereInput | undefined;
+  if (actorIsAdminOnly(actor)) {
+    // G2: an Admin sees only users who share an entity with the Admin (plus self), never Super Admins.
+    const mine = await prisma.userEntityAccess.findMany({ where: { userId: actor.id }, select: { entityId: true } });
+    where = {
+      NOT: { role: "super_admin" },
+      OR: [{ id: actor.id }, { entityAccess: { some: { entityId: { in: mine.map((row) => row.entityId) } } } }],
+    };
+  }
+  const users = await prisma.user.findMany({ where, orderBy: { name: "asc" } });
   res.json({ users: users.map(toManagedUser) });
 });
 
@@ -98,12 +105,13 @@ usersRouter.post("/", async (req, res) => {
     return;
   }
 
-  if (actorIsAdminOnly(actor) && parsed.data.role === "super_admin") {
-    fieldError(res, "role", "You cannot create a Super Admin account.");
+  if (!roleAssignableBy(actor.role, parsed.data.role)) {
+    fieldError(res, "role", "You cannot create an account with this role.");
     return;
   }
 
-  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await bcrypt.hash(temporaryPassword, 12);
   const fallbackId = await getFallbackEntityId();
 
   let user;
@@ -114,7 +122,7 @@ usersRouter.post("/", async (req, res) => {
       // request's initial requireRole check and this write would otherwise still have the
       // account created with whatever role the stale actor was permitted to assign.
       const freshActor = await authorizeGlobalMutation(tx, { actorId: actor.id, allowedRoles: ["admin", "super_admin"], requiredModule: "users" });
-      if (actorIsAdminOnly(freshActor) && parsed.data.role === "super_admin") {
+      if (!roleAssignableBy(freshActor.role, parsed.data.role)) {
         throw new StaleActorAuthorizationError();
       }
 
@@ -125,6 +133,7 @@ usersRouter.post("/", async (req, res) => {
           password: passwordHash,
           role: parsed.data.role,
           active: true,
+          mustChangePassword: true,
         },
       });
 
@@ -153,7 +162,9 @@ usersRouter.post("/", async (req, res) => {
     throw cause;
   }
 
-  res.status(201).json({ user: toManagedUser(user) });
+  // The temporary password is returned once, here only; it is never logged or stored in clear.
+  res.set("Cache-Control", "no-store");
+  res.status(201).json({ user: toManagedUser(user), temporaryPassword });
 });
 
 const deactivateSchema = z
@@ -166,6 +177,17 @@ usersRouter.get("/:id/open-leads", async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) {
     res.status(400).json({ error: "Invalid user" });
+    return;
+  }
+  const actor = res.locals.user as PublicUser;
+  const subject = await prisma.user.findUnique({ where: { id } });
+  if (!subject) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+  const denial = await denyUserAccess(prisma, actor, subject, "view");
+  if (denial) {
+    sendDenied(res, denial);
     return;
   }
   const count = await countOpenLeadsForOwner(id);
@@ -186,8 +208,9 @@ usersRouter.get("/:id", async (req, res) => {
     return;
   }
 
-  if (adminCannotManageSuperAdmin(actor, user.role)) {
-    res.status(403).json({ error: "Forbidden" });
+  const denial = await denyUserAccess(prisma, actor, user, "view");
+  if (denial) {
+    sendDenied(res, denial);
     return;
   }
 
@@ -208,8 +231,9 @@ usersRouter.patch("/:id/active", async (req, res) => {
     return;
   }
 
-  if (adminCannotManageSuperAdmin(actor, target.role)) {
-    res.status(403).json({ error: "Forbidden" });
+  const denial = await denyUserAccess(prisma, actor, target, "manage");
+  if (denial) {
+    sendDenied(res, denial);
     return;
   }
 
@@ -277,7 +301,7 @@ usersRouter.patch("/:id/active", async (req, res) => {
       // may have been in flight for a while (lead-reassignment lookups, validation) before
       // reaching this point.
       const freshActor = await authorizeGlobalMutation(tx, { actorId: actor.id, allowedRoles: ["admin", "super_admin"], requiredModule: "users" });
-      if (adminCannotManageSuperAdmin(freshActor, target.role)) {
+      if (await denyUserAccess(tx, freshActor, target, "manage")) {
         throw new StaleActorAuthorizationError();
       }
 
@@ -344,13 +368,14 @@ usersRouter.patch("/:id", async (req, res) => {
     return;
   }
 
-  if (adminCannotManageSuperAdmin(actor, target.role)) {
-    res.status(403).json({ error: "Forbidden" });
+  const denial = await denyUserAccess(prisma, actor, target, "manage");
+  if (denial) {
+    sendDenied(res, denial);
     return;
   }
 
-  if (actorIsAdminOnly(actor) && parsed.data.role === "super_admin") {
-    fieldError(res, "role", "You cannot assign the Super Admin role.");
+  if (!roleAssignableBy(actor.role, parsed.data.role)) {
+    fieldError(res, "role", "You cannot assign this role.");
     return;
   }
 
@@ -426,13 +451,15 @@ usersRouter.patch("/:id", async (req, res) => {
   // statement. Sprint 0.2E.3A: every related business-data write for this operation — the
   // reassignment, module-grant sync, entity-access sync and profile update — now runs inside
   // this same transaction, so a failure anywhere in it rolls back all of them together.
-  const password = parsed.data.password?.trim();
+  // G3: a reset generates a temporary password server-side and forces a change at next login.
+  const generatedPassword = parsed.data.resetPassword ? generateTemporaryPassword() : undefined;
+  const password = generatedPassword ?? parsed.data.password?.trim();
   const nextRole = asRole({ ...target, role: parsed.data.role });
   let user;
   try {
     user = await prisma.$transaction(async (tx) => {
       const freshActor = await authorizeGlobalMutation(tx, { actorId: actor.id, allowedRoles: ["admin", "super_admin"], requiredModule: "users" });
-      if (adminCannotManageSuperAdmin(freshActor, target.role) || (actorIsAdminOnly(freshActor) && parsed.data.role === "super_admin")) {
+      if ((await denyUserAccess(tx, freshActor, target, "manage")) || !roleAssignableBy(freshActor.role, parsed.data.role)) {
         throw new StaleActorAuthorizationError();
       }
 
@@ -456,7 +483,9 @@ usersRouter.patch("/:id", async (req, res) => {
         data: {
           name: parsed.data.name,
           email,
-          ...(password ? { password: await bcrypt.hash(password, 12) } : {}),
+          ...(password
+            ? { password: await bcrypt.hash(password, 12), mustChangePassword: target.id !== actor.id }
+            : {}),
         },
       });
     });
@@ -492,5 +521,6 @@ usersRouter.patch("/:id", async (req, res) => {
     await invalidateUserSessions(id);
   }
 
-  res.json({ user: toManagedUser(user) });
+  if (generatedPassword) res.set("Cache-Control", "no-store");
+  res.json({ user: toManagedUser(user), ...(generatedPassword ? { temporaryPassword: generatedPassword } : {}) });
 });
