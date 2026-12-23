@@ -244,6 +244,133 @@
           }
         }
       }
+    },
+    "/api/quote-masters/{entityId}": {
+      "get": {
+        "operationId": "SPEC-0019-API-010",
+        "x-source": "apps/api/src/routes/quoteMasters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"super_admin\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/quote-masters/{entityId}/{kind}/versions": {
+      "get": {
+        "operationId": "SPEC-0019-API-011",
+        "x-source": "apps/api/src/routes/quoteMasters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"super_admin\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "409": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/quote-masters/{entityId}/{kind}": {
+      "put": {
+        "operationId": "SPEC-0019-API-012",
+        "x-source": "apps/api/src/routes/quoteMasters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"super_admin\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/quote-masters/{entityId}/{kind}/confirm": {
+      "post": {
+        "operationId": "SPEC-0019-API-013",
+        "x-source": "apps/api/src/routes/quoteMasters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"super_admin\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
     }
   }
 }

@@ -215,6 +215,20 @@ export function allowedTransitions(status: LeadStatus): LeadStatus[] {
   return [...LEAD_TRANSITIONS[status]];
 }
 
+/**
+ * SPEC-0005-ADD-002 / SPEC-0004-ADD-016: from the move to Quotation the lead's requirement (types,
+ * answers, the customer form link, PDF apply) is frozen; the quotation works from the saved
+ * RequirementVersion. A Re-Quote with a changed requirement saves a new version instead.
+ */
+export const REQUIREMENT_FROZEN_STATUSES: readonly LeadStatus[] = ["quotation", "quotation_released"];
+
+export function isRequirementFrozen(status: string): boolean {
+  return (REQUIREMENT_FROZEN_STATUSES as readonly string[]).includes(status);
+}
+
+export const REQUIREMENT_FROZEN_MESSAGE =
+  "The requirement is frozen while the lead is at the Quotation stage. Changes go into the quotation instead.";
+
 const PIPELINE_ORDER: readonly LeadStatus[] = [
   "new",
   "contacted",

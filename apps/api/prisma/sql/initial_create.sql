@@ -5,7 +5,7 @@
 -- crm_p0_db_initial_constraints.sql (partial indexes + triggers Prisma cannot express) +
 -- numbering_allocation_immutability.sql (append-only protection, DB-C01 §6).
 --
--- Generated: 2026-12-23T05:40:22Z from Prisma 6.19.3.
+-- Generated: 2026-12-23T19:51:10Z from Prisma 6.19.3.
 
 -- CreateTable
 CREATE TABLE "Session" (
@@ -499,8 +499,13 @@ CREATE TABLE "LeadDocument" (
     "quotationRevision" INTEGER,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "description" TEXT NOT NULL DEFAULT '',
+    "quoteId" INTEGER,
+    "quoteRevisionId" INTEGER,
+    "sha256" TEXT,
     CONSTRAINT "LeadDocument_leadId_fkey" FOREIGN KEY ("leadId") REFERENCES "Lead" ("id") ON DELETE CASCADE ON UPDATE CASCADE,
-    CONSTRAINT "LeadDocument_uploadedBy_fkey" FOREIGN KEY ("uploadedBy") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+    CONSTRAINT "LeadDocument_uploadedBy_fkey" FOREIGN KEY ("uploadedBy") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "LeadDocument_quoteId_fkey" FOREIGN KEY ("quoteId") REFERENCES "Quote" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "LeadDocument_quoteRevisionId_fkey" FOREIGN KEY ("quoteRevisionId") REFERENCES "QuoteRevision" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -642,6 +647,150 @@ CREATE TABLE "ReminderDigestSend" (
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "ReminderDigestSend_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "ReminderDigestSend_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "RequirementVersion" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "leadId" INTEGER NOT NULL,
+    "version" INTEGER NOT NULL,
+    "requirementTypes" TEXT NOT NULL,
+    "answers" JSONB NOT NULL,
+    "formRevisions" JSONB NOT NULL,
+    "reason" TEXT NOT NULL,
+    "createdById" INTEGER NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "RequirementVersion_entityId_leadId_fkey" FOREIGN KEY ("entityId", "leadId") REFERENCES "Lead" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "RequirementVersion_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "Quote" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "leadId" INTEGER NOT NULL,
+    "companyId" INTEGER NOT NULL,
+    "number" TEXT,
+    "status" TEXT NOT NULL DEFAULT 'open',
+    "enquiryRef" TEXT NOT NULL DEFAULT '',
+    "outcome" TEXT,
+    "outcomeAt" DATETIME,
+    "outcomeById" INTEGER,
+    "outcomeReason" TEXT,
+    "outcomeNotes" TEXT,
+    "cancelledAt" DATETIME,
+    "cancelledById" INTEGER,
+    "cancelReason" TEXT,
+    "createdById" INTEGER NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "Quote_entityId_leadId_fkey" FOREIGN KEY ("entityId", "leadId") REFERENCES "Lead" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "Quote_entityId_companyId_fkey" FOREIGN KEY ("entityId", "companyId") REFERENCES "Company" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "Quote_outcomeById_fkey" FOREIGN KEY ("outcomeById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "Quote_cancelledById_fkey" FOREIGN KEY ("cancelledById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "Quote_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "QuoteRevision" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "quoteId" INTEGER NOT NULL,
+    "revision" INTEGER NOT NULL,
+    "requirementVersionId" INTEGER,
+    "status" TEXT NOT NULL DEFAULT 'draft',
+    "state" JSONB NOT NULL,
+    "wizardStep" INTEGER NOT NULL DEFAULT 0,
+    "snapshot" JSONB,
+    "masterVersionIds" JSONB,
+    "currency" TEXT NOT NULL,
+    "placeOfSupply" TEXT,
+    "subtotalMinor" BIGINT,
+    "discountMinor" BIGINT,
+    "chargesMinor" BIGINT,
+    "beforeTaxMinor" BIGINT,
+    "taxMinor" BIGINT,
+    "totalMinor" BIGINT,
+    "taxLines" JSONB,
+    "validUntil" DATETIME,
+    "requoteCategory" TEXT,
+    "requoteReason" TEXT,
+    "requirementChanged" BOOLEAN NOT NULL DEFAULT false,
+    "customer" JSONB,
+    "changeList" JSONB,
+    "sentAt" DATETIME,
+    "sentChannel" TEXT,
+    "createdById" INTEGER NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    "submittedById" INTEGER,
+    "submittedAt" DATETIME,
+    "approvedById" INTEGER,
+    "approvedAt" DATETIME,
+    "returnedById" INTEGER,
+    "returnedAt" DATETIME,
+    "returnComment" TEXT,
+    "discardedById" INTEGER,
+    "discardedAt" DATETIME,
+    "discardReason" TEXT,
+    "lockVersion" INTEGER NOT NULL DEFAULT 1,
+    CONSTRAINT "QuoteRevision_entityId_quoteId_fkey" FOREIGN KEY ("entityId", "quoteId") REFERENCES "Quote" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "QuoteRevision_entityId_requirementVersionId_fkey" FOREIGN KEY ("entityId", "requirementVersionId") REFERENCES "RequirementVersion" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "QuoteRevision_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "QuoteRevision_submittedById_fkey" FOREIGN KEY ("submittedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "QuoteRevision_approvedById_fkey" FOREIGN KEY ("approvedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "QuoteRevision_returnedById_fkey" FOREIGN KEY ("returnedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "QuoteRevision_discardedById_fkey" FOREIGN KEY ("discardedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "QuoteLine" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "quoteRevisionId" INTEGER NOT NULL,
+    "part" TEXT NOT NULL,
+    "lineKey" TEXT NOT NULL,
+    "position" INTEGER NOT NULL,
+    "description" TEXT NOT NULL,
+    "itemCode" TEXT NOT NULL DEFAULT '',
+    "quantity" TEXT NOT NULL,
+    "unit" TEXT NOT NULL DEFAULT '',
+    "hsnSac" TEXT NOT NULL DEFAULT '',
+    "rateMinor" BIGINT,
+    "amountMinor" BIGINT,
+    CONSTRAINT "QuoteLine_entityId_quoteRevisionId_fkey" FOREIGN KEY ("entityId", "quoteRevisionId") REFERENCES "QuoteRevision" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "QuoteEvent" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "quoteId" INTEGER NOT NULL,
+    "quoteRevisionId" INTEGER,
+    "type" TEXT NOT NULL,
+    "actorId" INTEGER NOT NULL,
+    "comment" TEXT,
+    "data" JSONB,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "QuoteEvent_entityId_quoteId_fkey" FOREIGN KEY ("entityId", "quoteId") REFERENCES "Quote" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "QuoteEvent_quoteRevisionId_fkey" FOREIGN KEY ("quoteRevisionId") REFERENCES "QuoteRevision" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "QuoteEvent_actorId_fkey" FOREIGN KEY ("actorId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "QuoteMasterVersion" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "kind" TEXT NOT NULL,
+    "version" INTEGER NOT NULL,
+    "content" JSONB NOT NULL,
+    "status" TEXT NOT NULL DEFAULT 'unconfirmed',
+    "note" TEXT NOT NULL DEFAULT '',
+    "changedById" INTEGER NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "QuoteMasterVersion_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "QuoteMasterVersion_changedById_fkey" FOREIGN KEY ("changedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateIndex
@@ -843,7 +992,13 @@ CREATE INDEX "Activity_leadId_idx" ON "Activity"("leadId");
 CREATE INDEX "Activity_createdAt_idx" ON "Activity"("createdAt");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "LeadDocument_quoteRevisionId_key" ON "LeadDocument"("quoteRevisionId");
+
+-- CreateIndex
 CREATE INDEX "LeadDocument_leadId_idx" ON "LeadDocument"("leadId");
+
+-- CreateIndex
+CREATE INDEX "LeadDocument_quoteId_idx" ON "LeadDocument"("quoteId");
 
 -- CreateIndex
 CREATE INDEX "Product_entityId_idx" ON "Product"("entityId");
@@ -874,6 +1029,57 @@ CREATE INDEX "ReminderDigestSend_sentOn_idx" ON "ReminderDigestSend"("sentOn");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "ReminderDigestSend_sentOn_ownerId_entityId_key" ON "ReminderDigestSend"("sentOn", "ownerId", "entityId");
+
+-- CreateIndex
+CREATE INDEX "RequirementVersion_entityId_leadId_idx" ON "RequirementVersion"("entityId", "leadId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "RequirementVersion_leadId_version_key" ON "RequirementVersion"("leadId", "version");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "RequirementVersion_entityId_id_key" ON "RequirementVersion"("entityId", "id");
+
+-- CreateIndex
+CREATE INDEX "Quote_entityId_status_idx" ON "Quote"("entityId", "status");
+
+-- CreateIndex
+CREATE INDEX "Quote_leadId_idx" ON "Quote"("leadId");
+
+-- CreateIndex
+CREATE INDEX "Quote_companyId_idx" ON "Quote"("companyId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Quote_entityId_id_key" ON "Quote"("entityId", "id");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "Quote_entityId_number_key" ON "Quote"("entityId", "number");
+
+-- CreateIndex
+CREATE INDEX "QuoteRevision_entityId_status_idx" ON "QuoteRevision"("entityId", "status");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "QuoteRevision_quoteId_revision_key" ON "QuoteRevision"("quoteId", "revision");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "QuoteRevision_entityId_id_key" ON "QuoteRevision"("entityId", "id");
+
+-- CreateIndex
+CREATE INDEX "QuoteLine_entityId_itemCode_idx" ON "QuoteLine"("entityId", "itemCode");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "QuoteLine_quoteRevisionId_part_lineKey_key" ON "QuoteLine"("quoteRevisionId", "part", "lineKey");
+
+-- CreateIndex
+CREATE INDEX "QuoteEvent_quoteId_createdAt_idx" ON "QuoteEvent"("quoteId", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "QuoteEvent_entityId_type_idx" ON "QuoteEvent"("entityId", "type");
+
+-- CreateIndex
+CREATE INDEX "QuoteMasterVersion_entityId_kind_idx" ON "QuoteMasterVersion"("entityId", "kind");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "QuoteMasterVersion_entityId_kind_version_key" ON "QuoteMasterVersion"("entityId", "kind", "version");
 
 -- ===== Custom constraints (crm_p0_db_initial_constraints.sql) =====
 
@@ -965,6 +1171,256 @@ WHEN NEW."scope" NOT IN ('user','role','entity','module','operation','record','f
   OR NEW."action" NOT IN ('grant','revoke','change','delegate','undelegate')
 BEGIN
   SELECT RAISE(ABORT, 'PermissionAuditLog: invalid scope or action');
+END;
+
+-- SPEC-0005-ADD-002 (owner-approved 2026-12-24): quotation module. Same stated boundary as above:
+-- these stop ordinary application writes, not privileged direct editing of the database file.
+
+-- RequirementVersion: insert-only snapshot of what the lead held when its requirement froze.
+CREATE TRIGGER IF NOT EXISTS "RequirementVersion_reject_update"
+BEFORE UPDATE ON "RequirementVersion"
+BEGIN
+  SELECT RAISE(ABORT, 'RequirementVersion is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "RequirementVersion_reject_delete"
+BEFORE DELETE ON "RequirementVersion"
+BEGIN
+  SELECT RAISE(ABORT, 'RequirementVersion is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "RequirementVersion_reject_replace"
+BEFORE INSERT ON "RequirementVersion"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "RequirementVersion" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'RequirementVersion is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "RequirementVersion_check_values"
+BEFORE INSERT ON "RequirementVersion"
+WHEN NEW."reason" NOT IN ('quotation_stage','requote')
+BEGIN
+  SELECT RAISE(ABORT, 'RequirementVersion: invalid reason');
+END;
+
+-- Quote: at most one quote per lead that is not cancelled; never deleted; the number, once
+-- given, never changes; a cancelled quote is final.
+CREATE UNIQUE INDEX IF NOT EXISTS "Quote_one_open_per_lead"
+  ON "Quote" ("leadId")
+  WHERE "status" <> 'cancelled';
+
+CREATE TRIGGER IF NOT EXISTS "Quote_check_values_insert"
+BEFORE INSERT ON "Quote"
+WHEN NEW."status" <> 'open' OR NEW."number" IS NOT NULL OR NEW."outcome" IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'Quote: a new quote starts open, with no number and no outcome');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "Quote_check_values_update"
+BEFORE UPDATE ON "Quote"
+WHEN NEW."status" NOT IN ('open','won','lost','cancelled')
+  OR (NEW."outcome" IS NOT NULL AND NEW."outcome" NOT IN ('approved','declined'))
+BEGIN
+  SELECT RAISE(ABORT, 'Quote: invalid status or outcome');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "Quote_identity_immutable"
+BEFORE UPDATE ON "Quote"
+WHEN NEW."entityId" IS NOT OLD."entityId" OR NEW."leadId" IS NOT OLD."leadId"
+  OR (OLD."number" IS NOT NULL AND NEW."number" IS NOT OLD."number")
+BEGIN
+  SELECT RAISE(ABORT, 'Quote: the entity, lead and given number never change');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "Quote_cancelled_final"
+BEFORE UPDATE ON "Quote"
+WHEN OLD."status" = 'cancelled'
+BEGIN
+  SELECT RAISE(ABORT, 'Quote: a cancelled quote cannot be changed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "Quote_reject_delete"
+BEFORE DELETE ON "Quote"
+BEGIN
+  SELECT RAISE(ABORT, 'Quote: DELETE is not permitted (cancel it instead)');
+END;
+
+-- QuoteRevision: one open (draft or awaiting approval) revision per quote; new revisions start as
+-- drafts; status moves only along the approved flow; issued content never changes afterwards
+-- (only issued -> superseded and the sent fields); discarded is final; never deleted.
+CREATE UNIQUE INDEX IF NOT EXISTS "QuoteRevision_one_open_per_quote"
+  ON "QuoteRevision" ("quoteId")
+  WHERE "status" IN ('draft','awaiting_approval');
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_insert_draft"
+BEFORE INSERT ON "QuoteRevision"
+WHEN NEW."status" <> 'draft'
+  OR (NEW."requirementVersionId" IS NOT NULL
+      AND (SELECT "leadId" FROM "RequirementVersion" WHERE "id" = NEW."requirementVersionId")
+          IS NOT (SELECT "leadId" FROM "Quote" WHERE "id" = NEW."quoteId"))
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: a new revision starts as a draft of the same lead''s requirement');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_status_flow"
+BEFORE UPDATE OF "status" ON "QuoteRevision"
+WHEN NEW."status" IS NOT OLD."status" AND NOT (
+     (OLD."status" = 'draft' AND NEW."status" IN ('awaiting_approval','discarded'))
+  OR (OLD."status" = 'awaiting_approval' AND NEW."status" IN ('draft','issued'))
+  OR (OLD."status" = 'issued' AND NEW."status" = 'superseded'))
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: status change not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_requirement_same_lead"
+BEFORE UPDATE OF "requirementVersionId" ON "QuoteRevision"
+WHEN NEW."requirementVersionId" IS NOT NULL
+  AND (SELECT "leadId" FROM "RequirementVersion" WHERE "id" = NEW."requirementVersionId")
+      IS NOT (SELECT "leadId" FROM "Quote" WHERE "id" = NEW."quoteId")
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: the requirement version must belong to the quote''s lead');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_issued_frozen"
+BEFORE UPDATE ON "QuoteRevision"
+WHEN OLD."status" IN ('issued','superseded') AND (
+     NEW."entityId" IS NOT OLD."entityId" OR NEW."quoteId" IS NOT OLD."quoteId"
+  OR NEW."revision" IS NOT OLD."revision" OR NEW."requirementVersionId" IS NOT OLD."requirementVersionId"
+  OR NEW."state" IS NOT OLD."state" OR NEW."wizardStep" IS NOT OLD."wizardStep"
+  OR NEW."snapshot" IS NOT OLD."snapshot" OR NEW."masterVersionIds" IS NOT OLD."masterVersionIds"
+  OR NEW."currency" IS NOT OLD."currency" OR NEW."placeOfSupply" IS NOT OLD."placeOfSupply"
+  OR NEW."subtotalMinor" IS NOT OLD."subtotalMinor" OR NEW."discountMinor" IS NOT OLD."discountMinor"
+  OR NEW."chargesMinor" IS NOT OLD."chargesMinor" OR NEW."beforeTaxMinor" IS NOT OLD."beforeTaxMinor"
+  OR NEW."taxMinor" IS NOT OLD."taxMinor" OR NEW."totalMinor" IS NOT OLD."totalMinor"
+  OR NEW."taxLines" IS NOT OLD."taxLines" OR NEW."validUntil" IS NOT OLD."validUntil"
+  OR NEW."requoteCategory" IS NOT OLD."requoteCategory" OR NEW."requoteReason" IS NOT OLD."requoteReason"
+  OR NEW."requirementChanged" IS NOT OLD."requirementChanged" OR NEW."customer" IS NOT OLD."customer"
+  OR NEW."changeList" IS NOT OLD."changeList" OR NEW."createdById" IS NOT OLD."createdById"
+  OR NEW."createdAt" IS NOT OLD."createdAt" OR NEW."submittedById" IS NOT OLD."submittedById"
+  OR NEW."submittedAt" IS NOT OLD."submittedAt" OR NEW."approvedById" IS NOT OLD."approvedById"
+  OR NEW."approvedAt" IS NOT OLD."approvedAt" OR NEW."returnedById" IS NOT OLD."returnedById"
+  OR NEW."returnedAt" IS NOT OLD."returnedAt" OR NEW."returnComment" IS NOT OLD."returnComment"
+  OR NEW."discardedById" IS NOT OLD."discardedById" OR NEW."discardedAt" IS NOT OLD."discardedAt"
+  OR NEW."discardReason" IS NOT OLD."discardReason" OR NEW."lockVersion" IS NOT OLD."lockVersion")
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: an issued revision cannot be changed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_discarded_final"
+BEFORE UPDATE ON "QuoteRevision"
+WHEN OLD."status" = 'discarded'
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: a discarded revision cannot be changed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_reject_delete"
+BEFORE DELETE ON "QuoteRevision"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: DELETE is not permitted');
+END;
+
+-- QuoteLine and QuoteEvent: insert-only.
+CREATE TRIGGER IF NOT EXISTS "QuoteLine_reject_update"
+BEFORE UPDATE ON "QuoteLine"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteLine is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteLine_reject_delete"
+BEFORE DELETE ON "QuoteLine"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteLine is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteLine_reject_replace"
+BEFORE INSERT ON "QuoteLine"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "QuoteLine" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteLine is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteEvent_reject_update"
+BEFORE UPDATE ON "QuoteEvent"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteEvent is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteEvent_reject_delete"
+BEFORE DELETE ON "QuoteEvent"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteEvent is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteEvent_reject_replace"
+BEFORE INSERT ON "QuoteEvent"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "QuoteEvent" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteEvent is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+-- QuoteMasterVersion: insert-only and value-checked (an edit inserts the next version).
+CREATE TRIGGER IF NOT EXISTS "QuoteMasterVersion_reject_update"
+BEFORE UPDATE ON "QuoteMasterVersion"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteMasterVersion is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteMasterVersion_reject_delete"
+BEFORE DELETE ON "QuoteMasterVersion"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteMasterVersion is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteMasterVersion_reject_replace"
+BEFORE INSERT ON "QuoteMasterVersion"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "QuoteMasterVersion" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteMasterVersion is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteMasterVersion_check_values"
+BEFORE INSERT ON "QuoteMasterVersion"
+WHEN NEW."status" NOT IN ('unconfirmed','confirmed')
+  OR NEW."kind" NOT IN ('company','bank','signatories','machine_models','component_makes','clauses','tax','rules','charges')
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteMasterVersion: invalid kind or status');
+END;
+
+-- LeadDocument: an issued quotation PDF (documentType 'quotation') is linked to its own lead's
+-- quote and revision, carries its SHA-256, and is never deleted, renamed or re-pointed; no other
+-- document can be turned into one or carry quote links.
+CREATE TRIGGER IF NOT EXISTS "LeadDocument_quotation_insert_check"
+BEFORE INSERT ON "LeadDocument"
+WHEN (NEW."documentType" = 'quotation' AND (
+        NEW."quoteId" IS NULL OR NEW."quoteRevisionId" IS NULL OR NEW."sha256" IS NULL
+     OR (SELECT "leadId" FROM "Quote" WHERE "id" = NEW."quoteId") IS NOT NEW."leadId"
+     OR (SELECT "quoteId" FROM "QuoteRevision" WHERE "id" = NEW."quoteRevisionId") IS NOT NEW."quoteId"))
+  OR (NEW."documentType" IS NOT 'quotation' AND (NEW."quoteId" IS NOT NULL OR NEW."quoteRevisionId" IS NOT NULL))
+BEGIN
+  SELECT RAISE(ABORT, 'LeadDocument: a quotation file must belong to its own lead''s quote revision');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "LeadDocument_quotation_reject_update"
+BEFORE UPDATE ON "LeadDocument"
+WHEN (OLD."documentType" = 'quotation' AND (
+        NEW."leadId" IS NOT OLD."leadId" OR NEW."uploadedBy" IS NOT OLD."uploadedBy"
+     OR NEW."originalName" IS NOT OLD."originalName" OR NEW."storedName" IS NOT OLD."storedName"
+     OR NEW."path" IS NOT OLD."path" OR NEW."mimeType" IS NOT OLD."mimeType"
+     OR NEW."size" IS NOT OLD."size" OR NEW."documentType" IS NOT OLD."documentType"
+     OR NEW."quotationRevision" IS NOT OLD."quotationRevision" OR NEW."createdAt" IS NOT OLD."createdAt"
+     OR NEW."quoteId" IS NOT OLD."quoteId" OR NEW."quoteRevisionId" IS NOT OLD."quoteRevisionId"
+     OR NEW."sha256" IS NOT OLD."sha256"))
+  OR (OLD."documentType" IS NOT 'quotation' AND (NEW."documentType" = 'quotation'
+     OR NEW."quoteId" IS NOT NULL OR NEW."quoteRevisionId" IS NOT NULL))
+BEGIN
+  SELECT RAISE(ABORT, 'LeadDocument: a quotation file cannot be renamed or changed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "LeadDocument_quotation_reject_delete"
+BEFORE DELETE ON "LeadDocument"
+WHEN OLD."documentType" = 'quotation'
+BEGIN
+  SELECT RAISE(ABORT, 'LeadDocument: a quotation file cannot be deleted');
 END;
 
 -- ===== NumberingAllocation append-only protection (DB-C01 §6) =====

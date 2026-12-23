@@ -87,3 +87,253 @@ WHEN NEW."scope" NOT IN ('user','role','entity','module','operation','record','f
 BEGIN
   SELECT RAISE(ABORT, 'PermissionAuditLog: invalid scope or action');
 END;
+
+-- SPEC-0005-ADD-002 (owner-approved 2026-12-24): quotation module. Same stated boundary as above:
+-- these stop ordinary application writes, not privileged direct editing of the database file.
+
+-- RequirementVersion: insert-only snapshot of what the lead held when its requirement froze.
+CREATE TRIGGER IF NOT EXISTS "RequirementVersion_reject_update"
+BEFORE UPDATE ON "RequirementVersion"
+BEGIN
+  SELECT RAISE(ABORT, 'RequirementVersion is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "RequirementVersion_reject_delete"
+BEFORE DELETE ON "RequirementVersion"
+BEGIN
+  SELECT RAISE(ABORT, 'RequirementVersion is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "RequirementVersion_reject_replace"
+BEFORE INSERT ON "RequirementVersion"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "RequirementVersion" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'RequirementVersion is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "RequirementVersion_check_values"
+BEFORE INSERT ON "RequirementVersion"
+WHEN NEW."reason" NOT IN ('quotation_stage','requote')
+BEGIN
+  SELECT RAISE(ABORT, 'RequirementVersion: invalid reason');
+END;
+
+-- Quote: at most one quote per lead that is not cancelled; never deleted; the number, once
+-- given, never changes; a cancelled quote is final.
+CREATE UNIQUE INDEX IF NOT EXISTS "Quote_one_open_per_lead"
+  ON "Quote" ("leadId")
+  WHERE "status" <> 'cancelled';
+
+CREATE TRIGGER IF NOT EXISTS "Quote_check_values_insert"
+BEFORE INSERT ON "Quote"
+WHEN NEW."status" <> 'open' OR NEW."number" IS NOT NULL OR NEW."outcome" IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'Quote: a new quote starts open, with no number and no outcome');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "Quote_check_values_update"
+BEFORE UPDATE ON "Quote"
+WHEN NEW."status" NOT IN ('open','won','lost','cancelled')
+  OR (NEW."outcome" IS NOT NULL AND NEW."outcome" NOT IN ('approved','declined'))
+BEGIN
+  SELECT RAISE(ABORT, 'Quote: invalid status or outcome');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "Quote_identity_immutable"
+BEFORE UPDATE ON "Quote"
+WHEN NEW."entityId" IS NOT OLD."entityId" OR NEW."leadId" IS NOT OLD."leadId"
+  OR (OLD."number" IS NOT NULL AND NEW."number" IS NOT OLD."number")
+BEGIN
+  SELECT RAISE(ABORT, 'Quote: the entity, lead and given number never change');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "Quote_cancelled_final"
+BEFORE UPDATE ON "Quote"
+WHEN OLD."status" = 'cancelled'
+BEGIN
+  SELECT RAISE(ABORT, 'Quote: a cancelled quote cannot be changed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "Quote_reject_delete"
+BEFORE DELETE ON "Quote"
+BEGIN
+  SELECT RAISE(ABORT, 'Quote: DELETE is not permitted (cancel it instead)');
+END;
+
+-- QuoteRevision: one open (draft or awaiting approval) revision per quote; new revisions start as
+-- drafts; status moves only along the approved flow; issued content never changes afterwards
+-- (only issued -> superseded and the sent fields); discarded is final; never deleted.
+CREATE UNIQUE INDEX IF NOT EXISTS "QuoteRevision_one_open_per_quote"
+  ON "QuoteRevision" ("quoteId")
+  WHERE "status" IN ('draft','awaiting_approval');
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_insert_draft"
+BEFORE INSERT ON "QuoteRevision"
+WHEN NEW."status" <> 'draft'
+  OR (NEW."requirementVersionId" IS NOT NULL
+      AND (SELECT "leadId" FROM "RequirementVersion" WHERE "id" = NEW."requirementVersionId")
+          IS NOT (SELECT "leadId" FROM "Quote" WHERE "id" = NEW."quoteId"))
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: a new revision starts as a draft of the same lead''s requirement');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_status_flow"
+BEFORE UPDATE OF "status" ON "QuoteRevision"
+WHEN NEW."status" IS NOT OLD."status" AND NOT (
+     (OLD."status" = 'draft' AND NEW."status" IN ('awaiting_approval','discarded'))
+  OR (OLD."status" = 'awaiting_approval' AND NEW."status" IN ('draft','issued'))
+  OR (OLD."status" = 'issued' AND NEW."status" = 'superseded'))
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: status change not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_requirement_same_lead"
+BEFORE UPDATE OF "requirementVersionId" ON "QuoteRevision"
+WHEN NEW."requirementVersionId" IS NOT NULL
+  AND (SELECT "leadId" FROM "RequirementVersion" WHERE "id" = NEW."requirementVersionId")
+      IS NOT (SELECT "leadId" FROM "Quote" WHERE "id" = NEW."quoteId")
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: the requirement version must belong to the quote''s lead');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_issued_frozen"
+BEFORE UPDATE ON "QuoteRevision"
+WHEN OLD."status" IN ('issued','superseded') AND (
+     NEW."entityId" IS NOT OLD."entityId" OR NEW."quoteId" IS NOT OLD."quoteId"
+  OR NEW."revision" IS NOT OLD."revision" OR NEW."requirementVersionId" IS NOT OLD."requirementVersionId"
+  OR NEW."state" IS NOT OLD."state" OR NEW."wizardStep" IS NOT OLD."wizardStep"
+  OR NEW."snapshot" IS NOT OLD."snapshot" OR NEW."masterVersionIds" IS NOT OLD."masterVersionIds"
+  OR NEW."currency" IS NOT OLD."currency" OR NEW."placeOfSupply" IS NOT OLD."placeOfSupply"
+  OR NEW."subtotalMinor" IS NOT OLD."subtotalMinor" OR NEW."discountMinor" IS NOT OLD."discountMinor"
+  OR NEW."chargesMinor" IS NOT OLD."chargesMinor" OR NEW."beforeTaxMinor" IS NOT OLD."beforeTaxMinor"
+  OR NEW."taxMinor" IS NOT OLD."taxMinor" OR NEW."totalMinor" IS NOT OLD."totalMinor"
+  OR NEW."taxLines" IS NOT OLD."taxLines" OR NEW."validUntil" IS NOT OLD."validUntil"
+  OR NEW."requoteCategory" IS NOT OLD."requoteCategory" OR NEW."requoteReason" IS NOT OLD."requoteReason"
+  OR NEW."requirementChanged" IS NOT OLD."requirementChanged" OR NEW."customer" IS NOT OLD."customer"
+  OR NEW."changeList" IS NOT OLD."changeList" OR NEW."createdById" IS NOT OLD."createdById"
+  OR NEW."createdAt" IS NOT OLD."createdAt" OR NEW."submittedById" IS NOT OLD."submittedById"
+  OR NEW."submittedAt" IS NOT OLD."submittedAt" OR NEW."approvedById" IS NOT OLD."approvedById"
+  OR NEW."approvedAt" IS NOT OLD."approvedAt" OR NEW."returnedById" IS NOT OLD."returnedById"
+  OR NEW."returnedAt" IS NOT OLD."returnedAt" OR NEW."returnComment" IS NOT OLD."returnComment"
+  OR NEW."discardedById" IS NOT OLD."discardedById" OR NEW."discardedAt" IS NOT OLD."discardedAt"
+  OR NEW."discardReason" IS NOT OLD."discardReason" OR NEW."lockVersion" IS NOT OLD."lockVersion")
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: an issued revision cannot be changed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_discarded_final"
+BEFORE UPDATE ON "QuoteRevision"
+WHEN OLD."status" = 'discarded'
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: a discarded revision cannot be changed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevision_reject_delete"
+BEFORE DELETE ON "QuoteRevision"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevision: DELETE is not permitted');
+END;
+
+-- QuoteLine and QuoteEvent: insert-only.
+CREATE TRIGGER IF NOT EXISTS "QuoteLine_reject_update"
+BEFORE UPDATE ON "QuoteLine"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteLine is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteLine_reject_delete"
+BEFORE DELETE ON "QuoteLine"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteLine is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteLine_reject_replace"
+BEFORE INSERT ON "QuoteLine"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "QuoteLine" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteLine is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteEvent_reject_update"
+BEFORE UPDATE ON "QuoteEvent"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteEvent is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteEvent_reject_delete"
+BEFORE DELETE ON "QuoteEvent"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteEvent is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteEvent_reject_replace"
+BEFORE INSERT ON "QuoteEvent"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "QuoteEvent" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteEvent is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+-- QuoteMasterVersion: insert-only and value-checked (an edit inserts the next version).
+CREATE TRIGGER IF NOT EXISTS "QuoteMasterVersion_reject_update"
+BEFORE UPDATE ON "QuoteMasterVersion"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteMasterVersion is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteMasterVersion_reject_delete"
+BEFORE DELETE ON "QuoteMasterVersion"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteMasterVersion is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteMasterVersion_reject_replace"
+BEFORE INSERT ON "QuoteMasterVersion"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "QuoteMasterVersion" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteMasterVersion is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteMasterVersion_check_values"
+BEFORE INSERT ON "QuoteMasterVersion"
+WHEN NEW."status" NOT IN ('unconfirmed','confirmed')
+  OR NEW."kind" NOT IN ('company','bank','signatories','machine_models','component_makes','clauses','tax','rules','charges')
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteMasterVersion: invalid kind or status');
+END;
+
+-- LeadDocument: an issued quotation PDF (documentType 'quotation') is linked to its own lead's
+-- quote and revision, carries its SHA-256, and is never deleted, renamed or re-pointed; no other
+-- document can be turned into one or carry quote links.
+CREATE TRIGGER IF NOT EXISTS "LeadDocument_quotation_insert_check"
+BEFORE INSERT ON "LeadDocument"
+WHEN (NEW."documentType" = 'quotation' AND (
+        NEW."quoteId" IS NULL OR NEW."quoteRevisionId" IS NULL OR NEW."sha256" IS NULL
+     OR (SELECT "leadId" FROM "Quote" WHERE "id" = NEW."quoteId") IS NOT NEW."leadId"
+     OR (SELECT "quoteId" FROM "QuoteRevision" WHERE "id" = NEW."quoteRevisionId") IS NOT NEW."quoteId"))
+  OR (NEW."documentType" IS NOT 'quotation' AND (NEW."quoteId" IS NOT NULL OR NEW."quoteRevisionId" IS NOT NULL))
+BEGIN
+  SELECT RAISE(ABORT, 'LeadDocument: a quotation file must belong to its own lead''s quote revision');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "LeadDocument_quotation_reject_update"
+BEFORE UPDATE ON "LeadDocument"
+WHEN (OLD."documentType" = 'quotation' AND (
+        NEW."leadId" IS NOT OLD."leadId" OR NEW."uploadedBy" IS NOT OLD."uploadedBy"
+     OR NEW."originalName" IS NOT OLD."originalName" OR NEW."storedName" IS NOT OLD."storedName"
+     OR NEW."path" IS NOT OLD."path" OR NEW."mimeType" IS NOT OLD."mimeType"
+     OR NEW."size" IS NOT OLD."size" OR NEW."documentType" IS NOT OLD."documentType"
+     OR NEW."quotationRevision" IS NOT OLD."quotationRevision" OR NEW."createdAt" IS NOT OLD."createdAt"
+     OR NEW."quoteId" IS NOT OLD."quoteId" OR NEW."quoteRevisionId" IS NOT OLD."quoteRevisionId"
+     OR NEW."sha256" IS NOT OLD."sha256"))
+  OR (OLD."documentType" IS NOT 'quotation' AND (NEW."documentType" = 'quotation'
+     OR NEW."quoteId" IS NOT NULL OR NEW."quoteRevisionId" IS NOT NULL))
+BEGIN
+  SELECT RAISE(ABORT, 'LeadDocument: a quotation file cannot be renamed or changed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "LeadDocument_quotation_reject_delete"
+BEFORE DELETE ON "LeadDocument"
+WHEN OLD."documentType" = 'quotation'
+BEGIN
+  SELECT RAISE(ABORT, 'LeadDocument: a quotation file cannot be deleted');
+END;

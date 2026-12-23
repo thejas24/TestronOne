@@ -23,6 +23,8 @@ import { generateRequirementPdf, readRequirementPdf } from "../src/lib/requireme
 import { toWorkspace, workspaceInclude, type WorkspaceLead } from "../src/lib/toLead.js";
 import { PERSONAS, TEST_PASSWORD, type PersonaKey } from "./fixtures/personas.js";
 import { buildTestApp, closeTestServer, loginAs, refreshCsrfToken } from "./setup/testApp.js";
+import { createHash } from "node:crypto";
+import { allocateQuoteNumber, ensureQuotationNumbering } from "../src/lib/quotes.js";
 
 let ctx: SeededContext;
 let app: Server;
@@ -4830,8 +4832,14 @@ describe("SPEC-0004-ADD-002 lead requirement types and customer requirements for
       await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
       for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
     }
-    await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: ctx.userIds.adminUae, requirementTypes: "[]" } });
+    // SPEC-0005-ADD-002: requirements are collected before the Quotation stage (frozen from there),
+    // so the fixture lead sits at Follow-up Scheduled for this block and is put back afterwards.
+    await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: ctx.userIds.adminUae, requirementTypes: "[]", status: "follow_up_scheduled" } });
     await prisma.leadRequirementRequest.deleteMany({ where: { leadId: ctx.leadIds.uae } });
+  });
+
+  afterAll(async () => {
+    await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { status: "quotation" } });
   });
 
   async function staff(who: PersonaKey, method: "get" | "post" | "patch" | "put", leadId: number, path: string, body?: Record<string, unknown>) {
@@ -5025,10 +5033,15 @@ describe("SPEC-0004-ADD-003 requirements by emailed fillable PDF", () => {
       await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
       for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
     }
-    const row = await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: ctx.userIds.adminUae, requirementTypes: '["machinery"]' } });
+    // SPEC-0005-ADD-002: as above, requirements are applied before the Quotation stage.
+    const row = await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: ctx.userIds.adminUae, requirementTypes: '["machinery"]', status: "follow_up_scheduled" } });
     leadNumber = row.leadNumber;
     await prisma.leadRequirementRequest.deleteMany({ where: { leadId: ctx.leadIds.uae } });
   }, 120_000);
+
+  afterAll(async () => {
+    await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { status: "quotation" } });
+  });
 
   async function as(who: PersonaKey) {
     if (!agents[who]) {
@@ -5817,9 +5830,11 @@ describe("SPEC-0017-ADD-005 business with us and SPEC-0004-ADD-006 deal values",
   });
 
   afterAll(async () => {
+    // SPEC-0005-ADD-002: a lead moved to Quotation keeps its frozen requirement (insert-only,
+    // RESTRICT), so it and its company stay in this disposable test database.
     await prisma.activity.deleteMany({ where: { leadId: { in: leadIds } } });
-    await prisma.lead.deleteMany({ where: { id: { in: leadIds } } });
-    await prisma.company.deleteMany({ where: { id: { in: [companyId, indiaCompanyId] } } });
+    await prisma.lead.deleteMany({ where: { id: { in: leadIds }, requirementVersions: { none: {} } } });
+    await prisma.company.deleteMany({ where: { id: { in: [companyId, indiaCompanyId] }, leads: { none: {} } } });
   });
 
   it("CHG-000060: Change Status cannot mark a lead Won, and Quotation cannot jump to Quotation Released", async () => {
@@ -6142,4 +6157,332 @@ describe("SPEC-0001-ADD-002 passwords are stored exactly as typed", () => {
       await restorePassword(id);
     }
   });
+});
+
+/**
+ * SPEC-0005-ADD-002 Phase 2: the requirement freeze, the quote record (ready list, start, autosave,
+ * discard), numbering at approval, the database guards and the quotation masters.
+ */
+describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and masters", () => {
+  const tag = `ZZQuote${Date.now()}`;
+  let uaeCompany = 0;
+  let indiaCompany = 0;
+  let seq = 0;
+
+  async function call(who: PersonaKey, method: "get" | "post" | "put" | "patch" | "delete", path: string, body?: Record<string, unknown>, entity: "uae" | "india" = "uae") {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    const req = agent[method](path).query({ entityId: ctx.entityIds[entity] });
+    return method === "get" ? req : req.set("X-CSRF-Token", csrf).send(body ?? {});
+  }
+  async function lead(owner: PersonaKey, status = "follow_up_scheduled", entity: "uae" | "india" = "uae", types = '["spares"]') {
+    seq += 1;
+    return prisma.lead.create({
+      data: {
+        entityId: ctx.entityIds[entity], companyId: entity === "uae" ? uaeCompany : indiaCompany, leadNumber: `${tag}-${seq}`, customerName: "Quote Contact",
+        companyName: `${tag} Co`, companyAddress: "1 Quote Street", city: "Dubai", state: "Dubai", country: "united arab emirates", contactPerson: "Quote Contact",
+        contactPersonDesignation: "Buyer", email: `${tag}-${seq}@security-test.invalid`, phone: "+971500000005", website: "", industryType: "", reference: "",
+        status, ownerId: ctx.userIds[owner], requirementTypes: types,
+      },
+    });
+  }
+  /** A lead moved to Quotation through the real status route (so the freeze runs). */
+  async function readyLead(owner: PersonaKey = "salesUae", entity: "uae" | "india" = "uae") {
+    const l = await lead(owner, "follow_up_scheduled", entity);
+    const moved = await call(owner === "salesUae" ? "salesUae" : entity === "uae" ? "adminUae" : "adminIndia", "patch", `/api/leads/${l.id}/status`, { status: "quotation" }, entity);
+    expect(moved.status).toBe(200);
+    return l;
+  }
+  const start = (who: PersonaKey, leadId: number, entity: "uae" | "india" = "uae") => call(who, "post", "/api/quotes", { leadId }, entity);
+
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["superAdmin", "adminUae", "adminIndia", "salesUae", "salesIndia"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+    for (const [code, currency, timezone] of [["uae", "AED", "Asia/Dubai"], ["india", "INR", "Asia/Kolkata"]] as const) {
+      const entityId = ctx.entityIds[code];
+      const existing = await prisma.entityConfiguration.findUnique({ where: { entityId } });
+      if (!existing) await prisma.entityConfiguration.create({ data: { entityId, baseCurrency: currency, timezone } });
+      else if (!existing.baseCurrency || !existing.timezone) await prisma.entityConfiguration.update({ where: { entityId }, data: { baseCurrency: currency, timezone } });
+      await prisma.$transaction((tx) => ensureQuotationNumbering(tx, { id: entityId, code }, ctx.userIds.superAdmin));
+    }
+    const company = (entity: "uae" | "india", s: string) => prisma.company.create({
+      data: { entityId: ctx.entityIds[entity], reference: `${tag}-${s}`, legalName: `${tag} ${s}`, normalizedName: `${tag} ${s}`.toLowerCase(), country: entity === "uae" ? "United Arab Emirates" : "India", ownerId: ctx.userIds.adminUae, createdBy: ctx.userIds.adminUae },
+    });
+    uaeCompany = (await company("uae", "U")).id;
+    indiaCompany = (await company("india", "I")).id;
+  });
+
+  it("moving a lead to Quotation freezes its requirement and closes the customer link, but creates no quote", async () => {
+    const l = await lead("salesUae");
+    const { tokenHash } = { tokenHash: `${tag}-hash-${l.id}`.padEnd(64, "0") };
+    await prisma.leadRequirementRequest.create({
+      data: { entityId: l.entityId, leadId: l.id, tokenHash, status: "sent", answers: { spares: { note: "x" } }, expiresAt: new Date(Date.now() + 86_400_000), createdBy: ctx.userIds.salesUae },
+    });
+    const moved = await call("salesUae", "patch", `/api/leads/${l.id}/status`, { status: "quotation" });
+    expect(moved.status).toBe(200);
+    const versions = await prisma.requirementVersion.findMany({ where: { leadId: l.id } });
+    expect(versions).toHaveLength(1);
+    expect(versions[0]).toMatchObject({ version: 1, reason: "quotation_stage", requirementTypes: '["spares"]', createdById: ctx.userIds.salesUae });
+    expect(versions[0]!.answers).toEqual({ spares: { note: "x" } });
+    expect(versions[0]!.formRevisions).toEqual({ "TE-QF-002": "00" });
+    expect((await prisma.leadRequirementRequest.findFirstOrThrow({ where: { leadId: l.id } })).status).toBe("revoked");
+    expect(await prisma.quote.count({ where: { leadId: l.id } })).toBe(0);
+    // The freeze row itself is insert-only.
+    await expect(prisma.requirementVersion.update({ where: { id: versions[0]!.id }, data: { reason: "requote" } })).rejects.toThrow();
+  }, 60_000);
+
+  it("every requirement write path is refused while the lead is at the Quotation stage", async () => {
+    const l = await readyLead("salesUae");
+    const base = `/api/leads/${l.id}`;
+    for (const [method, path, body] of [
+      ["patch", `${base}/requirement-types`, { types: ["machinery"] }],
+      ["post", `${base}/requirement-request`, {}],
+      ["post", `${base}/requirement-request/reopen`, {}],
+      ["post", `${base}/requirement-request/revoke`, {}],
+      ["put", `${base}/requirement-request/answers`, { answers: {} }],
+    ] as const) {
+      const res = await call("salesUae", method, path, body);
+      expect(res.status, path).toBe(409);
+      expect(res.body.error).toMatch(/frozen/);
+    }
+    const agent = await loginAs(app, emailOf("salesUae"));
+    const csrf = await refreshCsrfToken(agent);
+    const pdf = await agent.post(`${base}/requirement-pdf/apply`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).attach("file", Buffer.from("%PDF-1.4 frozen test\n"), "form.pdf");
+    expect(pdf.status).toBe(409);
+    expect(pdf.body.error).toMatch(/frozen/);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).requirementTypes).toBe('["spares"]');
+    // The public form: even a link put back to "sent" by hand cannot write to a frozen lead.
+    const token = `${tag}-tok-${l.id}`;
+    await prisma.leadRequirementRequest.create({
+      data: { entityId: l.entityId, leadId: l.id, tokenHash: createHash("sha256").update(token).digest("hex"), status: "sent", answers: {}, expiresAt: new Date(Date.now() + 86_400_000), createdBy: ctx.userIds.salesUae },
+    });
+    const { cookieHeader, csrfToken } = await anonymousCsrf();
+    const put = await request(app).put(`/api/public/forms/${token}`).set("Cookie", cookieHeader).set("X-CSRF-Token", csrfToken).send({ answers: {} });
+    expect(put.status).toBe(404);
+    const submit = await request(app).post(`/api/public/forms/${token}/submit`).set("Cookie", cookieHeader).set("X-CSRF-Token", csrfToken).send({});
+    expect(submit.status).toBe(404);
+  }, 60_000);
+
+  it("the ready list shows only this entity's visible leads that have no quotation yet", async () => {
+    const mine = await readyLead("salesUae");
+    const other = await readyLead("adminUae");
+    const india = await readyLead("adminIndia", "india");
+    const ids = async (who: PersonaKey, entity: "uae" | "india" = "uae") => {
+      const res = await call(who, "get", "/api/quotes/ready", undefined, entity);
+      expect(res.status).toBe(200);
+      return (res.body.leads as Array<{ id: number }>).map((x) => x.id);
+    };
+    expect(await ids("salesUae")).toContain(mine.id);
+    expect(await ids("salesUae")).not.toContain(other.id);
+    expect(await ids("adminUae")).toEqual(expect.arrayContaining([mine.id, other.id]));
+    expect(await ids("adminUae")).not.toContain(india.id);
+    expect((await call("adminUae", "get", "/api/quotes/ready", undefined, "india")).status).toBe(403);
+    expect(await ids("adminIndia", "india")).toContain(india.id);
+    expect((await start("salesUae", mine.id)).status).toBe(201);
+    expect(await ids("adminUae")).not.toContain(mine.id);
+  }, 60_000);
+
+  it("two users starting the same lead at once get one quote, Rev 0 as a draft with no number", async () => {
+    const l = await readyLead("adminUae");
+    const results = await Promise.all([start("adminUae", l.id), start("superAdmin", l.id)]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    const quotes = await prisma.quote.findMany({ where: { leadId: l.id }, include: { revisions: true } });
+    expect(quotes).toHaveLength(1);
+    expect(quotes[0]).toMatchObject({ number: null, status: "open", companyId: uaeCompany });
+    expect(quotes[0]!.revisions).toHaveLength(1);
+    expect(quotes[0]!.revisions[0]).toMatchObject({ revision: 0, status: "draft", currency: "AED" });
+    expect(Object.keys((quotes[0]!.revisions[0]!.state as { q: object }).q)).toEqual(["spares"]);
+    // The database alone also refuses a second open quote for the lead.
+    await expect(prisma.quote.create({ data: { entityId: l.entityId, leadId: l.id, companyId: uaeCompany, createdById: ctx.userIds.adminUae } })).rejects.toThrow();
+  }, 60_000);
+
+  it("quotes stay inside their entity and Sales see and start only their own leads", async () => {
+    const india = await readyLead("adminIndia", "india");
+    expect((await start("adminUae", india.id)).status).toBe(404);
+    expect((await start("adminIndia", india.id, "uae")).status).toBe(403);
+    const notMine = await readyLead("adminUae");
+    expect((await start("salesUae", notMine.id)).status).toBe(403);
+    const created = await start("adminIndia", india.id, "india");
+    expect(created.status).toBe(201);
+    const id = created.body.quote.id as number;
+    expect((await call("adminUae", "get", `/api/quotes/${id}`)).status).toBe(404);
+    expect((await call("adminIndia", "get", `/api/quotes/${id}`, undefined, "india")).status).toBe(200);
+    expect((await call("adminUae", "put", `/api/quotes/${id}/draft`, { lockVersion: 1, state: created.body.revision.state })).status).toBe(404);
+    expect((await call("adminUae", "post", `/api/quotes/${id}/discard`, {})).status).toBe(404);
+    const uae = await start("adminUae", notMine.id);
+    expect((await call("salesUae", "get", `/api/quotes/${uae.body.quote.id}`)).status).toBe(404);
+    expect((await call("salesUae", "post", `/api/quotes/${uae.body.quote.id}/discard`, {})).status).toBe(403);
+    const list = await call("salesUae", "get", "/api/quotes");
+    expect((list.body.quotes as Array<{ id: number }>).map((q) => q.id)).not.toContain(uae.body.quote.id);
+    // Not a lead at the Quotation stage: refused.
+    const early = await lead("adminUae");
+    expect((await start("adminUae", early.id)).status).toBe(409);
+  }, 60_000);
+
+  it("autosave refuses a stale lock version and a malformed state; Start Over rebuilds the draft", async () => {
+    const l = await readyLead("salesUae");
+    const created = await start("salesUae", l.id);
+    const id = created.body.quote.id as number;
+    const state = created.body.revision.state as { f: Record<string, string> };
+    state.f.subject = "Edited subject";
+    const saved = await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: 1, state, wizardStep: 3 });
+    expect(saved.status).toBe(200);
+    expect(saved.body.revision).toMatchObject({ lockVersion: 2, wizardStep: 3 });
+    const stale = await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: 1, state });
+    expect(stale.status).toBe(409);
+    expect(stale.body.field).toBe("lockVersion");
+    expect((await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: 2, state: { type: "teleport", q: {}, m: {}, f: {} } })).status).toBe(400);
+    const detail = await call("salesUae", "get", `/api/quotes/${id}`);
+    expect(detail.body.quote.open).toMatchObject({ lockVersion: 2, wizardStep: 3 });
+    expect(detail.body.quote.open.state.f.subject).toBe("Edited subject");
+    expect(detail.body.quote.requirement).toMatchObject({ version: 1, requirementTypes: ["spares"] });
+    const over = await call("salesUae", "post", `/api/quotes/${id}/start-over`, { lockVersion: 2 });
+    expect(over.status).toBe(200);
+    expect(over.body.revision).toMatchObject({ lockVersion: 3, wizardStep: 0 });
+    expect(over.body.revision.state.f.subject).not.toBe("Edited subject");
+  }, 60_000);
+
+  it("leaving the Quotation stage is refused while a draft exists; discarding Rev 0 cancels the quote, uses no number and returns the lead to the ready list", async () => {
+    const l = await readyLead("salesUae");
+    const created = await start("salesUae", l.id);
+    const id = created.body.quote.id as number;
+    const back = await call("salesUae", "patch", `/api/leads/${l.id}/status`, { status: "follow_up_scheduled", reason: "Customer paused" });
+    expect(back.status).toBe(409);
+    expect(back.body.error).toMatch(/draft/);
+    const deleted = await call("adminUae", "delete", `/api/leads/${l.id}`);
+    expect(deleted.status).toBe(409);
+    const allocationsBefore = await prisma.numberingAllocation.count({ where: { documentType: "quotation" } });
+    const discarded = await call("salesUae", "post", `/api/quotes/${id}/discard`, { reason: "Started on the wrong lead" });
+    expect(discarded.status).toBe(200);
+    expect(discarded.body).toEqual({ cancelled: true });
+    expect(await prisma.quote.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "cancelled", number: null, cancelReason: "Started on the wrong lead", cancelledById: ctx.userIds.salesUae });
+    expect((await prisma.quoteRevision.findFirstOrThrow({ where: { quoteId: id } })).status).toBe("discarded");
+    expect(await prisma.numberingAllocation.count({ where: { documentType: "quotation" } })).toBe(allocationsBefore);
+    expect((await prisma.quoteEvent.findMany({ where: { quoteId: id }, orderBy: { id: "asc" } })).map((e) => e.type)).toEqual(["created", "discarded", "cancelled"]);
+    const ready = await call("salesUae", "get", "/api/quotes/ready");
+    expect((ready.body.leads as Array<{ id: number }>).map((x) => x.id)).toContain(l.id);
+    // A cancelled quote is final, and never deleted.
+    await expect(prisma.quote.update({ where: { id }, data: { enquiryRef: "x" } })).rejects.toThrow();
+    await expect(prisma.quote.delete({ where: { id } })).rejects.toThrow();
+    // With no draft left, the lead can leave the stage again.
+    expect((await call("salesUae", "patch", `/api/leads/${l.id}/status`, { status: "follow_up_scheduled", reason: "Customer paused" })).status).toBe(200);
+  }, 60_000);
+
+  /** Puts a draft through approval at the database level (the approval routes come in Phase 5). */
+  async function issue(quoteId: number, revisionId: number) {
+    await prisma.$transaction(async (tx) => {
+      await tx.quoteRevision.update({ where: { id: revisionId }, data: { status: "awaiting_approval", submittedById: ctx.userIds.salesUae, submittedAt: new Date() } });
+      await allocateQuoteNumber(tx, (await tx.quote.findUniqueOrThrow({ where: { id: quoteId } })));
+      await tx.quoteRevision.update({ where: { id: revisionId }, data: { status: "issued", approvedById: ctx.userIds.adminUae, approvedAt: new Date(), totalMinor: 123_400n } });
+    });
+  }
+
+  it("discarding a Re-Quote draft keeps the issued revision valid and returns the lead to Quotation Released", async () => {
+    const l = await readyLead("salesUae");
+    const created = await start("salesUae", l.id);
+    const id = created.body.quote.id as number;
+    await issue(id, created.body.revision.id);
+    const issued = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: created.body.revision.id } });
+    const quote = await prisma.quote.findUniqueOrThrow({ where: { id } });
+    expect(quote.number).toMatch(/^TE-UAE-QTN-\d{4}-\d{2}-\d{4}$/);
+    // Issued content can never change; only the sent fields and issued -> superseded may.
+    await expect(prisma.quoteRevision.update({ where: { id: issued.id }, data: { totalMinor: 1n } })).rejects.toThrow();
+    await expect(prisma.quoteRevision.update({ where: { id: issued.id }, data: { status: "draft" } })).rejects.toThrow();
+    await prisma.quoteRevision.update({ where: { id: issued.id }, data: { sentAt: new Date(), sentChannel: "email" } });
+    await expect(prisma.quote.update({ where: { id }, data: { number: "TE-UAE-QTN-1999-01-0001" } })).rejects.toThrow();
+    // The released quote moves on through the quotation, not Change Status.
+    await prisma.lead.update({ where: { id: l.id }, data: { status: "quotation_released" } });
+    const lost = await call("salesUae", "patch", `/api/leads/${l.id}/status`, { status: "lost", lostReason: "budget" });
+    expect(lost.status).toBe(409);
+    expect(lost.body.error).toMatch(/on the quotation/);
+    // A Re-Quote draft (the Re-Quote route comes in Phase 5): Rev 1, lead back at Quotation.
+    const rev1 = await prisma.quoteRevision.create({ data: { entityId: l.entityId, quoteId: id, revision: 1, requirementVersionId: issued.requirementVersionId, state: issued.state as object, currency: "AED", createdById: ctx.userIds.salesUae } });
+    await prisma.lead.update({ where: { id: l.id }, data: { status: "quotation" } });
+    const discarded = await call("salesUae", "post", `/api/quotes/${id}/discard`, {});
+    expect(discarded.body).toEqual({ cancelled: false });
+    expect((await prisma.quoteRevision.findUniqueOrThrow({ where: { id: rev1.id } })).status).toBe("discarded");
+    const after = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: issued.id } });
+    expect(after).toMatchObject({ status: "issued", totalMinor: 123_400n, state: issued.state });
+    expect(await prisma.quote.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "open", number: quote.number });
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("quotation_released");
+    // A Re-Quote keeps the number it already has.
+    expect(await prisma.$transaction((tx) => allocateQuoteNumber(tx, quote))).toBe(quote.number);
+  }, 60_000);
+
+  it("quotation numbers are given only at approval, unique under load, per entity and month", async () => {
+    const quotes = [];
+    for (let i = 0; i < 8; i += 1) {
+      const l = await lead("adminUae", "quotation");
+      quotes.push(await prisma.quote.create({ data: { entityId: l.entityId, leadId: l.id, companyId: uaeCompany, createdById: ctx.userIds.adminUae } }));
+    }
+    expect(quotes.every((q) => q.number === null)).toBe(true);
+    const numbers = await Promise.all(quotes.map((q) => prisma.$transaction((tx) => allocateQuoteNumber(tx, q))));
+    expect(new Set(numbers).size).toBe(numbers.length);
+    for (const n of numbers) expect(n).toMatch(/^TE-UAE-QTN-\d{4}-\d{2}-\d{4}$/);
+    const stored = await prisma.quote.findMany({ where: { id: { in: quotes.map((q) => q.id) } } });
+    expect(stored.map((q) => q.number).sort()).toEqual([...numbers].sort());
+    // A forged duplicate is refused by the database.
+    const l = await lead("adminUae", "quotation");
+    const dup = await prisma.quote.create({ data: { entityId: l.entityId, leadId: l.id, companyId: uaeCompany, createdById: ctx.userIds.adminUae } });
+    await expect(prisma.quote.update({ where: { id: dup.id }, data: { number: numbers[0] } })).rejects.toThrow();
+  }, 60_000);
+
+  it("an issued quotation PDF cannot be deleted or renamed, and other files cannot pretend to be one", async () => {
+    const l = await readyLead("adminUae");
+    const created = await start("adminUae", l.id);
+    await issue(created.body.quote.id, created.body.revision.id);
+    const doc = await prisma.leadDocument.create({
+      data: { leadId: l.id, uploadedBy: ctx.userIds.adminUae, originalName: "q.pdf", storedName: `${tag}-q`, path: `quotes/${tag}-q.pdf`, mimeType: "application/pdf", size: 10, documentType: "quotation", quoteId: created.body.quote.id, quoteRevisionId: created.body.revision.id, sha256: "a".repeat(64) },
+    });
+    const del = await call("adminUae", "delete", `/api/leads/${l.id}/documents/${doc.id}`);
+    expect(del.status).toBe(409);
+    const rename = await call("adminUae", "patch", `/api/leads/${l.id}/documents/${doc.id}`, { originalName: "renamed.pdf" });
+    expect(rename.status).toBe(409);
+    expect((await call("adminUae", "patch", `/api/leads/${l.id}/documents/${doc.id}`, { description: "Sent by email" })).status).toBe(200);
+    await expect(prisma.leadDocument.delete({ where: { id: doc.id } })).rejects.toThrow();
+    const plain = await prisma.leadDocument.create({ data: { leadId: l.id, uploadedBy: ctx.userIds.adminUae, originalName: "p.pdf", storedName: `${tag}-p`, path: `lead-documents/${tag}-p`, mimeType: "application/pdf", size: 10 } });
+    await expect(prisma.leadDocument.update({ where: { id: plain.id }, data: { documentType: "quotation" } })).rejects.toThrow();
+    // The lead keeps its company while it has a quotation, and cannot be deleted.
+    const other = await prisma.company.create({ data: { entityId: ctx.entityIds.uae, reference: `${tag}-U2`, legalName: `${tag} U2`, normalizedName: `${tag} u2`, country: "United Arab Emirates", ownerId: ctx.userIds.adminUae, createdBy: ctx.userIds.adminUae } });
+    const move = await call("adminUae", "post", `/api/leads/${l.id}/company`, { companyId: other.id, reason: "Wrong company" });
+    expect(move.status).toBe(409);
+    expect(move.body.error).toMatch(/quotation/);
+    expect((await call("adminUae", "delete", `/api/leads/${l.id}`)).status).toBe(409);
+  }, 60_000);
+
+  it("quotation masters: Admin reads own entities only, Super Admin edits as new Unconfirmed versions and confirms; issued revisions do not change", async () => {
+    const uae = ctx.entityIds.uae;
+    expect((await call("adminUae", "get", `/api/quote-masters/${uae}`)).status).toBe(200);
+    expect((await call("adminUae", "get", `/api/quote-masters/${ctx.entityIds.india}`)).status).toBe(404);
+    expect((await call("salesUae", "get", `/api/quote-masters/${uae}`)).status).toBe(403);
+    const tax = { gstPercent: "18", homeState: "Karnataka", homeStateAliases: "KA", indiaExportWording: "Export", vatPercent: "5", uaeExportWording: "Zero-rated export" };
+    expect((await call("adminUae", "put", `/api/quote-masters/${uae}/tax`, { content: tax, expectedVersion: 0 })).status).toBe(403);
+    const first = await call("superAdmin", "put", `/api/quote-masters/${uae}/tax`, { content: tax, expectedVersion: 0, note: "first" });
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ version: 1, status: "unconfirmed" });
+    expect((await call("superAdmin", "put", `/api/quote-masters/${uae}/tax`, { content: { ...tax, vatPercent: "6" }, expectedVersion: 0 })).status).toBe(409);
+    expect((await call("superAdmin", "put", `/api/quote-masters/${uae}/tax`, { content: { ...tax, extra: "x" }, expectedVersion: 1 })).status).toBe(400);
+    expect((await call("superAdmin", "put", `/api/quote-masters/${uae}/tax`, { content: { ...tax, vatPercent: "five" }, expectedVersion: 1 })).status).toBe(400);
+    expect((await call("superAdmin", "post", `/api/quote-masters/${uae}/tax/confirm`, { expectedVersion: 1 })).body).toEqual({ version: 2, status: "confirmed" });
+    // A bank master with required details missing cannot be confirmed.
+    await call("superAdmin", "put", `/api/quote-masters/${uae}/bank`, { content: { beneficiary: "Testron" }, expectedVersion: 0 });
+    const blocked = await call("superAdmin", "post", `/api/quote-masters/${uae}/bank/confirm`, { expectedVersion: 1 });
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error).toMatch(/Bank/);
+    // Versions are insert-only.
+    const row = await prisma.quoteMasterVersion.findFirstOrThrow({ where: { entityId: uae, kind: "tax", version: 1 } });
+    await expect(prisma.quoteMasterVersion.update({ where: { id: row.id }, data: { note: "x" } })).rejects.toThrow();
+    // An issued revision is unchanged by a later master edit.
+    const l = await readyLead("adminUae");
+    const created = await start("adminUae", l.id);
+    await issue(created.body.quote.id, created.body.revision.id);
+    const before = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: created.body.revision.id } });
+    expect((await call("superAdmin", "put", `/api/quote-masters/${uae}/tax`, { content: { ...tax, vatPercent: "7" }, expectedVersion: 2 })).status).toBe(200);
+    expect(await prisma.quoteRevision.findUniqueOrThrow({ where: { id: before.id } })).toEqual(before);
+  }, 60_000);
 });

@@ -56,6 +56,7 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - leads → Lead[] (SPEC-0004-TBL-001) 
 
 - enquiries → Enquiry[] (SPEC-0014-TBL-001) 
+- quotes → Quote[] (SPEC-0005-TBL-004) 
 
 - Constraint: @@unique([entityId, id])
 

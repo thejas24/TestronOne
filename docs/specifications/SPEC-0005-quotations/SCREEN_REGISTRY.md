@@ -35,6 +35,13 @@ Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not 
 |SPEC-0005-API-011|POST|/api/quotations/{leadId}/preview-pdf|apps/api/src/routes/quotations.ts|
 |SPEC-0005-API-012|POST|/api/quotations/{leadId}/preview-html|apps/api/src/routes/quotations.ts|
 |SPEC-0005-API-013|POST|/api/quotations/{leadId}/submit|apps/api/src/routes/quotations.ts|
+|SPEC-0005-API-014|GET|/api/quotes/ready|apps/api/src/routes/quotes.ts|
+|SPEC-0005-API-015|GET|/api/quotes|apps/api/src/routes/quotes.ts|
+|SPEC-0005-API-016|POST|/api/quotes|apps/api/src/routes/quotes.ts|
+|SPEC-0005-API-017|GET|/api/quotes/{id}|apps/api/src/routes/quotes.ts|
+|SPEC-0005-API-018|PUT|/api/quotes/{id}/draft|apps/api/src/routes/quotes.ts|
+|SPEC-0005-API-019|POST|/api/quotes/{id}/start-over|apps/api/src/routes/quotes.ts|
+|SPEC-0005-API-020|POST|/api/quotes/{id}/discard|apps/api/src/routes/quotes.ts|
 
 ## Field mappings and business rules
 
@@ -56,6 +63,7 @@ Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not 
 |CHG-000003|2026-12-19 / Codex|SPEC-0005 quality|Unused quotation imports and type cleanup in quotation.ts, expiringQuotations.ts and routes/quotations.ts|[Checks](../SESSION_HANDOVER.md)|Owner requested quality maintenance|No functional version change|
 |CHG-000061|2026-12-24 / Claude|SPEC-0005 documentation|Registered SPEC-0005-ADD-002: module design and owner decisions (QUOTATION_MODULE_PLAN.md), owner handover spec copied (HANDOVER_SPEC.md); linked addenda SPEC-0004-ADD-016, SPEC-0012-ADD-001, SPEC-0018-ADD-001, SPEC-0019-ADD-004. No code yet|[SPEC-0005 plan](../SPEC-0005-quotations/QUOTATION_MODULE_PLAN.md); [handover spec](../SPEC-0005-quotations/HANDOVER_SPEC.md)|SPEC-0005-ADD-002 approved by owner 2026-12-24|Branch quotation-module, unreleased|
 |CHG-000062|2026-12-24 / Claude|Quotation engine (packages/shared, Phase 1 of SPEC-0005-ADD-002)|No engine → POC rules, form mapping, BOM, sections, offer and revision change list ported to typed pure code with exact minor-unit money and per-quotation rule tables; added the combined offer across parts, tax by place of supply (CGST+SGST / IGST / export / UAE VAT), set-price layout, amount in words, review checks, document builder and combined revision diff. No database, API or screen change|packages/shared/src/quotation/* (new, exported as @testron/shared/quotation; package.json subpath export); tests quotationEngine.test.ts (24: 8 POC samples from PDF values and from our stored answers, re-quote R0→R1, pricing cases, field mapping for all 4 forms) and quotationCommercial.test.ts (16); [ENGINE_PORT_NOTES.md](ENGINE_PORT_NOTES.md) lists every difference from the POC. API unit 101/101, security 280/280, web 190/190, typecheck, lint 0, web build, spec check|SPEC-0005-ADD-002 Phase 1, owner approval 2026-12-24 ("go ahead with Phase 1")|Branch quotation-module, unreleased|
+|CHG-000063|2026-12-24 / Claude|Quotation record, database and API (Phase 2 of SPEC-0005-ADD-002)|No quote record → new tables RequirementVersion, Quote, QuoteRevision, QuoteLine, QuoteEvent, QuoteMasterVersion and LeadDocument quoteId/quoteRevisionId/sha256, with database guards (insert-only history, one open quote per lead, one open draft per quote, issued revisions frozen, cancelled quotes final, quotation files never deleted or renamed). New /api/quotes: ready-to-quote list, start (Rev 0 draft from the frozen requirement, race-safe), detail, list, autosave with lock version, Start Over, Discard Draft (Rev 0 cancels the quote and returns the lead to the ready list; a Re-Quote draft returns the lead to Quotation Released). Number allocator (allocateQuoteNumber) for the approval step, not yet called by a route. Old /api/quotations untouched|apps/api/prisma/schema.prisma, prisma/sql/crm_p0_db_initial_constraints.sql, initial_create.sql, create_database.sh, src/lib/startupDatabaseGate.ts, src/lib/quotes.ts, src/lib/requirementFreeze.ts, src/routes/quotes.ts, src/app.ts; dev DB upgraded (backup backups/local-dev/dev.local.sqlite.pre-quotes-20261224). Security 291/291 (11 new), API unit 101/101, web 192/192 (2 new), typecheck, lint 0, web build, spec check (123 operations, 45 models)|SPEC-0005-ADD-002 Phase 2, owner approval 2026-12-24 ("go ahead with Phase 2")|Branch quotation-module, unreleased|
 
 ## Versions and acceptance
 

@@ -49,6 +49,7 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - numberingAllocations → NumberingAllocation[] (SPEC-0018-TBL-002) 
 
 - masterListEntries → MasterList[] (SPEC-0019-TBL-001) 
+- quoteMasterVersions → QuoteMasterVersion[] (SPEC-0019-TBL-006) 
 
 ## SPEC-0003-TBL-002 · EntityConfiguration
 

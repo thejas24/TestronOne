@@ -8,6 +8,15 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 
 |Column ID|Name|Type|Attributes|
 |---|---|---|---|
+|SPEC-0019-TBL-006-COL-001|id|Int|@id @default(autoincrement())|
+|SPEC-0019-TBL-006-COL-002|entityId|Int||
+|SPEC-0019-TBL-006-COL-003|kind|String||
+|SPEC-0019-TBL-006-COL-004|version|Int||
+|SPEC-0019-TBL-006-COL-005|content|Json||
+|SPEC-0019-TBL-006-COL-006|status|String|@default("unconfirmed")|
+|SPEC-0019-TBL-006-COL-007|note|String|@default("")|
+|SPEC-0019-TBL-006-COL-008|changedById|Int||
+|SPEC-0019-TBL-006-COL-009|createdAt|DateTime|@default(now())|
 |SPEC-0019-TBL-001-COL-001|id|Int|@id @default(autoincrement())|
 |SPEC-0019-TBL-001-COL-002|category|String||
 |SPEC-0019-TBL-001-COL-003|code|String||
@@ -20,6 +29,10 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 |SPEC-0019-TBL-001-COL-010|updatedAt|DateTime|@updatedAt|
 
 ### Relations and model constraints
+- SPEC-0019-REL-007 entity → Entity (SPEC-0003-TBL-001) @relation(fields: [entityId], references: [id], onDelete: Restrict)
+- SPEC-0019-REL-008 changedBy → User (SPEC-0002-TBL-001) @relation("QuoteMasterVersionAuthor", fields: [changedById], references: [id], onDelete: Restrict)
+- Constraint: @@unique([entityId, kind, version])
+- Constraint: @@index([entityId, kind])
 
 - SPEC-0019-REL-001 entity → Entity? (SPEC-0003-TBL-001) @relation(fields: [entityId], references: [id])
 
@@ -86,6 +99,7 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - SPEC-0019-REL-004 subcategory → RequirementSubcategory? (SPEC-0019-TBL-003) @relation(fields: [categoryId, subcategoryId], references: [categoryId, id])
 
 - Constraint: @@index([categoryId])
+## SPEC-0019-TBL-006 · QuoteMasterVersion
 
 - auditLogs → MasterListAuditLog[] (SPEC-0019-TBL-002) 
 ## SPEC-0019-TBL-002 · MasterListAuditLog

@@ -8,6 +8,11 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 
 |Column ID|Name|Type|Attributes|
 |---|---|---|---|
+|SPEC-0004-TBL-006-COL-001|id|Int|@id @default(autoincrement())|
+|SPEC-0004-TBL-006-COL-002|entityId|Int||
+|SPEC-0004-TBL-006-COL-003|leadId|Int||
+|SPEC-0004-TBL-006-COL-004|version|Int||
+|SPEC-0004-TBL-006-COL-005|requirementTypes|String||
 |SPEC-0004-TBL-001-COL-001|id|Int|@id @default(autoincrement())|
 |SPEC-0004-TBL-001-COL-002|entityId|Int||
 |SPEC-0004-TBL-001-COL-003|companyId|Int||
@@ -39,6 +44,10 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 |SPEC-0004-TBL-001-COL-029|lostAt|DateTime?||
 
 ### Relations and model constraints
+- SPEC-0004-REL-016 lead → Lead (SPEC-0004-TBL-001) @relation(fields: [entityId, leadId], references: [entityId, id], onDelete: Restrict)
+- SPEC-0004-REL-013 entity → Entity (SPEC-0003-TBL-001) @relation(fields: [entityId], references: [id])
+- SPEC-0004-REL-014 lead → Lead (SPEC-0004-TBL-001) @relation(fields: [entityId, leadId], references: [entityId, id], onDelete: Restrict)
+- SPEC-0004-REL-015 creator → User (SPEC-0002-TBL-001) @relation("RequirementRequestCreator", fields: [createdBy], references: [id])
 
 - SPEC-0004-REL-001 entity → Entity (SPEC-0003-TBL-001) @relation(fields: [entityId], references: [id])
 
@@ -118,6 +127,7 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - editAuditLogs → EditAuditLog[] (SPEC-0020-TBL-001) 
 
 - Constraint: @@index([leadId])
+- Constraint: @@index([quoteId])
 
 - Constraint: @@index([createdAt])
 
@@ -137,17 +147,24 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 |SPEC-0004-TBL-004-COL-010|quotationRevision|Int?||
 |SPEC-0004-TBL-004-COL-011|createdAt|DateTime|@default(now())|
 |SPEC-0004-TBL-004-COL-012|description|String|@default("")|
+|SPEC-0004-TBL-004-COL-013|quoteId|Int?||
+|SPEC-0004-TBL-004-COL-014|quoteRevisionId|Int?|@unique|
+|SPEC-0004-TBL-004-COL-015|sha256|String?||
 
 ### Relations and model constraints
 
 - SPEC-0004-REL-009 lead → Lead (SPEC-0004-TBL-001) @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
 - SPEC-0004-REL-010 uploader → User (SPEC-0002-TBL-001) @relation(fields: [uploadedBy], references: [id])
+- SPEC-0004-REL-011 quote → Quote? (SPEC-0005-TBL-004) @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+- SPEC-0004-REL-012 quoteRevision → QuoteRevision? (SPEC-0005-TBL-005) @relation(fields: [quoteRevisionId], references: [id], onDelete: Restrict)
 
 - Constraint: @@index([leadId])
 
 |SPEC-0004-TBL-001-COL-030|requirementTypes|String|@default("[]")|
 - requirementRequests → LeadRequirementRequest[] (SPEC-0004-TBL-005) 
+- requirementVersions → RequirementVersion[] (SPEC-0004-TBL-006) 
+- quotes → Quote[] (SPEC-0005-TBL-004) 
 ## SPEC-0004-TBL-005 · LeadRequirementRequest
 |SPEC-0004-TBL-005-COL-001|id|Int|@id @default(autoincrement())|
 |SPEC-0004-TBL-005-COL-002|entityId|Int||
@@ -165,6 +182,7 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - SPEC-0004-REL-012 lead → Lead (SPEC-0004-TBL-001) @relation(fields: [entityId, leadId], references: [entityId, id], onDelete: Restrict)
 - SPEC-0004-REL-013 creator → User (SPEC-0002-TBL-001) @relation("RequirementRequestCreator", fields: [createdBy], references: [id])
 - Constraint: @@index([entityId, leadId])
+## SPEC-0004-TBL-006 · RequirementVersion
 
 |SPEC-0004-TBL-001-COL-031|source|String|@default("")|
 

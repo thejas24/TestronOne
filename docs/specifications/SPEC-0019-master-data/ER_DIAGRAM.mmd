@@ -51,3 +51,16 @@ erDiagram
     }
     RequirementCategory ||--o{ QuestionnaireMapping : category
     RequirementSubcategory |o--o{ QuestionnaireMapping : subcategory
+    QuoteMasterVersion {
+        Int id PK
+        Int entityId
+        String kind
+        Int version
+        Json content
+        String status
+        String note
+        Int changedById
+        DateTime createdAt
+    }
+    Entity ||--o{ QuoteMasterVersion : entity
+    User ||--o{ QuoteMasterVersion : changedBy

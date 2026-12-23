@@ -70,9 +70,14 @@ erDiagram
         Int quotationRevision
         DateTime createdAt
         String description
+        Int quoteId
+        Int quoteRevisionId UK
+        String sha256
     }
     Lead ||--o{ LeadDocument : lead
     User ||--o{ LeadDocument : uploader
+    Quote |o--o{ LeadDocument : quote
+    QuoteRevision |o--o| LeadDocument : quoteRevision
     LeadRequirementRequest {
         Int id PK
         Int entityId
@@ -90,3 +95,11 @@ erDiagram
     Entity ||--o{ LeadRequirementRequest : entity
     Lead ||--o{ LeadRequirementRequest : lead
     User ||--o{ LeadRequirementRequest : creator
+    RequirementVersion {
+        Int id PK
+        Int entityId
+        Int leadId
+        Int version
+        String requirementTypes
+    }
+    Lead ||--o{ RequirementVersion : lead

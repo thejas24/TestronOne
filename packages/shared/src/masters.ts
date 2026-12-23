@@ -115,6 +115,8 @@ export type NumberingRow = {
   version: number;
   nextNumber: number;
   preview: string;
+  /** SPEC-0018-ADD-001: the current period of a yearly or monthly series ("" when continuous). */
+  periodKey: string;
 };
 
 export type CountryRow = { name: string; entityCode: string | null };

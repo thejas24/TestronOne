@@ -18,6 +18,7 @@ import { fieldError } from "../lib/http.js";
 import { authorizeGlobalMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
 import { NumberingConfigurationError, setNumberingConfiguration } from "../lib/numberingEngine.js";
 import { prisma } from "../lib/prisma.js";
+import { zonedYmd } from "../lib/zonedDate.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireFreshPassword } from "../middleware/requireFreshPassword.js";
 import { requireRole } from "../middleware/requireRole.js";
@@ -43,8 +44,15 @@ async function visibleEntityIds(user: PublicUser): Promise<number[] | null> {
   return grants.map((g) => g.entityId);
 }
 
-function preview(prefix: string, suffix: string, padding: number, value: number) {
-  return `${prefix}${String(value).padStart(padding, "0")}${suffix}`;
+function preview(prefix: string, suffix: string, padding: number, value: number, periodKey = "") {
+  return `${prefix}${periodKey ? `${periodKey}-` : ""}${String(value).padStart(padding, "0")}${suffix}`;
+}
+
+/** The current period of a yearly or monthly series in the entity's own time zone ("" when continuous). */
+function currentPeriodKey(periodType: string, timezone: string | null | undefined, now = new Date()) {
+  if (periodType === "none" || !timezone) return "";
+  const { year, month } = zonedYmd(now, timezone);
+  return periodType === "year" ? String(year) : `${year}-${String(month).padStart(2, "0")}`;
 }
 
 mastersRouter.get("/entities", adminTier, async (_req, res) => {
@@ -62,7 +70,7 @@ mastersRouter.get("/entities", adminTier, async (_req, res) => {
       include: { auditLogs: { orderBy: { createdAt: "desc" }, take: 1 } },
     }),
     prisma.numberingConfiguration.findMany({ where: { entityId: { in: entityIds }, active: true }, orderBy: { documentType: "asc" } }),
-    prisma.numberingSequenceState.findMany({ where: { entityId: { in: entityIds }, periodKey: "" } }),
+    prisma.numberingSequenceState.findMany({ where: { entityId: { in: entityIds } } }),
   ]);
   const editorIds = [...new Set(configs.flatMap((c) => c.auditLogs.map((a) => a.editedBy)))];
   const editors = new Map((await prisma.user.findMany({ where: { id: { in: editorIds } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
@@ -89,8 +97,10 @@ mastersRouter.get("/entities", adminTier, async (_req, res) => {
       const rows: NumberingRow[] = numbering
         .filter((n) => n.entityId === e.id)
         .map((n) => {
-          const next = (counters.find((c) => c.entityId === e.id && c.documentType === n.documentType)?.currentValue ?? 0) + 1;
-          return { documentType: n.documentType, prefix: n.prefix, suffix: n.suffix, padding: n.padding, version: n.version, nextNumber: next, preview: preview(n.prefix, n.suffix, n.padding, next) };
+          // SPEC-0018-ADD-001: a monthly series (quotations) counts within the current month.
+          const periodKey = currentPeriodKey(n.periodType, config?.timezone);
+          const next = (counters.find((c) => c.entityId === e.id && c.documentType === n.documentType && c.periodKey === periodKey)?.currentValue ?? 0) + 1;
+          return { documentType: n.documentType, prefix: n.prefix, suffix: n.suffix, padding: n.padding, version: n.version, nextNumber: next, preview: preview(n.prefix, n.suffix, n.padding, next, periodKey), periodKey };
         });
       return {
         profile: {

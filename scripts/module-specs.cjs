@@ -7,8 +7,8 @@ const mods = [
  ['authentication','auth','Session'],
  ['users','users','User AdministratorProvisioningAuditLog PermissionAuditLog'],
  ['entities','entities','Entity EntityConfiguration EntityConfigurationAuditLog EntityCountry'],
- ['leads','leads','Lead LeadOpen Activity LeadDocument LeadRequirementRequest'],
- ['quotations','quotations','Quotation QuotationLineItem QuotationRevisionSnapshot'],
+ ['leads','leads','Lead LeadOpen Activity LeadDocument LeadRequirementRequest RequirementVersion'],
+ ['quotations','quotations','Quotation QuotationLineItem QuotationRevisionSnapshot Quote QuoteRevision QuoteLine QuoteEvent'],
  ['inventory'],['procurement'],
  ['database','app'],['shared-ui'],['permissions','permissions','UserEntityAccess UserModuleGrant'],
  ['dashboard','dashboard'],['products','products','Product'],
@@ -17,7 +17,7 @@ const mods = [
  ['reminders','reminders','ReminderDigestSend'],
  ['companies','companies','Company CompanyAddress CompanyFacility CompanyContact CompanyTaxRegistration CompanyComplianceDocument CompanyAuditLog'],
  ['numbering','','NumberingConfiguration NumberingAllocation NumberingSequenceState NumberSequence'],
- ['master-data','masterLists','MasterList MasterListAuditLog RequirementCategory RequirementSubcategory QuestionnaireMapping'],
+ ['master-data','masterLists','MasterList MasterListAuditLog RequirementCategory RequirementSubcategory QuestionnaireMapping QuoteMasterVersion'],
  ['audit','','EditAuditLog']
 ]
 const future = read('docs/03-modules/FUTURE_MODULES.md').split('## P2')[1].split('## Cross-tier')[0]
@@ -56,8 +56,8 @@ for(const [,p,key,ready] of nav.matchAll(/path: "([^"]+)", module: "(\w+)".*?imp
 // leadDealValue.ts (SPEC-0004-ADD-006) is read last so the lead API ids before it do not shift.
 const files=fs.readdirSync('apps/api/src/routes').filter(f=>f.endsWith('.ts')&&!f.endsWith('.test.ts')).sort((a,b)=>(a==='leadDealValue.ts')-(b==='leadDealValue.ts'))
 for(const file of [...files,'app.ts']){
- const key=file==='leadWorkspace.ts'||file==='leadWorkspaceRequirements.ts'||file==='leadDealValue.ts'||file==='publicForms.ts'||file==='requirementPdf.ts'?'leads':file==='publicEnquiriesInbox.ts'?'publicEnquiries':file==='masters.ts'?'masterLists':file.slice(0,-3)
- const routerKey=file==='masters.ts'?'masters':file==='publicEnquiriesInbox.ts'?'enquiries':file==='publicForms.ts'?'publicForms':file==='leadWorkspaceRequirements.ts'||file==='requirementPdf.ts'||file==='leadDealValue.ts'?'leads':key
+ const key=file==='leadWorkspace.ts'||file==='leadWorkspaceRequirements.ts'||file==='leadDealValue.ts'||file==='publicForms.ts'||file==='requirementPdf.ts'?'leads':file==='publicEnquiriesInbox.ts'?'publicEnquiries':file==='masters.ts'||file==='quoteMasters.ts'?'masterLists':file==='quotes.ts'?'quotations':file.slice(0,-3)
+ const routerKey=file==='masters.ts'?'masters':file==='quoteMasters.ts'?'quoteMasters':file==='quotes.ts'?'quotes':file==='publicEnquiriesInbox.ts'?'enquiries':file==='publicForms.ts'?'publicForms':file==='leadWorkspaceRequirements.ts'||file==='requirementPdf.ts'||file==='leadDealValue.ts'?'leads':key
  const mod=mods.find(x=>x.router===key)
  assert(mod,file)
  const src='apps/api/src/'+(key==='app'?'':'routes/')+file

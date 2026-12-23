@@ -31,6 +31,10 @@ Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not 
 |SPEC-0019-API-007|PUT|/api/masters/entities/{id}/numbering/{documentType}|apps/api/src/routes/masters.ts|
 |SPEC-0019-API-008|GET|/api/masters/countries|apps/api/src/routes/masters.ts|
 |SPEC-0019-API-009|GET|/api/masters/countries/mismatches|apps/api/src/routes/masters.ts|
+|SPEC-0019-API-010|GET|/api/quote-masters/{entityId}|apps/api/src/routes/quoteMasters.ts|
+|SPEC-0019-API-011|GET|/api/quote-masters/{entityId}/{kind}/versions|apps/api/src/routes/quoteMasters.ts|
+|SPEC-0019-API-012|PUT|/api/quote-masters/{entityId}/{kind}|apps/api/src/routes/quoteMasters.ts|
+|SPEC-0019-API-013|POST|/api/quote-masters/{entityId}/{kind}/confirm|apps/api/src/routes/quoteMasters.ts|
 
 No dedicated HTTP operation identified.
 
@@ -156,6 +160,7 @@ No dedicated HTTP operation identified.
 |CHG-000051|2026-12-23 / Claude|Masters screen (SCR-001)|Four button tabs and always-editable cards → Entities / Lists / Countries tabs in the address; view-first entity cards with Edit per card; one list at a time with counts and hover actions; retired values folded; office tiles on Countries|masters-page.tsx and test (2 new); view-first entity cards, one list at a time, Countries summary after owner UX review; web 179/179, typecheck, web build and spec check pass; lint 13 (at HEAD); browser-checked at 1440, 1024 and 390 px as Super Admin and Review Admin, no data changed|ADD-003 owner request 2026-12-23|Unreleased|
 |CHG-000053|2026-12-23 / Claude|Masters screen (SCR-001), Entities tab|"254 countries route here" counted the entity's rows, which also hold the routing spellings uae, usa, us, united states, uk, ksa (UAE) and bharat, in (India) seeded by lib/worldCountries.ts and re-added at startup → the count comes from the fixed country list (the Countries tab's query), so it matches the office tiles (UAE 248, India 1). The spellings are deliberate and stay: they route free-text enquiry countries such as "Bharat" to India. No data change|masters-page.tsx and test (count assertion); web 181/181; read-only check of the dev DB (257 rows: 249 list countries plus 8 spellings, every list country has one office)|Owner approval 2026-12-23 ("yes go ahead with the country fix")|Unreleased|
 |CHG-000061|2026-12-24 / Claude|SPEC-0019 documentation|Registered SPEC-0019-ADD-004 (quotation masters). No code yet|[SPEC-0005 plan](../SPEC-0005-quotations/QUOTATION_MODULE_PLAN.md); [handover spec](../SPEC-0005-quotations/HANDOVER_SPEC.md)|SPEC-0005-ADD-002 approved by owner 2026-12-24|Branch quotation-module, unreleased|
+|CHG-000063|2026-12-24 / Claude|Quotation masters (SPEC-0019-ADD-004)|No quotation masters → nine kinds per entity (company and letterhead, bank, signatories, machine models, component makes, clauses and terms, commercial terms and charges, tax, suggestion rules), versioned and insert-only; Admin reads own entities, Super Admin edits (each save a new Unconfirmed version, stale saves refused) and confirms (refused while required details are missing). New Masters tab "Quotations". Seeded Unconfirmed on the dev DB from the handover POC samples and engine defaults; bank account numbers, signatories, machine models, component makes and India profile text start empty|packages/shared/src/quotation/masters.ts, apps/api/src/routes/quoteMasters.ts, scripts/seed-quote-masters.ts, apps/web/src/components/masters/quotation-masters-tab.tsx, api/quote-masters.ts, pages/masters-page.tsx. Security 291/291 (11 new), API unit 101/101, web 192/192 (2 new), typecheck, lint 0, web build, spec check (123 operations, 45 models)|SPEC-0005-ADD-002 Phase 2, owner approval 2026-12-24|Branch quotation-module, unreleased|
 
 ## Versions and acceptance
 

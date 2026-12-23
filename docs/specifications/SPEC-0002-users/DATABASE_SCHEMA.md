@@ -92,6 +92,17 @@ Generated rows added for the new table and its relations; nothing above was chan
 - Constraint: @@index([scope, action])
 
 - requirementRequests → LeadRequirementRequest[] (SPEC-0004-TBL-005) @relation("RequirementRequestCreator")
+- requirementVersions → RequirementVersion[] (SPEC-0004-TBL-006) @relation("RequirementVersionCreator")
+- createdQuotes → Quote[] (SPEC-0005-TBL-004) @relation("QuoteCreator")
+- quoteOutcomes → Quote[] (SPEC-0005-TBL-004) @relation("QuoteOutcomeBy")
+- cancelledQuotes → Quote[] (SPEC-0005-TBL-004) @relation("QuoteCancelledBy")
+- createdQuoteRevisions → QuoteRevision[] (SPEC-0005-TBL-005) @relation("QuoteRevisionCreator")
+- submittedQuoteRevisions → QuoteRevision[] (SPEC-0005-TBL-005) @relation("QuoteRevisionSubmitter")
+- approvedQuoteRevisions → QuoteRevision[] (SPEC-0005-TBL-005) @relation("QuoteRevisionApprover")
+- returnedQuoteRevisions → QuoteRevision[] (SPEC-0005-TBL-005) @relation("QuoteRevisionReturner")
+- discardedQuoteRevisions → QuoteRevision[] (SPEC-0005-TBL-005) @relation("QuoteRevisionDiscarder")
+- quoteEvents → QuoteEvent[] (SPEC-0005-TBL-007) @relation("QuoteEventActor")
+- quoteMasterVersions → QuoteMasterVersion[] (SPEC-0019-TBL-006) @relation("QuoteMasterVersionAuthor")
 
 |SPEC-0002-TBL-001-COL-011|deletedAt|DateTime?||
 

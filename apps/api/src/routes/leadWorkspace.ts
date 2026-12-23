@@ -23,6 +23,7 @@ import {
 } from "../lib/mutationAuthorization.js";
 import { prisma } from "../lib/prisma.js";
 import { recordActivity } from "../lib/leadStatus.js";
+import { freezeRequirement, openQuoteOf } from "../lib/requirementFreeze.js";
 import { isActivityEditable, toWorkspace, workspaceInclude } from "../lib/toLead.js";
 import { absoluteUploadPath } from "../lib/uploads.js";
 import { leadFileUpload } from "../middleware/leadFileUpload.js";
@@ -152,6 +153,20 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
             );
           }
 
+          // SPEC-0005-ADD-002: a lead with a quotation in progress or released moves on through the
+          // quotation (discard the draft, or record the customer's answer), not through Change Status.
+          const { quote, openRevision } = await openQuoteOf(tx, freshLead.id);
+          if (freshLead.status === "quotation" && openRevision) {
+            throw new MutationAuthorizationError("This lead has a quotation draft. Finish it or discard it first.", 409, "status");
+          }
+          if (freshLead.status === "quotation_released" && quote) {
+            throw new MutationAuthorizationError(
+              "Record the customer's answer (Approved, Re-Quote or Declined) on the quotation instead.",
+              409,
+              "status",
+            );
+          }
+
           if (nextRaw === "lost") {
             lostLabel = await lostReasonLabel(tx, lostReasonRaw);
             if (!lostLabel) {
@@ -174,6 +189,8 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
           }
         }
 
+        const freezing = nextRaw === "quotation" && freshLead.status !== "quotation";
+
         await transitionStatus(
           freshLead,
           nextRaw,
@@ -185,6 +202,11 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
           tx,
           deal,
         );
+        // SPEC-0005-ADD-002: the move to Quotation makes the lead ready to quote — the requirement
+        // is saved and frozen in this same transaction; no quote is created until the wizard starts.
+        if (freezing) {
+          await freezeRequirement(tx, freshLead, authorized.actor.id, "quotation_stage");
+        }
       });
       res.json({ lead: await reloadWorkspace(id, user.id) });
     } catch (error) {
@@ -516,6 +538,10 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
         const existing = await tx.leadDocument.findFirst({ where: { id: documentId, leadId: id } });
         if (!existing) {
           throw new MutationAuthorizationError("Document not found", 404);
+        }
+        // SPEC-0005-ADD-002: an issued quotation file keeps its name; only its details can be edited.
+        if (existing.documentType === "quotation" && parsed.data.originalName !== undefined && parsed.data.originalName !== existing.originalName) {
+          throw new MutationAuthorizationError("An issued quotation file cannot be renamed.", 409);
         }
         const data = {
           ...(parsed.data.originalName !== undefined ? { originalName: parsed.data.originalName } : {}),

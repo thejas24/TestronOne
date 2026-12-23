@@ -945,15 +945,20 @@ leadsRouter.delete("/:id", async (req, res) => {
       await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
       // A lead qualified from an enquiry, or with a customer requirements form link, is kept: the
       // database refuses the delete (RESTRICT), so refuse it here with a clear reason instead.
-      const [enquiries, formLinks] = await Promise.all([
+      const [enquiries, formLinks, quotes, requirementVersions] = await Promise.all([
         tx.enquiry.count({ where: { qualifiedLeadId: id } }),
         tx.leadRequirementRequest.count({ where: { leadId: id } }),
+        tx.quote.count({ where: { leadId: id } }),
+        tx.requirementVersion.count({ where: { leadId: id } }),
       ]);
-      if (enquiries > 0 || formLinks > 0) {
+      if (enquiries > 0 || formLinks > 0 || quotes > 0 || requirementVersions > 0) {
         throw new MutationAuthorizationError(
           enquiries > 0
             ? "This lead came from a website enquiry and cannot be deleted. Mark it as lost instead."
-            : "This lead has a customer requirements form link and cannot be deleted. Mark it as lost instead.",
+            : formLinks > 0
+              ? "This lead has a customer requirements form link and cannot be deleted. Mark it as lost instead."
+              : // SPEC-0005-ADD-002: quotation history (and the frozen requirement it was built from) is kept.
+                "This lead has been to the Quotation stage and cannot be deleted. Mark it as lost instead.",
           409,
         );
       }
@@ -1004,6 +1009,10 @@ async function moveCompanyHandler(req: import("express").Request, res: import("e
       const existing = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
       if (existing.companyId === parsed.data.companyId) {
         throw new MutationAuthorizationError("The lead is already under this company", 400, "companyId");
+      }
+      // SPEC-0005-ADD-002: a quotation is addressed to the lead's company; discard a draft first.
+      if (await tx.quote.count({ where: { leadId: id, status: { not: "cancelled" } } })) {
+        throw new MutationAuthorizationError("This lead has a quotation, so its company cannot be changed.", 409, "companyId");
       }
       const target = await authorizeCompanyTarget(tx, parsed.data.companyId, authorized.entityId);
       const addr = await tx.companyAddress.findFirst({ where: { companyId: target.id, isDefault: true } });

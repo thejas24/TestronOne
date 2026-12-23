@@ -1,7 +1,15 @@
 import { readFile, unlink } from "node:fs/promises";
 import type { Lead, Prisma } from "@prisma/client";
 import type { Router } from "express";
-import { prefillAnswers, validateRequirementAnswers, type RequirementAnswers, type RequirementType } from "@testron/shared";
+import {
+  REQUIREMENT_FROZEN_MESSAGE,
+  isRequirementFrozen,
+  prefillAnswers,
+  validateRequirementAnswers,
+  type RequirementAnswers,
+  type RequirementType,
+} from "@testron/shared";
+import { assertRequirementEditable } from "../lib/requirementFreeze.js";
 import { storeLeadFile, UploadError } from "../lib/documents.js";
 import { absoluteUploadPath } from "../lib/uploads.js";
 import { fieldError } from "../lib/http.js";
@@ -132,6 +140,11 @@ export function registerLeadRequirementPdf(router: Router) {
       fieldError(res, "file", "This file is not a readable PDF. Download the form again, fill it in and save it as a PDF.");
       return null;
     }
+    if (isRequirementFrozen(lead.status)) {
+      await discard();
+      res.status(409).json({ error: REQUIREMENT_FROZEN_MESSAGE, field: "file" });
+      return null;
+    }
     const types = parseRequirementTypes(lead.requirementTypes);
     if (!types.length) {
       await discard();
@@ -176,6 +189,7 @@ export function registerLeadRequirementPdf(router: Router) {
       const applyAnswers = async (tx: Prisma.TransactionClient) => {
         const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
         const lead = await authorizeLeadTarget(tx, got.id, authorized.actor, authorized.entityId);
+        assertRequirementEditable(lead, "file");
         const types = parseRequirementTypes(lead.requirementTypes);
         const interpreted = interpretPdfValues(got.read.values, types);
         const latest = await tx.leadRequirementRequest.findFirst({ where: { leadId: lead.id, entityId: lead.entityId }, orderBy: { createdAt: "desc" } });

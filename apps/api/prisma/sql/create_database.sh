@@ -127,7 +127,9 @@ run_acceptance_checks() {
     "CompanyAddress_companyId_purpose_default_unique" \
     "CompanyContact_companyId_primary_unique" \
     "NumberingConfiguration_entity_docType_active_unique" \
-    "MasterList_global_category_code_unique"; do
+    "MasterList_global_category_code_unique" \
+    "Quote_one_open_per_lead" \
+    "QuoteRevision_one_open_per_quote"; do
     sqlite3 "${SQLITE_RO[@]}" "$TARGET" "SELECT name FROM sqlite_master WHERE type='index' AND name='$required_index';" | grep -q "$required_index" \
       || fail "required custom index '$required_index' is missing."
   done
@@ -142,7 +144,35 @@ run_acceptance_checks() {
     "PermissionAuditLog_reject_update" \
     "PermissionAuditLog_reject_delete" \
     "PermissionAuditLog_reject_replace" \
-    "PermissionAuditLog_check_values"; do
+    "PermissionAuditLog_check_values" \
+    "RequirementVersion_reject_update" \
+    "RequirementVersion_reject_delete" \
+    "RequirementVersion_reject_replace" \
+    "RequirementVersion_check_values" \
+    "Quote_check_values_insert" \
+    "Quote_check_values_update" \
+    "Quote_identity_immutable" \
+    "Quote_cancelled_final" \
+    "Quote_reject_delete" \
+    "QuoteRevision_insert_draft" \
+    "QuoteRevision_status_flow" \
+    "QuoteRevision_requirement_same_lead" \
+    "QuoteRevision_issued_frozen" \
+    "QuoteRevision_discarded_final" \
+    "QuoteRevision_reject_delete" \
+    "QuoteLine_reject_update" \
+    "QuoteLine_reject_delete" \
+    "QuoteLine_reject_replace" \
+    "QuoteEvent_reject_update" \
+    "QuoteEvent_reject_delete" \
+    "QuoteEvent_reject_replace" \
+    "QuoteMasterVersion_reject_update" \
+    "QuoteMasterVersion_reject_delete" \
+    "QuoteMasterVersion_reject_replace" \
+    "QuoteMasterVersion_check_values" \
+    "LeadDocument_quotation_insert_check" \
+    "LeadDocument_quotation_reject_update" \
+    "LeadDocument_quotation_reject_delete"; do
     sqlite3 "${SQLITE_RO[@]}" "$TARGET" "SELECT name FROM sqlite_master WHERE type='trigger' AND name='$required_trigger';" | grep -q "$required_trigger" \
       || fail "required trigger '$required_trigger' is missing."
   done

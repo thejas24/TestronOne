@@ -14,7 +14,7 @@ const entity = {
   profile: { id: 1, code: "uae", name: "Testron UAE", active: true, legalName: "Testron FZE", address: "", tradeLicense: "", trn: "", trnLabel: "TRN", website: "", email: "", phone: "", standardTermsText: "", bankDetailsText: "" },
   countries: ["United Arab Emirates", "Oman"],
   settings: { entityId: 1, baseCurrency: "AED", timezone: "Asia/Dubai", financialYearStartMonth: 1, defaultPaymentTerms: "", defaultDeliveryTerms: "", defaultWarrantyTerms: "", version: 2, lastChangedAt: null, lastChangedBy: null },
-  numbering: [{ documentType: "company", prefix: "TE-AE-CMP-", suffix: "", padding: 6, version: 1, nextNumber: 42, preview: "TE-AE-CMP-000042" }],
+  numbering: [{ documentType: "company", prefix: "TE-AE-CMP-", suffix: "", padding: 6, version: 1, nextNumber: 42, preview: "TE-AE-CMP-000042", periodKey: "" }],
 };
 const industries = [
   { code: "recycling", label: "Recycling", sortOrder: 10, active: true },
@@ -25,6 +25,14 @@ const regTypes = [
   { code: "uae_trn", label: "TRN", sortOrder: 10, active: true, country: "United Arab Emirates" },
   { code: "tax_no", label: "Tax / VAT No", sortOrder: 20, active: true, country: "" },
 ];
+
+const by = { id: 9, name: "Owner" };
+function quoteMasters(role: "super_admin" | "admin") {
+  const kinds: Array<{ kind: string; current: unknown; missing: string[]; versionCount: number }> = ["company", "bank", "signatories", "machine_models", "component_makes", "clauses", "charges", "tax", "rules"].map((kind) => ({ kind, current: null, missing: [], versionCount: 0 }));
+  kinds[1] = { kind: "bank", current: { id: 3, version: 1, status: "unconfirmed", note: "Seeded", changedBy: by, createdAt: "2026-12-24T00:00:00.000Z", content: { beneficiary: "Testron", bankName: "", bankAddress: "", branch: "", accountNumber: "", iban: "", swift: "", ifsc: "", currency: "", note: "" } }, missing: ["Bank", "Account number"], versionCount: 1 };
+  kinds[7] = { kind: "tax", current: { id: 4, version: 2, status: "confirmed", note: "Confirmed", changedBy: by, createdAt: "2026-12-24T00:00:00.000Z", content: { gstPercent: "18", homeState: "Karnataka", homeStateAliases: "KA", indiaExportWording: "Export", vatPercent: "5", uaeExportWording: "Zero-rated" } }, missing: [], versionCount: 2 };
+  return { canEdit: role === "super_admin", entity: { id: 1, code: "uae", name: "Testron UAE" }, kinds };
+}
 
 function stub(role: "super_admin" | "admin", calls: Call[] = []) {
   const me = sessionUserFixture({ role, activeEntityId: 1, modules: ["dashboard", "leads"] });
@@ -40,6 +48,8 @@ function stub(role: "super_admin" | "admin", calls: Call[] = []) {
     if (url.startsWith("/api/master-lists/registrationType") && init?.method && init.method !== "GET") return jsonResponse(201, { value: regTypes[0] });
     if (url.startsWith("/api/master-lists/registrationType")) return jsonResponse(200, { values: regTypes });
     if (url.startsWith("/api/master-lists/")) return jsonResponse(200, { values: [] });
+    if (url === "/api/quote-masters/1") return jsonResponse(200, quoteMasters(role));
+    if (url.startsWith("/api/quote-masters/1/")) return jsonResponse(200, { version: 2, status: "unconfirmed" });
     return jsonResponse(200, {});
   }));
 }
@@ -126,7 +136,7 @@ describe("Masters page", () => {
     view();
     expect(await screen.findByText("Identity")).toBeInTheDocument();
     expect(screen.getByText("uae")).toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Entities", "Lists", "Countries"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Entities", "Lists", "Countries", "Quotations"]);
     // One entity: no entity picker.
     expect(screen.queryByRole("group", { name: "Entity" })).not.toBeInTheDocument();
     // Counted from the country list (Oman is UAE), not the entity rows (which also hold routing spellings).
@@ -161,5 +171,35 @@ describe("Masters page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/entities/1" && c.method === "PATCH")).toBe(true));
     expect(JSON.parse(calls.find((c) => c.url === "/api/entities/1")!.body!)).toEqual({ legalName: "Testron FZE LLC" });
+  });
+
+  it("SPEC-0019-ADD-004: the Quotations tab lists each master with its status; Admin reads only", async () => {
+    stub("admin");
+    render(renderWithProviders(<Routes><Route path="/masters" element={<MastersPage />} /></Routes>, { initialEntries: ["/masters"] }).tree);
+    await userEvent.click(await screen.findByRole("tab", { name: "Quotations" }));
+    const nav = await screen.findByRole("navigation", { name: "Quotation masters" });
+    expect(within(nav).getByRole("button", { name: /Tax/ })).toHaveTextContent("Confirmed");
+    expect(within(nav).getByRole("button", { name: /Bank details/ })).toHaveTextContent("Unconfirmed");
+    expect(within(nav).getByRole("button", { name: /Signatories/ })).toHaveTextContent("Not set");
+    expect(screen.getByText(/Only a Super Admin can change quotation masters/)).toBeInTheDocument();
+    await userEvent.click(within(nav).getByRole("button", { name: /Bank details/ }));
+    expect(await screen.findByText(/Still needed: Bank, Account number/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Edit Bank details/ })).not.toBeInTheDocument();
+  });
+
+  it("SPEC-0019-ADD-004: a Super Admin saves a master as a new version and cannot confirm one with required details missing", async () => {
+    const calls: Call[] = [];
+    stub("super_admin", calls);
+    render(renderWithProviders(<Routes><Route path="/masters" element={<MastersPage />} /></Routes>, { initialEntries: ["/masters"] }).tree);
+    await userEvent.click(await screen.findByRole("tab", { name: "Quotations" }));
+    const nav = await screen.findByRole("navigation", { name: "Quotation masters" });
+    await userEvent.click(within(nav).getByRole("button", { name: /Bank details/ }));
+    expect(await screen.findByRole("button", { name: "Confirm" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Edit Bank details" }));
+    await userEvent.type(screen.getByLabelText("Bank *"), "Mashreq");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/quote-masters/1/bank" && c.method === "PUT")).toBe(true));
+    const body = JSON.parse(calls.find((c) => c.url === "/api/quote-masters/1/bank")!.body!);
+    expect(body).toMatchObject({ expectedVersion: 1, content: { beneficiary: "Testron", bankName: "Mashreq" } });
   });
 });

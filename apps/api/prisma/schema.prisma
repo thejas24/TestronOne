@@ -45,6 +45,7 @@ model Entity {
   numberingSequenceStates NumberingSequenceState[]
   numberingAllocations    NumberingAllocation[]
   masterListEntries       MasterList[]
+  quoteMasterVersions     QuoteMasterVersion[]
 }
 
 /// DB-B01: structured, versioned entity configuration — separate from `Entity`'s own
@@ -351,6 +352,17 @@ model User {
   contactedEnquiries      Enquiry[]                           @relation("EnquiryContactedBy")
   handledEnquiries        Enquiry[]                           @relation("EnquiryHandledBy")
   requirementRequests     LeadRequirementRequest[]            @relation("RequirementRequestCreator")
+  requirementVersions     RequirementVersion[]                @relation("RequirementVersionCreator")
+  createdQuotes           Quote[]                             @relation("QuoteCreator")
+  quoteOutcomes           Quote[]                             @relation("QuoteOutcomeBy")
+  cancelledQuotes         Quote[]                             @relation("QuoteCancelledBy")
+  createdQuoteRevisions   QuoteRevision[]                     @relation("QuoteRevisionCreator")
+  submittedQuoteRevisions QuoteRevision[]                     @relation("QuoteRevisionSubmitter")
+  approvedQuoteRevisions  QuoteRevision[]                     @relation("QuoteRevisionApprover")
+  returnedQuoteRevisions  QuoteRevision[]                     @relation("QuoteRevisionReturner")
+  discardedQuoteRevisions QuoteRevision[]                     @relation("QuoteRevisionDiscarder")
+  quoteEvents             QuoteEvent[]                        @relation("QuoteEventActor")
+  quoteMasterVersions     QuoteMasterVersion[]                @relation("QuoteMasterVersionAuthor")
 }
 
 /// SPEC-0002-ADD-002 (owner-approved 2026-12-22): append-only permission-change history.
@@ -452,6 +464,7 @@ model Company {
   auditLogs           CompanyAuditLog[]
   leads               Lead[]
   enquiries           Enquiry[]
+  quotes              Quote[]
 
   @@unique([entityId, id])
   @@unique([entityId, reference])
@@ -704,6 +717,10 @@ model Lead {
   dealValueMinor           BigInt?
   /// SPEC-0004-ADD-006: ISO currency code of dealValueMinor (DEAL_CURRENCIES); totals are only ever per currency.
   dealCurrency             String?
+  /// SPEC-0005-ADD-002: what the lead held each time its requirement was frozen (insert-only).
+  requirementVersions      RequirementVersion[]
+  /// SPEC-0005-ADD-002: the lead's quotations (at most one that is not cancelled).
+  quotes                   Quote[]
 
   @@unique([entityId, id])
   @@index([status])
@@ -778,23 +795,32 @@ model Activity {
 }
 
 model LeadDocument {
-  id                Int      @id @default(autoincrement())
+  id                Int            @id @default(autoincrement())
   leadId            Int
-  lead              Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead              Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
   uploadedBy        Int
-  uploader          User     @relation(fields: [uploadedBy], references: [id])
+  uploader          User           @relation(fields: [uploadedBy], references: [id])
   originalName      String
   storedName        String
   path              String
   mimeType          String
   size              Int
-  documentType      String   @default("quote")
+  documentType      String         @default("quote")
   quotationRevision Int?
-  createdAt         DateTime @default(now())
+  createdAt         DateTime       @default(now())
   /// Owner-editable details of the file (SPEC-0004 documents table). Empty string when none.
-  description       String   @default("")
+  description       String         @default("")
+  /// SPEC-0005-ADD-002: set only on an issued quotation PDF (documentType "quotation"). Such a row
+  /// is never deleted or renamed (database triggers), and each issued revision has one file.
+  quoteId           Int?
+  quote             Quote?         @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  quoteRevisionId   Int?           @unique
+  quoteRevision     QuoteRevision? @relation(fields: [quoteRevisionId], references: [id], onDelete: Restrict)
+  /// SHA-256 (hex) of the stored file, so a retried approval can never store a second copy.
+  sha256            String?
 
   @@index([leadId])
+  @@index([quoteId])
 }
 
 model Product {
@@ -975,4 +1001,218 @@ model ReminderDigestSend {
 
   @@unique([sentOn, ownerId, entityId])
   @@index([sentOn])
+}
+
+// ---------------------------------------------------------------------------------------------
+// SPEC-0005-ADD-002 quotation module (owner-approved 2026-12-24). The older Quotation* tables
+// above are left untouched and read-only until Phase 6 retires them. Rules Prisma cannot express
+// (insert-only tables, the issued-revision freeze, one open quote per lead, one open draft per
+// quote, value lists) are SQLite triggers and partial indexes in
+// prisma/sql/crm_p0_db_initial_constraints.sql. Money is integer minor units (paise/fils).
+// ---------------------------------------------------------------------------------------------
+
+/// What the lead held when its requirement was frozen (move to Quotation, or a Re-Quote with a
+/// changed requirement). Insert-only. May be empty: nothing is required before quoting.
+model RequirementVersion {
+  id               Int             @id @default(autoincrement())
+  entityId         Int
+  leadId           Int
+  lead             Lead            @relation(fields: [entityId, leadId], references: [entityId, id], onDelete: Restrict)
+  version          Int
+  /// JSON text array of requirement type codes, as Lead.requirementTypes.
+  requirementTypes String
+  /// Answers keyed by type code, then field id (as LeadRequirementRequest.answers); {} when none.
+  answers          Json
+  /// Form code → form revision the answers were given against.
+  formRevisions    Json
+  /// quotation_stage | requote
+  reason           String
+  createdById      Int
+  createdBy        User            @relation("RequirementVersionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt        DateTime        @default(now())
+  quoteRevisions   QuoteRevision[]
+
+  @@unique([leadId, version])
+  @@unique([entityId, id])
+  @@index([entityId, leadId])
+}
+
+/// One combined quotation per lead (one part per requirement). The number is given at the first
+/// approval and never changes; Re-Quote revisions keep it. Never deleted: a never-issued quote is
+/// cancelled instead, which puts the lead back in the ready-to-quote list.
+model Quote {
+  id            Int             @id @default(autoincrement())
+  entityId      Int
+  leadId        Int
+  lead          Lead            @relation(fields: [entityId, leadId], references: [entityId, id], onDelete: Restrict)
+  companyId     Int
+  company       Company         @relation(fields: [entityId, companyId], references: [entityId, id], onDelete: Restrict)
+  /// e.g. TE-IN-QTN-2026-12-0001; null until the first approval.
+  number        String?
+  /// open | won | lost | cancelled
+  status        String          @default("open")
+  /// Where the enquiry came from, printed as "Ref" on the letter.
+  enquiryRef    String          @default("")
+  /// approved | declined, set when the customer's final answer is recorded.
+  outcome       String?
+  outcomeAt     DateTime?
+  outcomeById   Int?
+  outcomeBy     User?           @relation("QuoteOutcomeBy", fields: [outcomeById], references: [id], onDelete: Restrict)
+  outcomeReason String?
+  outcomeNotes  String?
+  cancelledAt   DateTime?
+  cancelledById Int?
+  cancelledBy   User?           @relation("QuoteCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  cancelReason  String?
+  createdById   Int
+  createdBy     User            @relation("QuoteCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  revisions     QuoteRevision[]
+  events        QuoteEvent[]
+  documents     LeadDocument[]
+
+  @@unique([entityId, id])
+  @@unique([entityId, number])
+  @@index([entityId, status])
+  @@index([leadId])
+  @@index([companyId])
+}
+
+/// One revision of a quote: Rev 0, then one per Re-Quote. draft | awaiting_approval | issued |
+/// superseded | discarded. Once issued its content never changes (trigger); only issued →
+/// superseded and the "sent" fields may change afterwards. At most one draft or awaiting revision
+/// per quote (partial unique index).
+model QuoteRevision {
+  id                   Int                 @id @default(autoincrement())
+  entityId             Int
+  quoteId              Int
+  quote                Quote               @relation(fields: [entityId, quoteId], references: [entityId, id], onDelete: Restrict)
+  revision             Int
+  requirementVersionId Int?
+  requirementVersion   RequirementVersion? @relation(fields: [entityId, requirementVersionId], references: [entityId, id], onDelete: Restrict)
+  status               String              @default("draft")
+  /// The wizard state: the requirement parts' QuoteState plus the letter fields.
+  state                Json
+  /// The step the wizard was last on, so reopening resumes there.
+  wizardStep           Int                 @default(0)
+  /// The issued document data (QuoteSnapshot), written at approval; null on drafts.
+  snapshot             Json?
+  /// Master kind → QuoteMasterVersion id the revision was built with.
+  masterVersionIds     Json?
+  currency             String
+  placeOfSupply        String?
+  subtotalMinor        BigInt?
+  discountMinor        BigInt?
+  chargesMinor         BigInt?
+  beforeTaxMinor       BigInt?
+  taxMinor             BigInt?
+  totalMinor           BigInt?
+  taxLines             Json?
+  validUntil           DateTime?
+  /// Re-Quote revisions only: why the customer asked for a new revision.
+  requoteCategory      String?
+  requoteReason        String?
+  requirementChanged   Boolean             @default(false)
+  /// Customer name/address/state/GSTIN/contact as printed.
+  customer             Json?
+  /// Customer-visible changes from the previous issued revision.
+  changeList           Json?
+  sentAt               DateTime?
+  sentChannel          String?
+  createdById          Int
+  createdBy            User                @relation("QuoteRevisionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  submittedById        Int?
+  submittedBy          User?               @relation("QuoteRevisionSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  submittedAt          DateTime?
+  approvedById         Int?
+  approvedBy           User?               @relation("QuoteRevisionApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedAt           DateTime?
+  returnedById         Int?
+  returnedBy           User?               @relation("QuoteRevisionReturner", fields: [returnedById], references: [id], onDelete: Restrict)
+  returnedAt           DateTime?
+  returnComment        String?
+  discardedById        Int?
+  discardedBy          User?               @relation("QuoteRevisionDiscarder", fields: [discardedById], references: [id], onDelete: Restrict)
+  discardedAt          DateTime?
+  discardReason        String?
+  /// Optimistic concurrency for autosave: a save naming an older value is refused, never merged.
+  lockVersion          Int                 @default(1)
+  lines                QuoteLine[]
+  events               QuoteEvent[]
+  document             LeadDocument?
+
+  @@unique([quoteId, revision])
+  @@unique([entityId, id])
+  @@index([entityId, status])
+}
+
+/// One priced line of an issued revision, written once at approval (insert-only), for reports
+/// and the item catalogue. Drafts keep their lines inside QuoteRevision.state.
+model QuoteLine {
+  id              Int           @id @default(autoincrement())
+  entityId        Int
+  quoteRevisionId Int
+  quoteRevision   QuoteRevision @relation(fields: [entityId, quoteRevisionId], references: [entityId, id], onDelete: Restrict)
+  /// machine | spares | service | rnd
+  part            String
+  /// Permanent key of the line inside its part (stable across revisions, used by the change list).
+  lineKey         String
+  position        Int
+  description     String
+  itemCode        String        @default("")
+  /// Decimal text, e.g. "2" or "1.5".
+  quantity        String
+  unit            String        @default("")
+  hsnSac          String        @default("")
+  rateMinor       BigInt?
+  amountMinor     BigInt?
+
+  @@unique([quoteRevisionId, part, lineKey])
+  @@index([entityId, itemCode])
+}
+
+/// Quote history (insert-only): who did what and when, with an optional comment.
+model QuoteEvent {
+  id              Int            @id @default(autoincrement())
+  entityId        Int
+  quoteId         Int
+  quote           Quote          @relation(fields: [entityId, quoteId], references: [entityId, id], onDelete: Restrict)
+  quoteRevisionId Int?
+  quoteRevision   QuoteRevision? @relation(fields: [quoteRevisionId], references: [id], onDelete: Restrict)
+  /// created | started_over | submitted | returned | approved | discarded | cancelled | sent |
+  /// outcome_approved | outcome_requote | outcome_declined | revision_started
+  type            String
+  actorId         Int
+  actor           User           @relation("QuoteEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+  comment         String?
+  data            Json?
+  createdAt       DateTime       @default(now())
+
+  @@index([quoteId, createdAt])
+  @@index([entityId, type])
+}
+
+/// Quotation masters per entity, versioned and insert-only: an edit or a confirmation inserts the
+/// next version of that kind; the highest version is current. Seeded as "unconfirmed" until the
+/// owner confirms each. Issued revisions name the versions they used (masterVersionIds).
+model QuoteMasterVersion {
+  id          Int      @id @default(autoincrement())
+  entityId    Int
+  entity      Entity   @relation(fields: [entityId], references: [id], onDelete: Restrict)
+  /// company | bank | signatories | machine_models | component_makes | clauses | tax | rules | charges
+  kind        String
+  version     Int
+  content     Json
+  /// unconfirmed | confirmed
+  status      String   @default("unconfirmed")
+  note        String   @default("")
+  changedById Int
+  changedBy   User     @relation("QuoteMasterVersionAuthor", fields: [changedById], references: [id], onDelete: Restrict)
+  createdAt   DateTime @default(now())
+
+  @@unique([entityId, kind, version])
+  @@index([entityId, kind])
 }

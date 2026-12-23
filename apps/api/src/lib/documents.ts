@@ -11,6 +11,7 @@ import {
 } from "@testron/shared";
 import { prisma } from "./prisma.js";
 import { recordActivity } from "./leadStatus.js";
+import { MutationAuthorizationError } from "./mutationAuthorization.js";
 import { absoluteUploadPath, storeQuoteUpload, UploadError, UPLOAD_ROOT } from "./uploads.js";
 
 /**
@@ -186,6 +187,10 @@ export async function deleteLeadDocument(
     });
     if (!existing) {
       return null;
+    }
+    // SPEC-0005-ADD-002: an issued quotation PDF is part of the quotation's history (REQ-CRM-12.1).
+    if (existing.documentType === "quotation") {
+      throw new MutationAuthorizationError("An issued quotation file cannot be deleted.", 409);
     }
     await tx.leadDocument.delete({ where: { id: existing.id } });
     await recordActivity(

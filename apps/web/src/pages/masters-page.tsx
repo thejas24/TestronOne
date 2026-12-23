@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowRight, ArrowUp, Building2, Check, Contact, Factory, FileBadge, FileText, Globe, Hash, Inbox, Landmark,
-  ListChecks, Lock, Package, Pencil, Plus, Radar, Search, Settings2, Tags, Target, X, XCircle, type LucideIcon,
+  ListChecks, Lock, Package, Pencil, Plus, Radar, Receipt, Search, Settings2, Tags, Target, X, XCircle, type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -21,6 +21,7 @@ import {
 } from "@/api/masters";
 import { CountryField, Field, selectClass } from "@/components/company-fields";
 import { CardTitle } from "@/components/company/card-title";
+import { QuotationMastersTab } from "@/components/masters/quotation-masters-tab";
 import { Notice } from "@/components/page-chips";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -38,11 +39,13 @@ import { notify } from "@/lib/notify";
  * SPEC-0019-ADD-003 layout: three tabs (Entities, Lists, Countries) kept in the address; entity details and
  * settings read first with Edit per card; one list at a time with quiet row actions and retired values folded;
  * countries summarised per office. Same API calls, rules and permissions.
+ * SPEC-0019-ADD-004: a fourth tab, Quotations, for the quotation masters of each entity.
  */
 const TABS = [
   { id: "entities", label: "Entities", icon: Landmark },
   { id: "lists", label: "Lists", icon: ListChecks },
   { id: "countries", label: "Countries", icon: Globe },
+  { id: "quotations", label: "Quotations", icon: Receipt },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -62,7 +65,7 @@ const LIST_NOTES: Partial<Record<MasterListCategory, string>> = {
 const errorText = (e: unknown) => (e instanceof Error ? e.message : undefined);
 const textareaClass = "w-full rounded-md border border-border bg-card px-3 py-2 text-table text-foreground disabled:opacity-70";
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const DOC_LABELS: Record<string, string> = { company: "Company", enquiry: "Website enquiry", opportunity: "Opportunity", sales_order: "Sales order" };
+const DOC_LABELS: Record<string, string> = { company: "Company", enquiry: "Website enquiry", opportunity: "Opportunity", quotation: "Quotation", sales_order: "Sales order" };
 
 /** Segmented buttons (tabs or a pressed choice), like the other list screens. */
 function Segmented<T extends string | number>({ label, items, value, onChange, as = "tab" }: {
@@ -123,11 +126,12 @@ export function MastersPage() {
   const setTab = (t: TabId) => go({ tab: t === "entities" ? null : t, list: null, entity: null });
   return (
     <section aria-labelledby="masters-heading" className="flex flex-col gap-4">
-      <PageHeading title="Masters" description="Entity details, numbering and the lists used across the CRM." />
+      <PageHeading title="Masters" description="Entity details, numbering, quotation masters and the lists used across the CRM." />
       <Segmented label="Masters sections" items={[...TABS]} value={tab} onChange={setTab} />
       {tab === "entities" ? <EntitiesTab onShowCountries={(code) => go({ tab: "countries", list: null, entity: code })} /> : null}
       {tab === "lists" ? <ListsTab selected={params.get("list") ?? ""} onSelect={(c) => go({ list: c === "industry" ? null : c })} /> : null}
       {tab === "countries" ? <CountriesTab office={params.get("entity") ?? ""} onOffice={(code) => go({ entity: code || null })} /> : null}
+      {tab === "quotations" ? <QuotationMastersTab /> : null}
     </section>
   );
 }
@@ -310,7 +314,7 @@ function NumberingCard({ entity, canEdit }: { entity: MastersEntity; canEdit: bo
   return (
     <Card>
       <CardTitle icon={Hash}>Numbering</CardTitle>
-      <p className="mt-1 text-label text-muted-foreground">A change applies to new numbers only. Numbers already given never change. Lead and quotation numbers are not configurable yet.</p>
+      <p className="mt-1 text-label text-muted-foreground">A change applies to new numbers only. Numbers already given never change. Quotation numbers restart each month and are given when a quotation is approved. Lead numbers are not configurable yet.</p>
       <div className="overflow-x-auto">
         <table className="mt-2 w-full text-left text-table">
           <thead className="text-label text-muted-foreground"><tr><th className="py-1 pr-3">Document</th><th className="pr-3">Next Number</th><th className="pr-3">Version</th><th /></tr></thead>
@@ -339,7 +343,7 @@ function NumberingEditRow({ entityId, row, onDone }: { entityId: number; row: Nu
   const [prefix, setPrefix] = useState(row.prefix);
   const [suffix, setSuffix] = useState(row.suffix);
   const [padding, setPadding] = useState(row.padding);
-  const preview = `${prefix}${String(row.nextNumber).padStart(padding, "0")}${suffix}`;
+  const preview = `${prefix}${row.periodKey ? `${row.periodKey}-` : ""}${String(row.nextNumber).padStart(padding, "0")}${suffix}`;
   const save = useMutation({
     mutationFn: () => saveNumbering(entityId, row.documentType, { prefix, suffix, padding, expectedVersion: row.version }),
     onSuccess: () => { notify.success("Numbering saved", `Next number: ${preview}`); void qc.invalidateQueries({ queryKey: ["masters-entities"] }); onDone(); },

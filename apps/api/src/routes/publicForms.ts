@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import {
   CUSTOMER_FORM_SUMMARY_PREFIX,
+  REQUIREMENT_FROZEN_STATUSES,
   mergeAnswers,
   prefillAnswers,
   validateRequirementAnswers,
@@ -156,7 +157,8 @@ async function save(req: Request, res: Response, submit: boolean) {
     if (!fresh) return 0;
     const merged = mergeAnswers(answersOf(fresh), incoming);
     const result = await tx.leadRequirementRequest.updateMany({
-      where: { id: row.id, status: { in: ["sent", "in_progress"] } },
+      // SPEC-0005-ADD-002: never once the lead has moved to Quotation (its link is closed then too).
+      where: { id: row.id, status: { in: ["sent", "in_progress"] }, lead: { status: { notIn: [...REQUIREMENT_FROZEN_STATUSES] } } },
       data: { answers: merged as object, status: submit ? "submitted" : "in_progress", submittedAt: submit ? now : null },
     });
     if (result.count > 0 && submit) {
