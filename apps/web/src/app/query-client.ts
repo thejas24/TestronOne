@@ -15,14 +15,13 @@ const SESSION_KEY_ROOT = "session";
  * session and every entity-scoped query, and ProtectedRoute sends the browser to sign-in.
  */
 export function createQueryClient() {
-  let client: QueryClient;
   const onError = (error: unknown) => {
     if (!(error instanceof ApiError) || !error.isAuthRequired) return;
     if (client.getQueryData([SESSION_KEY_ROOT, "me"]) == null) return; // already signed out (e.g. a failed sign-in)
     client.setQueryData([SESSION_KEY_ROOT, "me"], null);
     client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY_ROOT });
   };
-  client = new QueryClient({
+  const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({ onError }),
     mutationCache: new MutationCache({ onError }),
     defaultOptions: {

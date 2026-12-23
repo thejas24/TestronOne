@@ -12,6 +12,8 @@ export default [
   { ...js.configs.recommended, files: ["scripts/*.{cjs,mjs}", "apps/api/scripts/**/*.{cjs,mjs}"],
     languageOptions: { globals: globals.node } },
   ...[js.configs.recommended, ...ts.configs.recommended].map(config => ({ ...config, files: typed })),
+  // Leaving fields out with a rest copy (`const { a: _a, ...rest } = x`) is deliberate, not an unused variable.
+  { files: typed, rules: { "@typescript-eslint/no-unused-vars": ["error", { ignoreRestSiblings: true }] } },
   { files: ["apps/web/src/**/*.{ts,tsx}"], plugins: { "react-hooks": hooks },
     rules: hooks.configs.recommended.rules },
 ];

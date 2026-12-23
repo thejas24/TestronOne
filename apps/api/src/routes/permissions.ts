@@ -10,7 +10,6 @@ import { asRole } from "../lib/publicUser.js";
 import {
   loadAllEntities,
   loadPermissionUserRow,
-  updateUserPermissions,
   validatePermissionUpdate,
 } from "../lib/userPermissions.js";
 import { requireAuth } from "../middleware/requireAuth.js";

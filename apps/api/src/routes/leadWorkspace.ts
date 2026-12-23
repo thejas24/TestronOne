@@ -6,12 +6,11 @@ import {
   allowedTransitions,
   isBackwardTransition,
   isLeadStatus,
-  isLostReason,
   type PublicUser,
 } from "@testron/shared";
 import { z } from "zod";
 import { lostReasonLabel } from "../lib/companyMasterLists.js";
-import { storeLeadFile, storeQuoteDocument, deleteLeadDocument, UploadError } from "../lib/documents.js";
+import { storeLeadFile, deleteLeadDocument, UploadError } from "../lib/documents.js";
 import { isDueOrOverdue, rescheduleFollowUp } from "../lib/followUp.js";
 import { fieldError } from "../lib/http.js";
 import { loadAccessibleLead, parseLeadId } from "../lib/leadAccess.js";
