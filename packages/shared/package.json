@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./quotation": {
+      "types": "./dist/quotation/index.d.ts",
+      "import": "./dist/quotation/index.js"
     }
   },
   "scripts": {

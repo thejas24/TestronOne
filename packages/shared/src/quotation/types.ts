@@ -1,0 +1,130 @@
+/** SPEC-0005-ADD-002: shared types of the quotation engine (ported from the handover POC). */
+
+/** One part of a combined quotation. POC names: machine = new machinery, rnd = process development. */
+export const QUOTE_PART_TYPES = ["machine", "spares", "service", "rnd"] as const;
+export type QuotePartType = (typeof QUOTE_PART_TYPES)[number];
+
+/** Who supplies a line: Testron, the Customer, or Not needed. */
+export type Supply = "T" | "C" | "N";
+
+export type InputValue = string | number | string[];
+export type Inputs = Record<string, InputValue>;
+
+export type InputOption = string | number | readonly [string | number, string];
+
+/** One input the wizard asks for a part (POC rules field tuple). */
+export type InputField = {
+  id: string;
+  label: string;
+  kind: "sel" | "num" | "txt" | "chk";
+  options: readonly InputOption[];
+  default: InputValue;
+  help: string;
+  /** Shown on the lead summary. */
+  lead: boolean;
+};
+
+/** Material choices per material list ("screw", "barrel", ...). */
+export type MaterialLists = Record<string, readonly string[]>;
+
+/** Tables the rules read. Super Admin edits them in Masters (POC: P, CAP, HK). */
+export type RuleTables = {
+  /** Material group -> [kWh per kg, screw metallurgy index, barrel metallurgy index]. */
+  P: Record<string, readonly [number, number, number]>;
+  /** Screw diameter (mm) -> sample output limit (kg/hr). */
+  CAP: Record<string, number>;
+  /** Screw diameter (mm) -> heater kW per barrel. */
+  HK: Record<string, number>;
+};
+
+/** Values from the masters that the machine rules read (POC: MASTERS.doDi and torqueLimit). */
+export type RuleMasters = { doDi: string; torqueLimit: string };
+
+/** A generated BOM line before supply is decided. */
+export type GenLine = {
+  key: string;
+  grp: string;
+  item: string;
+  spec: string;
+  mocs: readonly string[];
+  moc: string;
+  qty: number;
+  unit: string;
+  /** rule | tpl | opt | form | man */
+  src: string;
+  why: string;
+};
+
+export type StripCell = { t: string; c: string; n?: number; g?: number };
+
+/** [name, value, how it was worked out] */
+export type CalcRow = [string, string | number, string];
+
+export type GenResult = {
+  x: Record<string, number | string | boolean>;
+  L: GenLine[];
+  fl: string[];
+  strip: StripCell[];
+  cap: string;
+  calc: CalcRow[];
+  S: Record<string, string[]>;
+};
+
+/** One row of the customer's own spares BOM (TE-QF-002 section 12). */
+export type FormBomRow = { d: string; oem: string; dr: string; dim: string; m: string; q: number; u: string };
+
+/** Who supplies a line, and why the wizard thinks so. */
+export type ScopeEvidence = { s: Supply; src: string; e: string; chk: boolean };
+
+export type Note = { t: string; ok: boolean };
+
+export type Deliverables = { t: string; a: string[] };
+
+/** A user's edit of one BOM field: b = rule value when edited, v = value now. */
+export type LineEdit = Record<string, { b: string | number; v: string | number }>;
+
+/** A line added by hand from the item list. */
+export type AddedLine = { key: string; item: string; spec: string; m: string; moc: string; qty: number | string; unit: string };
+
+/** [description, material, HSN/SAC, qty, unit, rate] */
+export type ExtraCharge = [string, string, string, string, string, string];
+
+/** One part of a quotation as the wizard edits it (POC: S.q[type]). */
+export type PartState = {
+  v: Inputs;
+  x: Record<string, string | string[]>;
+  e: Record<string, LineEdit>;
+  se: Record<string, { b: string; v: string }>;
+  sp: Record<string, ScopeEvidence>;
+  pre: string;
+  add: AddedLine[];
+  pr: Record<string, string>;
+  hs: Record<string, string>;
+  gp: Record<string, string>;
+  /** group: one row per BOM group (POC default); item: line by line; set: one price for the part with an a), b), c) list. */
+  mode: "group" | "item" | "set";
+  ex: ExtraCharge[];
+  t: Record<string, string>;
+  on: Record<string, boolean>;
+  pending: boolean;
+  ok: boolean;
+  bl?: string[];
+  fb?: FormBomRow[] | null;
+  dr?: { show?: Record<string, boolean>; text?: Record<string, string>; nums?: boolean; dim?: boolean; cap?: string };
+  notes?: Note[];
+  from?: Record<string, number>;
+  rows?: Array<[string, string]>;
+  deliver?: Deliverables | null;
+  dates?: { deadline: string; delivery: string };
+  form?: { code: string; date: string; filled: number } | null;
+};
+
+/** Quotation-level fields (POC: S.f). */
+export type QuoteFields = Record<string, string>;
+
+export type QuoteState = {
+  type: QuotePartType;
+  m: RuleMasters & { rules: RuleTables };
+  q: Partial<Record<QuotePartType, PartState>>;
+  f: QuoteFields;
+};
