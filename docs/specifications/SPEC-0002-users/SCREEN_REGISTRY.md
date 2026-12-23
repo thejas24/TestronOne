@@ -215,6 +215,15 @@ No schema change, no new route, no new dependency. Files: apps/api/src/routes/us
 
 **Rollback.** Remove the company and enquiry steps from DELETE /api/users/{id}; moved records keep their new owner.
 
+### SPEC-0002-ADD-006 · Users screen redesign (APPROVED by owner 2026-12-23; IMPLEMENTED CHG-000051, not committed)
+
+- Owner: redesign the Users page to match the Companies, Leads and Enquiries screens.
+- List: the shared table in a card with search (with clear), role and status filters (fixed width; previously they stretched across the page), match count and Clear Filters. Columns: User (initials, name, email), Role (with an icon), Entities (code chips), Modules ("n of 8"), Status. Whole rows select the user and the chosen row is highlighted. Heading "Users · N"; New User in the page header; Users / Permission History as a segmented control (history for Super Admin only, as before). Phone cards as before, with the same details.
+- Side panel, view first (owner review 2026-12-23: the panel showed too much): a header card (initials, name, email, role, status) with a More menu for Reset Password, Deactivate or Activate, Delete User (same rules and dialogs as before). Details shows Name, Email, Role as text; Edit turns it into the form with Save and Cancel. Access shows entity chips, granted modules as icon chips and "n of 8 modules"; Edit Access opens the checkbox tiles, reason and Save Access with Cancel. A module an Admin cannot grant explains why in its tooltip.
+- Permission History in the same table, in plain words: When, User (a deleted user shows the email kept in the history), Change ("Granted Reports module", "Removed UAE entity", "Deleted account (Admin)" with a plus, minus or bin icon), By, Reason; filter by user and a change count. No raw before/after values.
+- Shared DataTable gains an optional selectedId to highlight a row.
+- Same API calls, rules (G1, G2), dialogs and permissions. No API, schema or dependency change.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -229,6 +238,7 @@ No schema change, no new route, no new dependency. Files: apps/api/src/routes/us
 |CHG-000020|2026-12-22 / Claude|SPEC-0002 backend (users routes, userScope, temporaryPassword), frontend (Users screen), tests|Users placeholder → Users and Access screen; Admin role limits and entity scoping tightened; generated one-time temporary passwords|users.ts, userScope.ts, temporaryPassword.ts, api/users.ts, users-page.tsx, router, nav-config, entityIsolation.test.ts, users-page.test.tsx|Owner approved ADD-003 with G1 and G2 decisions 2026-12-22|Committed 44ad4cb|
 |CHG-000023|2026-12-22 / Claude|SPEC-0002 schema (User.deletedAt), backend (lastAdmin, requireAuth, users routes), frontend (Users screen, session handling), tests|Plain-Admin-only count → Admin and Super Admin count; no delete → Super Admin deletes deactivated users with leads moved to them; open browsers of deactivated users signed out automatically|schema.prisma, initial_create.sql, lastAdmin.ts, requireAuth.ts, routes/users.ts, web api/users.ts, users-page.tsx, query-client.ts, session-context.tsx, entityIsolation.test.ts, users-page.test.tsx|ADD-004 approved by owner 2026-12-22 ("yes to both, go with your recommendations")|Committed 41f02f9|
 |CHG-000035|2026-12-23 / Claude|SPEC-0002 backend (DELETE /api/users/{id}), Users screen, tests|Leads only → leads, companies (archived included) and assigned enquiries move to the deleting Super Admin, with company history, entity check and audit counts|users.ts, api/users.ts, users-page.tsx, users-page.test.tsx, entityIsolation.test.ts; Security 251/251 (4 new), web 141/141 (2 new), API unit 53/53, typechecks, web build and spec check pass|ADD-005 approved by owner 2026-12-23 ("Everything should be moved to the Super Admin"; "yes go ahead with the three changes")|Unreleased|
+|CHG-000051|2026-12-23 / Claude|Users screen (SCR-002); shared DataTable|Full-width filters and an always-editable panel → table card with toolbar filters, initials, role icons, entity chips, module counts, highlighted selection; view-first panel with a More menu, Edit per card, access summary; history in plain words with a user filter|users-page.tsx and test (2 new), data-table.tsx (selectedId); view-first panel, More menu, Edit Access and plain-words history after owner UX review; web 179/179, typecheck, web build and spec check pass; lint 13 (at HEAD); browser-checked at 1440, 1024 and 390 px as Super Admin and Review Admin, no data changed|ADD-006 owner request 2026-12-23|Unreleased|
 
 ## Versions and acceptance
 

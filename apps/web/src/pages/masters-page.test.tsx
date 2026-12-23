@@ -50,9 +50,11 @@ describe("Masters page", () => {
     stub("admin");
     view();
     expect(await screen.findByText(/Read only/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Legal Name")).toBeDisabled();
-    expect(screen.getByLabelText("Base Currency")).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Save Details" })).not.toBeInTheDocument();
+    // View first: values are shown as text; an Admin gets no Edit buttons.
+    expect(screen.getByText("Testron FZE")).toBeInTheDocument();
+    expect(screen.getByText("AED")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Legal Name")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Edit / })).not.toBeInTheDocument();
     expect(screen.getByText("TE-AE-CMP-000042")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   });
@@ -77,15 +79,18 @@ describe("Masters page", () => {
     const calls: Call[] = [];
     stub("admin", calls);
     view();
-    await userEvent.click(await screen.findByRole("tab", { name: "Company Lists" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Lists" }));
     const list = await screen.findByRole("list", { name: "Industry" });
-    expect(within(list).getByText("Old trade")).toBeInTheDocument();
-    expect(within(list).getByText("Retired")).toBeInTheDocument();
+    expect(within(list).queryByText("Old trade")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByText("Retired (1)"));
+    const retired = screen.getByRole("list", { name: "Retired Industry" });
+    expect(within(retired).getByText("Old trade")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add Value" }));
     await userEvent.type(screen.getByLabelText("Add a Value", { selector: "#add-industry" }), "Food & Pharma");
     await userEvent.click(within(screen.getByLabelText("Add a Value", { selector: "#add-industry" }).closest("form")!).getByRole("button", { name: "Add" }));
     const created = calls.find((c) => c.url === "/api/master-lists/industry" && c.method === "POST")!;
     expect(JSON.parse(created.body!)).toEqual({ code: "food_pharma", label: "Food & Pharma", sortOrder: 30 });
-    await userEvent.click(within(list).getByRole("button", { name: "Restore" }));
+    await userEvent.click(within(retired).getByRole("button", { name: "Restore" }));
     const restored = calls.find((c) => c.url === "/api/master-lists/industry/old" && c.method === "PATCH")!;
     expect(JSON.parse(restored.body!)).toEqual({ active: true });
   });
@@ -94,10 +99,12 @@ describe("Masters page", () => {
     const calls: Call[] = [];
     stub("admin", calls);
     view();
-    await userEvent.click(await screen.findByRole("tab", { name: "Company Lists" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "Lists" }));
+    await userEvent.click(await screen.findByRole("button", { name: /Registration Types/ }));
     const list = await screen.findByRole("list", { name: "Registration Types" });
     expect(within(list).getByText("United Arab Emirates")).toBeInTheDocument();
     expect(within(list).getByText("Any country")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add Value" }));
     await userEvent.type(screen.getByLabelText("Add a Value", { selector: "#add-registrationType" }), "VAT No");
     await userEvent.type(screen.getByLabelText("Country (blank = any)"), "Oman");
     await userEvent.click(within(screen.getByLabelText("Add a Value", { selector: "#add-registrationType" }).closest("form")!).getByRole("button", { name: "Add" }));
@@ -112,5 +119,45 @@ describe("Masters page", () => {
     expect(await screen.findByText("Oman")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Acme" })).toHaveAttribute("href", "/companies/7");
     expect(screen.getByText('"uae"')).toBeInTheDocument();
+  });
+
+  it("SPEC-0019-ADD-003: three tabs in the address; one list at a time with counts; countries summarised per office", async () => {
+    stub("admin");
+    view();
+    expect(await screen.findByText("Identity")).toBeInTheDocument();
+    expect(screen.getByText("uae")).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Entities", "Lists", "Countries"]);
+    // One entity: no entity picker.
+    expect(screen.queryByRole("group", { name: "Entity" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /View in Countries/ }));
+    expect(await screen.findByText("1 of 2")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Countries" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /^uae/i })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: /All offices/ }));
+    expect(screen.getByText("2 of 2")).toBeInTheDocument();
+    expect(screen.getByText("1 record")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "Lists" }));
+    const nav = await screen.findByRole("navigation", { name: "Lists" });
+    expect(within(nav).getByRole("button", { name: /Industry/ })).toHaveAttribute("aria-current", "true");
+    expect(await screen.findByText("· 1 active")).toBeInTheDocument();
+    await userEvent.click(within(nav).getByRole("button", { name: /Lead source/ }));
+    expect(await screen.findByRole("list", { name: "Lead source" })).toBeInTheDocument();
+  });
+
+  it("SPEC-0019-ADD-003: a Super Admin edits one profile card and only its changed fields are sent; Cancel discards", async () => {
+    const calls: Call[] = [];
+    stub("super_admin", calls);
+    view();
+    await userEvent.click(await screen.findByRole("button", { name: "Edit Contact" }));
+    await userEvent.type(screen.getByLabelText("Phone"), "+971 4 000");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Phone")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit Identity" }));
+    const legal = screen.getByLabelText("Legal Name");
+    await userEvent.clear(legal);
+    await userEvent.type(legal, "Testron FZE LLC");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/entities/1" && c.method === "PATCH")).toBe(true));
+    expect(JSON.parse(calls.find((c) => c.url === "/api/entities/1")!.body!)).toEqual({ legalName: "Testron FZE LLC" });
   });
 });

@@ -37,6 +37,7 @@ export function DataTable<T>({
   empty,
   toolbar,
   pagination,
+  selectedId,
 }: {
   /** Accessible name of the table. */
   label: string;
@@ -52,6 +53,8 @@ export function DataTable<T>({
   empty?: ReactNode;
   toolbar?: ReactNode;
   pagination?: DataTablePagination;
+  /** Row id to highlight, e.g. the record open in a side panel. */
+  selectedId?: string;
 }) {
   const defs = useMemo<Array<ColumnDef<T>>>(
     () => columns.map((c) => ({ id: c.id, header: c.header, cell: (ctx) => c.cell(ctx.row.original) })),
@@ -119,9 +122,11 @@ export function DataTable<T>({
                     <tr
                       key={row.id}
                       onClick={rowClick(row.original)}
+                      data-state={selectedId === row.id ? "selected" : undefined}
                       className={cn(
                         "border-t border-border transition-colors duration-[var(--motion-duration-hover)]",
                         onRowClick && "cursor-pointer hover:bg-accent/40",
+                        selectedId === row.id && "bg-primary/5 shadow-[inset_3px_0_0_var(--color-primary)] hover:bg-primary/10",
                         loading && "opacity-60",
                       )}
                     >
