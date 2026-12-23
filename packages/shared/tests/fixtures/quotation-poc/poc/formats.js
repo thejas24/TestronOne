@@ -1,0 +1,24 @@
+// Per-type settings around the generator: leads, extra lead fields, schedule, terms and extra offer lines.
+const TBC='To be confirmed by customer';
+// Sample leads. In the application each lead carries its requirement form in the same field names as the PDF.
+window.LEADS=SAMPLE_FORMS.map((s,i)=>({id:'L'+(i+1),name:`Sample lead ${i+1}: ${s.title}`,form:i,type:FORMS.META[s.code].type}));
+const DES=n=>['Design & Engineering Charges for '+n,'Engineering Services','998399','1','Job',''];
+const GOODS={p1:'40',p2:'40',p3:'20',ev2:'before dispatch',ev3:'after commissioning',warranty:'12',inco:'FOB – Nhava Sheva Mumbai',origin:'India'},SERV={p1:'50',p2:'50',p3:'0',ev3:'',inco:'Not applicable (services)',origin:'India'};
+window.FORMATS={
+machine:{name:'New / Custom Machinery',code:'MC',blurb:'Output and material decide the screw size, motor, barrels and downstream line.',lead:['poly','out'],
+ extra:[['power','Site power supply','415 V / 3 Ph / 50 Hz'],['site','Site conditions','Indoor, up to 45 °C ambient'],['note','Formulation note','CaCO₃ up to 40 %, additives up to 3 %']],
+ sec:{spec:['Technical specification','Materials of construction','Utilities required'],matrix:['Scope of supply','Exclusions']},ex:[DES('Machine and Layout Design')],
+ gantt:[['Design freeze and drawing approval',0,15],['Bought-out procurement',10,55],['Barrel, screw and shaft machining',15,65],['Gearbox, frame and panel build',20,70],['Assembly and wiring',65,86],['Factory acceptance test',86,94],['Packing and dispatch',94,100]],term:{...GOODS,weeks:'20',freight:'0'}},
+spares:{name:'Machinery Spares',code:'SP',blurb:'Machine size and wear level decide element counts, and matching parts are added.',lead:['ser','poly'],
+ extra:[['oem','Machine make',TBC],['basis','Manufactured to','Customer sample and approved drawing']],
+ sec:{req:['Technical notes'],quality:['Inspection documents requested','Delivery','Customer to provide','Exclusions']},ex:[DES('Screw Configuration and Shaft Design')],
+ gantt:[['Measurement and drawing approval',0,20],['Raw material',12,38],['Machining',32,72],['Heat treatment and finishing',66,88],['Inspection, packing and dispatch',88,100]],term:{...GOODS,weeks:'8',freight:''}},
+rnd:{name:'Research & Process Development',code:'PD',blurb:'Trials, batch size and tests decide material, extruder days and project length.',lead:['poly','goal'],
+ extra:[['present','Present process and problem',TBC],['nda','Confidentiality','Mutual NDA before formulation disclosure'],['owner','Ownership of results','Customer owns results specific to its formulation']],
+ sec:{req:['Objective'],trials:['Trial plan','Deliverables','Customer to provide','Safety conditions','Terms for this project']},ex:[],
+ gantt:[['NDA, brief and trial plan',0,20],['Material receipt and machine set-up',15,40],['Trials',40,60],['Laboratory testing',55,82],['Report and review meeting',80,100]],term:{...SERV,weeks:'4',ev2:'on submission of the report',warranty:'0',freight:'0'}},
+service:{name:'Service and Maintenance',code:'SV',blurb:'Service type, areas and location decide site days, team, travel and spares to carry.',lead:['kind','ser','loc'],
+ extra:[['oem','Machine make',TBC],['hours','Running hours',TBC],['problem','Reported problem','Gearbox noise and falling output']],
+ sec:{check:['Work checklist','Reports requested'],matrix:['Customer to provide','Terms for this service','Exclusions']},ex:[],
+ gantt:[['Remote review and visit planning',0,35],['Visa, travel and permits',25,65],['Work on site',65,88],['Report and spares list',88,100]],term:{...SERV,weeks:'2',ev2:'on completion of the visit',warranty:'3',freight:'0'}}
+};

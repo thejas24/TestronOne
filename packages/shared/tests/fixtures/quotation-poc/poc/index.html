@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Testron quotation builder</title>
+<meta name="claude:search" content="Working prototype of a quotation builder for a twin screw extruder manufacturer. A person pulls or uploads a requirement form, checks who supplies what, and gets a generated bill of materials with reasons, technical pages, prices and terms to edit, and sees the A4 quotation update beside it. White, navy and blue, with a masters editor.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Carlito:ital,wght@0,400;0,700;1,400;1,700&display=swap">
+<link rel="stylesheet" href="quote.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14202b);--ink:light-dark(#1b2732,#e8eef3);--mut:light-dark(#566470,#a3b3c0);--ln:light-dark(#c9d1d8,#36495a);--navy:#1f4e79;--blue:light-dark(#0f74a6,#5cc0ee);--sel:light-dark(#e8f4fb,#1d3a50);--desk:light-dark(#8fa0ae,#0c141b);--bad:light-dark(#a8330f,#ff9d7d);--ok:light-dark(#1c6b3a,#86d6a2)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Carlito,Calibri,"Segoe UI",sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+[hidden]{display:none!important}
+button{font:inherit;color:inherit;cursor:pointer;min-height:40px;padding:6px 14px;border:1px solid var(--ln);background:var(--bg);border-radius:4px}
+button.go{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
+:focus-visible{outline:3px solid #1c9ad6;outline-offset:2px}
+.top{background:var(--navy);color:#fff;display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 20px}
+.top h1{font-size:22px;margin:0;line-height:1.1;margin-right:auto}
+.top button{background:transparent;border-color:#8fb1cf;color:#fff}.top button[aria-pressed=true]{background:#fff;color:var(--navy);font-weight:700}
+.main{display:grid;grid-template-columns:minmax(0,520px) minmax(0,1fr);height:calc(100vh - 62px)}
+.left{display:flex;flex-direction:column;border-right:1px solid var(--ln);min-height:0;min-width:0}
+.steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-bottom:1px solid var(--ln);flex:none}
+.steps button{border:0;border-bottom:3px solid transparent;border-radius:0;padding:6px 4px;font-size:15px;line-height:1.15;color:var(--mut)}
+.steps button[aria-current=step]{border-bottom-color:#1c9ad6;color:var(--ink);font-weight:700}
+.form{padding:18px 20px 30px;overflow-y:auto;flex:1;min-height:0}
+.form h2{font-size:24px;line-height:1.15;margin:0 0 4px}.form h3{font-size:18px;margin:22px 0 8px}.form p{margin:0 0 12px;color:var(--mut)}
+.nav{display:flex;justify-content:space-between;padding:10px 20px;border-top:1px solid var(--ln);flex:none}
+.right{background:var(--desk);overflow-y:auto;min-width:0;padding:18px 0 40px}
+.sheet{margin:0 auto 18px;position:relative;overflow:hidden}.sheet .pg{transform-origin:0 0}
+.fl{display:block;margin:0 0 12px}.fl span{display:flex;justify-content:space-between;gap:8px;font-weight:700;font-size:15px;margin-bottom:3px}.fl small{font-size:13px;font-weight:400;color:var(--blue)}
+input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font:inherit;width:100%;min-height:40px;padding:6px 9px;color:inherit;background:var(--bg);border:1px solid var(--ln);border-radius:4px}
+textarea{resize:vertical;line-height:1.4}input[type=checkbox]{width:20px;height:20px;accent-color:#1c9ad6;flex:none}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.types{display:grid;gap:10px}.types button{text-align:left;padding:12px 14px}.types button b{display:block;font-size:18px}.types button span{color:var(--mut)}.types button[aria-pressed=true]{background:var(--sel);border-color:#1c9ad6;box-shadow:inset 0 0 0 1px #1c9ad6}
+.calc{background:var(--sel);padding:12px 14px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.calc b{display:block;font-size:21px;line-height:1.1}.calc span{font-size:14px;color:var(--mut)}
+details{border-top:1px solid var(--ln)}summary{cursor:pointer;padding:11px 0;font-weight:700}
+.grp{margin-top:20px}.grp h3{margin:0;padding-bottom:6px;border-bottom:2px solid var(--navy)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 74px 44px 40px;gap:6px;padding:12px 0;border-bottom:1px solid var(--ln);align-items:center}.row .all{grid-column:1/-1}.row .nm{font-weight:700}.row button.x{padding:0;font-size:20px}.row .un{font-size:14px;color:var(--mut)}
+.why{grid-column:1/-1;font-size:14px;color:var(--mut)}.tag{display:inline-block;padding:0 7px;margin-right:6px;border:1px solid var(--ln);border-radius:3px;font-weight:700;color:var(--ink)}.tag.m{background:#1c9ad6;border-color:#1c9ad6;color:#06202e}
+button.lk{border:0;background:none;padding:0 3px;min-height:28px;color:var(--blue);text-decoration:underline;font-size:14px}
+.strip{display:flex;gap:2px;margin:10px 0 6px}.strip div{height:72px;background:light-dark(#dbe7f1,#2c4559);padding:6px 1px;font-size:13px;line-height:1.1;display:flex;flex-direction:column;justify-content:space-between;align-items:center;text-align:center;overflow:hidden}.strip div.k{background:var(--navy);color:#fff}.strip div.o{background:light-dark(#8fcdea,#1a6f96)}
+.strip.many span{writing-mode:vertical-rl}.strip.many div{height:86px}
+.gen{background:var(--sel);padding:14px;margin-top:20px}.gen h3{margin:0}.gen dl{margin:10px 0 0}.gen dl div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:7px 0;border-top:1px solid var(--ln)}.gen dt{font-weight:700}.gen dd{margin:0;font-weight:700;text-align:right}.gen dl span,.hint{grid-column:1/-1;font-size:14px;color:var(--mut)}
+.flag{border:2px solid var(--bad);padding:8px 11px;margin:10px 0!important;color:var(--ink)!important;border-radius:4px}
+.fl small.hint{display:block;margin-top:3px}
+.draw{background:#fff;border:1px solid var(--ln);position:sticky;top:-18px;z-index:1}.draw svg{display:block;width:100%}
+.brl{display:grid;grid-template-columns:26px minmax(0,1fr) 44px 44px;gap:6px;align-items:center;padding:4px 0;min-height:44px}.brl button{padding:0}button:disabled{opacity:.4;cursor:default}
+.eq{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:center}.eq small{color:var(--mut);font-size:14px}
+.sc{padding:10px 0;border-bottom:1px solid var(--ln);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center}.sc small{display:block;color:var(--mut);font-size:14px}.sc.chk{border-left:4px solid var(--bad);padding-left:10px}
+.seg{display:flex}.seg button{border-radius:0;padding:4px 9px;font-size:14px;margin-left:-1px}.seg button[aria-pressed=true]{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
+.gen h4{margin:12px 0 0;font-size:15px}.gen dl.ans{margin:4px 0}.gen dl.ans div{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:4px 0;font-size:14px}.gen dl.ans dt{font-weight:400;color:var(--mut)}.gen dl.ans dd{text-align:left;font-weight:400}
+.cat{max-height:320px;overflow:auto;border-top:1px solid var(--ln)}.cat div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--ln)}
+.pr{display:grid;grid-template-columns:minmax(0,1fr) 104px 112px;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid var(--ln)}.pr small{display:block;color:var(--mut);font-size:14px}.pr .a{grid-column:1/-1;text-align:right;font-weight:700;font-size:15px}
+.rl{display:block;overflow-x:auto;width:100%;border-collapse:collapse;font-size:15px}.rl th{text-align:left}.rl input,.rl select{min-width:84px}.rl td,.rl th{padding:5px 6px 5px 0}
+.line{border-top:1px solid var(--ln);padding:12px 0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.line textarea{grid-column:1/-1}.line label{font-size:14px;color:var(--mut)}
+.ck{display:flex;gap:10px;align-items:center;padding:7px 0;min-height:40px}.ck small{color:var(--mut);margin-left:auto;font-size:14px;text-align:right}
+.rv{list-style:none;padding:0;margin:0 0 18px}.rv li{padding:9px 0;border-top:1px solid var(--ln);display:grid;grid-template-columns:74px minmax(0,1fr);gap:10px}.rv b{color:var(--ok)}.rv .x b{color:var(--bad)}
+.ms{max-width:900px;margin:0 auto;padding:24px 20px 60px}.ms h2{font-size:28px;margin:0 0 4px}.ms p{color:var(--mut)}
+.say{font-size:15px;color:var(--blue);min-height:22px}
+.sw{display:none}
+#probe{position:absolute;left:-9999px;top:0;visibility:hidden}
+@media(max-width:900px){.main{display:block;height:auto}.left{border:0}.right{padding:12px 0}.sw{display:inline-block}.main.pv .left{display:none}.main:not(.pv) .right{display:none}.form{overflow:visible}.nav{position:sticky;bottom:0;background:var(--bg)}}
+@media(max-width:480px){.sc{grid-template-columns:minmax(0,1fr)}.seg button{flex:1;min-height:44px}.two{grid-template-columns:minmax(0,1fr)}.line{grid-template-columns:repeat(2,minmax(0,1fr))}.top{padding:10px 14px}.form{padding:16px 14px}}
+</style></head><body>
+<header class="top"><h1>Testron quotation builder</h1>
+<button id="vQ" aria-pressed="true">Quotation</button><button id="vM" aria-pressed="false">Masters</button><button id="sw" class="sw">Show preview</button><button id="dl" hidden>Download for print</button></header>
+<main class="main" id="main"><section class="left"><nav class="steps" id="steps" aria-label="Wizard steps"></nav><div class="form" id="form"></div><div class="nav"><button id="back">Back</button><button id="next" class="go">Next</button></div></section>
+<section class="right" id="right" aria-label="Quotation preview"></section></main>
+<section class="ms" id="masters" hidden></section>
+<div id="probe" aria-hidden="true"></div>
+<script src="masters.js"></script><script src="rules.js"></script><script src="form-fields.js"></script><script src="samples.js"></script><script src="forms.js"></script><script src="formats.js"></script><script src="engine.js"></script><script src="drawings.js"></script><script src="document.js"></script><script src="wizard.js"></script>
+</body></html>

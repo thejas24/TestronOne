@@ -1,0 +1,89 @@
+{
+ "fromRevision": 0,
+ "toRevision": 1,
+ "count": 10,
+ "sameCurrency": true,
+ "totalChangeMinor": 459000,
+ "changes": [
+  {
+   "area": "Requirement",
+   "kind": "changed",
+   "item": "Requirement document",
+   "field": "version",
+   "from": "1",
+   "to": "2"
+  },
+  {
+   "area": "Inputs",
+   "kind": "changed",
+   "item": "Required output (kg/hr)",
+   "field": "value",
+   "from": "400",
+   "to": "450"
+  },
+  {
+   "area": "Scope",
+   "kind": "changed",
+   "item": "Main drive motor",
+   "field": "supplied by",
+   "from": "Customer",
+   "to": "Testron"
+  },
+  {
+   "area": "Bill of materials",
+   "kind": "changed",
+   "item": "Main feeder",
+   "field": "specification",
+   "from": "Gravimetric twin screw, 400 kg/hr",
+   "to": "Gravimetric twin screw, 450 kg/hr"
+  },
+  {
+   "area": "Technical sections",
+   "kind": "changed",
+   "item": "Technical specification",
+   "field": "Main motor",
+   "from": "110 kW, supplied by customer",
+   "to": "110 kW"
+  },
+  {
+   "area": "Technical sections",
+   "kind": "changed",
+   "item": "Technical specification",
+   "field": "Output",
+   "from": "400 kg/hr on CaCO3 / talc filled compound, subject to formulation",
+   "to": "450 kg/hr on CaCO3 / talc filled compound, subject to formulation"
+  },
+  {
+   "area": "Commercial terms",
+   "kind": "changed",
+   "item": "Delivery (weeks)",
+   "field": "value",
+   "from": "20",
+   "to": "18"
+  },
+  {
+   "area": "Price",
+   "kind": "changed",
+   "item": "Extruder (BOM A)",
+   "field": "amount",
+   "from": "60,000.00 USD",
+   "to": "67,500.00 USD"
+  },
+  {
+   "area": "Price",
+   "kind": "changed",
+   "item": "Discount",
+   "field": "percent",
+   "from": "0",
+   "to": "3"
+  },
+  {
+   "area": "Price",
+   "kind": "changed",
+   "item": "Grand total",
+   "field": "amount",
+   "from": "89,500.00 USD",
+   "to": "94,090.00 USD"
+  }
+ ]
+}

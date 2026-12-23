@@ -38,12 +38,14 @@ No dedicated route identified. Review embedded controls and backend-only work.
 
 |Addendum ID|Targets|Before and proposed behaviour|Impact and rollback|Acceptance criteria|Decision and date|
 |---|---|---|---|---|---|
+|SPEC-0012-ADD-001|Product table and routes/products.ts as the quotation item catalogue|Before: Products managed under the quotation_sheets module, no screen. After: the item catalogue of SPEC-0005-ADD-002 (code, description, material, HSN/SAC, unit, default rate per currency) managed by Super Admin under Masters; rates fill quote lines and can be changed per quote|Management moves from quotation_sheets (retired with the old wizard) to Masters; no data loss|Rates fill in on spares lines; a changed catalogue rate never changes an issued revision|APPROVED by owner 2026-12-24 with SPEC-0005-ADD-002|
 
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
 |---|---|---|---|---|---|---|
 |CHG-000001|2026-12-19 / Codex|SPEC-0012 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
+|CHG-000061|2026-12-24 / Claude|SPEC-0012 documentation|Registered SPEC-0012-ADD-001 (Products become the quotation item catalogue). No code yet|[SPEC-0005 plan](../SPEC-0005-quotations/QUOTATION_MODULE_PLAN.md); [handover spec](../SPEC-0005-quotations/HANDOVER_SPEC.md)|SPEC-0005-ADD-002 approved by owner 2026-12-24|Branch quotation-module, unreleased|
 
 ## Versions and acceptance
 

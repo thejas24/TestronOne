@@ -1,0 +1,705 @@
+{
+ "type": "machine",
+ "revision": 0,
+ "requirementVersion": 1,
+ "customer": {
+  "customer": "Sample Polymers LLC",
+  "address": "Plot 12, Industrial Area, Dammam, KSA",
+  "contact": "A. Sample, Projects Manager",
+  "email": "projects@example.com",
+  "phone": "+966 00 000 0000",
+  "reference": "RFQ SPL/RFQ/26-114, Form TE-QF-001"
+ },
+ "inputs": {
+  "poly": {
+   "label": "Material to be processed",
+   "value": "CaCO3 / talc filled compound"
+  },
+  "out": {
+   "label": "Required output (kg/hr)",
+   "value": 400
+  },
+  "d": {
+   "label": "Screw diameter",
+   "value": "52"
+  },
+  "ld": {
+   "label": "L/D ratio",
+   "value": "40"
+  },
+  "rpm": {
+   "label": "Screw speed (rpm)",
+   "value": 600
+  },
+  "kw": {
+   "label": "Main motor (kW)",
+   "value": 110
+  },
+  "side": {
+   "label": "Side feeders",
+   "value": "1"
+  },
+  "liq": {
+   "label": "Liquid dosing",
+   "value": "No"
+  },
+  "vac": {
+   "label": "Vacuum venting",
+   "value": "Yes"
+  },
+  "pel": {
+   "label": "Pelletizing method",
+   "value": "Strand"
+  },
+  "auto": {
+   "label": "Control system",
+   "value": "PLC with recipe and data logging"
+  }
+ },
+ "lines": [
+  {
+   "key": "motor",
+   "group": "Extruder",
+   "item": "Main drive motor",
+   "specification": "110 kW AC motor",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "C",
+   "source": "rule",
+   "reason": "400 kg/hr × 0.16 kWh/kg ÷ 0.85 = 75.3 kW, motor size fixed at 110 kW"
+  },
+  {
+   "key": "gear",
+   "group": "Extruder",
+   "item": "Twin output gearbox",
+   "specification": "For 52 mm screws, 875 Nm per shaft",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "9550 × 110 kW ÷ (2 shafts × 600 rpm)"
+  },
+  {
+   "key": "lube",
+   "group": "Extruder",
+   "item": "Gearbox lubrication and cooling unit",
+   "specification": "Pump, filter, oil cooler",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "set",
+   "supply": "T",
+   "source": "tpl",
+   "reason": "Standard with every machine"
+  },
+  {
+   "key": "coup",
+   "group": "Extruder",
+   "item": "Safety coupling",
+   "specification": "Torque limiting, motor to gearbox",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "T",
+   "source": "tpl",
+   "reason": "Standard with every machine"
+  },
+  {
+   "key": "bf",
+   "group": "Extruder",
+   "item": "Feed barrel",
+   "specification": "52 mm, 4D (208 mm), water cooled",
+   "material": "Bimetallic liner, wear grade",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "One per machine, always barrel 1"
+  },
+  {
+   "key": "bc",
+   "group": "Extruder",
+   "item": "Closed barrel",
+   "specification": "52 mm, 4D (208 mm)",
+   "material": "Bimetallic liner, wear grade",
+   "qty": 6,
+   "unit": "no.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "40 L/D ÷ 4D = 10 barrels, less 4 feed, side-feed and vent barrels"
+  },
+  {
+   "key": "bs",
+   "group": "Extruder",
+   "item": "Side-feed barrel",
+   "specification": "52 mm, 4D",
+   "material": "Bimetallic liner, wear grade",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "One for each side feeder"
+  },
+  {
+   "key": "ba",
+   "group": "Extruder",
+   "item": "Atmospheric vent barrel",
+   "specification": "52 mm, 4D",
+   "material": "Bimetallic liner, wear grade",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "Lets air out before the side feed"
+  },
+  {
+   "key": "bv",
+   "group": "Extruder",
+   "item": "Vacuum vent barrel",
+   "specification": "52 mm, 4D",
+   "material": "Bimetallic liner, wear grade",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "Added because vacuum venting is Yes"
+  },
+  {
+   "key": "sh",
+   "group": "Extruder",
+   "item": "Screw shaft",
+   "specification": "For 2080 mm process length, splined",
+   "material": "EN 24",
+   "qty": 2,
+   "unit": "nos.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "Two shafts for a twin screw machine"
+  },
+  {
+   "key": "el",
+   "group": "Extruder",
+   "item": "Screw element set",
+   "specification": "Conveying, kneading and mixing, 52 mm, 2080 mm per shaft",
+   "material": "D2 tool steel",
+   "qty": 1,
+   "unit": "set",
+   "supply": "T",
+   "source": "rule",
+   "reason": "CaCO3 / talc filled compound suggests D2 tool steel"
+  },
+  {
+   "key": "fr",
+   "group": "Extruder",
+   "item": "Base frame and guards",
+   "specification": "Fabricated, with safety interlock",
+   "material": "Mild steel, powder coated",
+   "qty": 1,
+   "unit": "set",
+   "supply": "T",
+   "source": "tpl",
+   "reason": "Standard with every machine"
+  },
+  {
+   "key": "mf",
+   "group": "Feeding and venting",
+   "item": "Main feeder",
+   "specification": "Gravimetric twin screw, 400 kg/hr",
+   "material": "SS 304",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "C",
+   "source": "rule",
+   "reason": "Sized to full line output"
+  },
+  {
+   "key": "sf",
+   "group": "Feeding and venting",
+   "item": "Side feeder",
+   "specification": "Twin screw, for 52 mm machine",
+   "material": "SS 304",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "As entered"
+  },
+  {
+   "key": "vp",
+   "group": "Feeding and venting",
+   "item": "Vacuum pump with trap",
+   "specification": "Water ring pump, condensate pot",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "set",
+   "supply": "T",
+   "source": "rule",
+   "reason": "Added because vacuum venting is Yes"
+  },
+  {
+   "key": "sc",
+   "group": "Die and downstream",
+   "item": "Screen changer",
+   "specification": "Manual slide plate",
+   "material": "Tool steel, hardened",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "tpl",
+   "reason": "Standard; change if hydraulic is needed"
+  },
+  {
+   "key": "di",
+   "group": "Die and downstream",
+   "item": "Strand die",
+   "specification": "40 holes, 4 mm",
+   "material": "Tool steel, hard chrome plated",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "rule",
+   "reason": "400 kg/hr ÷ 10 kg/hr per strand"
+  },
+  {
+   "key": "wb",
+   "group": "Die and downstream",
+   "item": "Strand water bath",
+   "specification": "4 m, with guide rollers",
+   "material": "SS 304",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "rule",
+   "reason": "Needed for strand pelletizing"
+  },
+  {
+   "key": "ak",
+   "group": "Die and downstream",
+   "item": "Air knife",
+   "specification": "Strand dryer with blower",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "rule",
+   "reason": "Needed for strand pelletizing"
+  },
+  {
+   "key": "pe",
+   "group": "Die and downstream",
+   "item": "Strand pelletizer",
+   "specification": "40 strands, variable speed",
+   "material": "Tungsten carbide",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "rule",
+   "reason": "Matched to strand count"
+  },
+  {
+   "key": "vs",
+   "group": "Die and downstream",
+   "item": "Vibro classifier",
+   "specification": "Two deck",
+   "material": "SS 304",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "tpl",
+   "reason": "Standard downstream item"
+  },
+  {
+   "key": "ht",
+   "group": "Electrical and control",
+   "item": "Barrel heater",
+   "specification": "4 kW per barrel",
+   "material": "Cast aluminium",
+   "qty": 9,
+   "unit": "set",
+   "supply": "T",
+   "source": "rule",
+   "reason": "10 barrels less the feed barrel"
+  },
+  {
+   "key": "tc",
+   "group": "Electrical and control",
+   "item": "Thermocouple",
+   "specification": "J type, bayonet",
+   "material": "Bought-out item",
+   "qty": 12,
+   "unit": "nos.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "9 barrel + 2 die zones + 1 melt"
+  },
+  {
+   "key": "sv",
+   "group": "Electrical and control",
+   "item": "Cooling solenoid valve",
+   "specification": "One per heated barrel",
+   "material": "Bought-out item",
+   "qty": 9,
+   "unit": "nos.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "Matches heated barrels"
+  },
+  {
+   "key": "dr",
+   "group": "Electrical and control",
+   "item": "Main motor drive (VFD)",
+   "specification": "110 kW",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "C",
+   "source": "rule",
+   "reason": "Matches main motor"
+  },
+  {
+   "key": "cp",
+   "group": "Electrical and control",
+   "item": "Control panel",
+   "specification": "PLC with recipe and data logging, 11 temperature zones",
+   "material": "Mild steel, powder coated",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "T",
+   "source": "rule",
+   "reason": "Control system entered"
+  },
+  {
+   "key": "ldr",
+   "group": "Feeding and venting",
+   "item": "Vacuum loader",
+   "specification": "For the main hopper",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "opt",
+   "reason": "Optional item"
+  },
+  {
+   "key": "vst",
+   "group": "Feeding and venting",
+   "item": "Vent stuffer",
+   "specification": "Twin screw, for vent barrel",
+   "material": "SS 304",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "opt",
+   "reason": "Optional item"
+  },
+  {
+   "key": "mp",
+   "group": "Die and downstream",
+   "item": "Melt pump",
+   "specification": "Gear type, with drive and pressure control",
+   "material": "Tool steel, hardened",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "opt",
+   "reason": "Optional item"
+  },
+  {
+   "key": "cv",
+   "group": "Die and downstream",
+   "item": "Pellet conveying and packing",
+   "specification": "Blower, silo and bagging station",
+   "material": "SS 304",
+   "qty": 1,
+   "unit": "set",
+   "supply": "N",
+   "source": "opt",
+   "reason": "Optional item"
+  },
+  {
+   "key": "il",
+   "group": "Electrical and control",
+   "item": "Safety interlocks",
+   "specification": "Melt pressure, torque, lube oil, emergency stops",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "set",
+   "supply": "T",
+   "source": "tpl",
+   "reason": "Standard with every machine"
+  },
+  {
+   "key": "cb",
+   "group": "Electrical and control",
+   "item": "Cables and trays",
+   "specification": "Within machine battery limits",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "lot",
+   "supply": "T",
+   "source": "tpl",
+   "reason": "Standard with every machine"
+  },
+  {
+   "key": "xt",
+   "group": "Tools and start-up spares",
+   "item": "Screw extraction tool",
+   "specification": "For 52 mm screws",
+   "material": "Mild steel, powder coated",
+   "qty": 1,
+   "unit": "set",
+   "supply": "T",
+   "source": "tpl",
+   "reason": "Standard with every machine"
+  },
+  {
+   "key": "su",
+   "group": "Tools and start-up spares",
+   "item": "Start-up spares kit",
+   "specification": "Heaters, thermocouples, seals, fuses",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "set",
+   "supply": "T",
+   "source": "tpl",
+   "reason": "Standard with every machine"
+  },
+  {
+   "key": "rsp",
+   "group": "Tools and start-up spares",
+   "item": "Recommended two-year spares package",
+   "specification": "Item list submitted with the order drawings",
+   "material": "As per maker",
+   "qty": 1,
+   "unit": "set",
+   "supply": "N",
+   "source": "opt",
+   "reason": "Optional item"
+  },
+  {
+   "key": "ch",
+   "group": "Utilities",
+   "item": "Chiller",
+   "specification": "Capacity as per cooling load",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "opt",
+   "reason": "Optional item"
+  },
+  {
+   "key": "cmp",
+   "group": "Utilities",
+   "item": "Air compressor",
+   "specification": "6 bar, clean and dry",
+   "material": "Bought-out item",
+   "qty": 1,
+   "unit": "no.",
+   "supply": "N",
+   "source": "opt",
+   "reason": "Optional item"
+  },
+  {
+   "key": "fat",
+   "group": "Services",
+   "item": "Factory acceptance test",
+   "specification": "At Bengaluru works",
+   "material": "Not applicable",
+   "qty": 1,
+   "unit": "job",
+   "supply": "T",
+   "source": "tpl",
+   "reason": "Standard with every machine"
+  },
+  {
+   "key": "in",
+   "group": "Services",
+   "item": "Installation supervision and commissioning",
+   "specification": "At customer site",
+   "material": "Not applicable",
+   "qty": 1,
+   "unit": "job",
+   "supply": "T",
+   "source": "tpl",
+   "reason": "Standard with every machine"
+  },
+  {
+   "key": "tr",
+   "group": "Services",
+   "item": "Operator training",
+   "specification": "At customer site",
+   "material": "Not applicable",
+   "qty": 1,
+   "unit": "job",
+   "supply": "T",
+   "source": "tpl",
+   "reason": "Standard with every machine"
+  },
+  {
+   "key": "sat",
+   "group": "Services",
+   "item": "Site acceptance test",
+   "specification": "At customer site",
+   "material": "Not applicable",
+   "qty": 1,
+   "unit": "job",
+   "supply": "N",
+   "source": "opt",
+   "reason": "Optional item"
+  }
+ ],
+ "barrels": [
+  "Feed",
+  "Closed",
+  "Vent",
+  "Side",
+  "Closed",
+  "Closed",
+  "Closed",
+  "Closed",
+  "Vac",
+  "Closed"
+ ],
+ "calculated": [
+  {
+   "name": "Screw diameter",
+   "value": "52 mm"
+  },
+  {
+   "name": "Process length",
+   "value": "2,080 mm"
+  },
+  {
+   "name": "Barrels",
+   "value": "10"
+  },
+  {
+   "name": "Main motor",
+   "value": "110 kW"
+  },
+  {
+   "name": "Torque per shaft",
+   "value": "875 Nm"
+  },
+  {
+   "name": "Specific torque",
+   "value": "11.2 Nm/cm³"
+  },
+  {
+   "name": "Screw metallurgy",
+   "value": "D2 tool steel"
+  }
+ ],
+ "warnings": [],
+ "sections": [
+  {
+   "title": "Technical specification",
+   "text": "Screw diameter: 52 mm\nDo/Di ratio: 1.55\nCentre distance: 42.8 mm\nL/D ratio: 40\nProcess length: 2,080 mm\nShaft rotation: Co-rotating, intermeshing\nMaximum screw speed: 600 rpm\nMain motor: 110 kW, supplied by customer\nTorque per shaft: 875 Nm\nOutput: 400 kg/hr on CaCO3 / talc filled compound, subject to formulation\nTemperature zones: 11\nPelletizing: Strand\nControl system: PLC with recipe and data logging"
+  },
+  {
+   "title": "Materials of construction",
+   "text": "Screw shafts: EN 24\nScrew elements: D2 tool steel\nBarrels: Bimetallic liner, wear grade\nMain feeder: Customer supply"
+  },
+  {
+   "title": "Utilities required",
+   "text": "Main motor and barrel heating: About 148 kW (other drives extra)\nCooling water: Flow to be confirmed with the layout drawing\nCompressed air: 6 bar, clean and dry"
+  },
+  {
+   "title": "Scope of supply",
+   "text": "Design, manufacture and assembly of items listed\nFactory acceptance test at our works\nOperation and maintenance manual\nSupervision of erection and commissioning\nOperator training"
+  },
+  {
+   "title": "Exclusions",
+   "text": "Civil work and foundations\nPower cabling up to the panel\nChiller and cooling tower\nAir compressor\nUnloading at site and raw material for trials"
+  },
+  {
+   "title": "Conditions for customer-supplied items",
+   "text": "Items must match the required specification listed\nDrawings and technical data to be shared before design freeze\nItems needed for assembly must reach our works on the agreed date\nDelay or mismatch may change the delivery date and price\nTestron warranty does not cover customer-supplied items"
+  }
+ ],
+ "offer": {
+  "currency": "USD",
+  "pending": false,
+  "rows": [
+   {
+    "key": "Extruder",
+    "description": "Extruder (BOM A)",
+    "hsn": "8477.20.00",
+    "qty": 1,
+    "unit": "Lot",
+    "rate": "60000",
+    "amountMinor": 6000000
+   },
+   {
+    "key": "Feeding and venting",
+    "description": "Feeding and venting (BOM B)",
+    "hsn": "To confirm",
+    "qty": 1,
+    "unit": "Lot",
+    "rate": "9000",
+    "amountMinor": 900000
+   },
+   {
+    "key": "Electrical and control",
+    "description": "Electrical and control (BOM C)",
+    "hsn": "To confirm",
+    "qty": 1,
+    "unit": "Lot",
+    "rate": "11000",
+    "amountMinor": 1100000
+   },
+   {
+    "key": "Tools and start-up spares",
+    "description": "Tools and start-up spares (BOM D)",
+    "hsn": "To confirm",
+    "qty": 1,
+    "unit": "Lot",
+    "rate": "2500",
+    "amountMinor": 250000
+   },
+   {
+    "key": "Services",
+    "description": "Services (BOM E)",
+    "hsn": "SAC 998739",
+    "qty": 1,
+    "unit": "Lot",
+    "rate": "4000",
+    "amountMinor": 400000
+   },
+   {
+    "key": "charge-0",
+    "description": "Design & Engineering Charges for Machine and Layout Design",
+    "hsn": "998399",
+    "qty": 1,
+    "unit": "Job",
+    "rate": "3000",
+    "amountMinor": 300000
+   }
+  ],
+  "discountPercent": 0,
+  "taxPercent": 0,
+  "totalsMinor": {
+   "goods": 8950000,
+   "freight": 0,
+   "subtotal": 8950000,
+   "discount": 0,
+   "tax": 0,
+   "total": 8950000
+  },
+  "missingRates": 0
+ },
+ "terms": {
+  "deliveryWeeks": "20",
+  "advancePercent": "40",
+  "secondPercent": "40",
+  "secondDue": "before dispatch",
+  "thirdPercent": "20",
+  "thirdDue": "after commissioning",
+  "warrantyMonths": "12",
+  "incoterms": "FOB – Nhava Sheva",
+  "origin": "India",
+  "validityDays": "30"
+ }
+}

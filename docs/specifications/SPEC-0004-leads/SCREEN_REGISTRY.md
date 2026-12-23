@@ -415,6 +415,13 @@ The filled-PDF apply already merged question by question and is unchanged. The l
   - New work for the same customer starts from the company page or from an enquiry (no "new lead from this lead" button).
 - No schema, dependency or permission change.
 
+### SPEC-0004-ADD-016 - Lead side of the quotation module (APPROVED by owner 2026-12-24 with SPEC-0005-ADD-002; not built)
+
+- Moving a lead to Quotation freezes its requirement (insert-only RequirementVersion, may be empty; open customer link revoked) and makes it ready to quote; no quotation is created by the move. Every requirement write path is refused while frozen; cancelling a never-issued quotation unfreezes it.
+- The lead page gains a Quotation section (number, status, revisions, PDFs, next action) and a Create Quotation button that opens the wizard with the lead chosen. The wizard takes the requirement from the lead; there is no file upload in the wizard.
+- Approval moves the lead to Quotation Released; the outcome Approved wins it (deal value before tax), Declined loses it (Lost Reason list), Re-Quote returns it to Quotation. This builds SPEC-0004-ADD-015's pending outcome screen; its closed-lead freeze follows in the module's last phase.
+- Design: [QUOTATION_MODULE_PLAN.md](../SPEC-0005-quotations/QUOTATION_MODULE_PLAN.md).
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -449,6 +456,7 @@ The filled-PDF apply already merged question by question and is unchanged. The l
 |CHG-000057|2026-12-23 / Claude|Lead page (SCR-003) Contact card: lead source and owner|Dropdowns that saved on change → "Source and Owner" shown as text with Edit; the form has Lead Source (and Owner for an Admin), a note when the owner changes, Save (only after a change, sending only the changed fields) and Cancel. Same PATCH /api/leads/{id} and permissions. Found in the role walk-through|components/lead/lead-cards.tsx; leads-pages.test.tsx (2 new: Admin edit/cancel/save with only changed fields, Sales has no owner choice); web 185/185; browser-checked as Review Admin (Edit, owner note, Cancel, no request sent)|Owner request 2026-12-23 ("yes fix all three")|Unreleased|
 |CHG-000058|2026-12-23 / Claude|Leads list (SCR-001) at tablet widths|Owner column was half hidden at 1024 px → below 1280 px Requirements and Updated are hidden and the Company column is narrower, so Lead, Company, Status, Follow-up and Owner fit at 1024 and 768 px; desktop and phone unchanged|pages/leads-page.tsx; browser-checked at 1024 and 768 px (and 1440 / 390 px regression, 3 roles × 16 pages × 4 widths: no overflow, errors or failed calls), no data changed|Owner request 2026-12-23 ("yes go ahead with all four tablet fixes")|Unreleased|
 |CHG-000060|2026-12-23 / Claude|Lead stage rules (packages/shared LEAD_TRANSITIONS), PATCH /api/leads/{id}/status (API-008), Update Status dialog|Update Status offered Won at Quotation Released (TE-20261206 was won with no quotation) and a Quotation Released option the server always refused → Won only through the Approved quotation outcome; Quotation Released only by releasing a quotation; Lost unchanged. Freeze of closed leads and reopen recorded as PENDING|packages/shared/src/index.ts, apps/api/src/routes/leadWorkspace.ts, apps/api/src/lib/submitQuotation.ts (its release check read the Update Status list; the existing "lead is in Quotation" check is now the whole rule), apps/web/src/components/lead/status-dialog.tsx, leads-pages.test.tsx (1 rewritten, 1 new), entityIsolation.test.ts (1 rewritten, 1 new, business-summary totals updated for the new fixtures)|ADD-015, owner decisions 2026-12-23|Unreleased|
+|CHG-000061|2026-12-24 / Claude|SPEC-0004 documentation|Registered SPEC-0004-ADD-016 (freeze at the Quotation stage, lead Quotation section, Create Quotation). No code yet|[SPEC-0005 plan](../SPEC-0005-quotations/QUOTATION_MODULE_PLAN.md); [handover spec](../SPEC-0005-quotations/HANDOVER_SPEC.md)|SPEC-0005-ADD-002 approved by owner 2026-12-24|Branch quotation-module, unreleased|
 
 ## Versions and acceptance
 

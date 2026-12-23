@@ -35,6 +35,7 @@ No dedicated HTTP operation identified.
 
 |Addendum ID|Targets|Before and proposed behaviour|Impact and rollback|Acceptance criteria|Decision and date|
 |---|---|---|---|---|---|
+|SPEC-0018-ADD-001|New document type "quotation" in the numbering engine (lib/numberingEngine.ts)|Before: company, enquiry, opportunity, sales_order. After: one quotation series per entity, monthly period; the number is allocated when a quotation is first approved (issued), so discarded drafts leave no gaps; Re-Quote revisions keep the number|Configuration rows per entity, seeded with the engine's existing versioned configuration; no change to issued numbers|Numbers unique under concurrent approval; none allocated for drafts; format per entity confirmed by owner (open question)|APPROVED by owner 2026-12-24 with SPEC-0005-ADD-002; format pending|
 
 ## Change history
 
@@ -42,6 +43,7 @@ No dedicated HTTP operation identified.
 |---|---|---|---|---|---|---|
 |CHG-000001|2026-12-19 / Codex|SPEC-0018 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
 |CHG-000030|2026-12-23 / Claude|Numbering (consumer of SPEC-0019-ADD-001)|Super Admin can change prefix, suffix and padding per entity and document type from Masters (PUT /api/masters/entities/{id}/numbering/{documentType}); each change is a new NumberingConfiguration version through setNumberingConfiguration, and issued numbers never change|See SPEC-0019 CHG-000030|SPEC-0019-ADD-001 approved 2026-12-23|Committed a7285fc|
+|CHG-000061|2026-12-24 / Claude|SPEC-0018 documentation|Registered SPEC-0018-ADD-001 (quotation number series). No code yet|[SPEC-0005 plan](../SPEC-0005-quotations/QUOTATION_MODULE_PLAN.md); [handover spec](../SPEC-0005-quotations/HANDOVER_SPEC.md)|SPEC-0005-ADD-002 approved by owner 2026-12-24|Branch quotation-module, unreleased|
 
 ## Versions and acceptance
 

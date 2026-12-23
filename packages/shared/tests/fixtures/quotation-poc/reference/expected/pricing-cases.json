@@ -1,0 +1,4 @@
+[
+ {"name":"Lines from quotation TE-QTN-202608-140705","currency":"USD","lines":[[1,"0"],[2,"2318"],[5600,"3.15"],[1,"550"]],"freight":"110","discountPercent":0,"taxPercent":0,"expected":{"goods":"22826.00","subtotal":"22936.00","discount":"0.00","tax":"0.00","total":"22936.00"}},
+ {"name":"Discount excludes freight, tax applies after both","currency":"INR","lines":[[1,"72051"]],"freight":"2500","discountPercent":10,"taxPercent":18,"expected":{"goods":"72051.00","subtotal":"74551.00","discount":"7205.10","tax":"12122.26","total":"79468.16"}}
+]
