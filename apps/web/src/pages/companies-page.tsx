@@ -102,14 +102,21 @@ export function CompaniesPage() {
   );
 }
 
-/** Shared by the Companies list and the new-lead company picker. `onCreated` replaces the default redirect to the company page. */
-export function CreateCompanyDialog({ onClose, onCreated, initial }: { onClose: () => void; onCreated?: (company: { id: number; reference: string; legalName: string }) => void; initial?: Partial<{ legalName: string; country: string; website: string; phone: string; email: string }> }) {
+/**
+ * Shared by the Companies list and the new-lead company picker. `onCreated` replaces the default
+ * redirect to the company page. `forLead` (new-lead page): the address is required, because a lead
+ * copies it and cannot be created without line 1, city and state (review 2026-12-23).
+ */
+export function CreateCompanyDialog({ onClose, onCreated, initial, forLead = false }: { onClose: () => void; onCreated?: (company: { id: number; reference: string; legalName: string }) => void; initial?: Partial<{ legalName: string; country: string; website: string; phone: string; email: string }>; forLead?: boolean }) {
   const { activeEntityId } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [f, setF] = useState({ legalName: initial?.legalName ?? "", country: initial?.country ?? "", tradingName: "", industry: "", classification: "prospect", website: initial?.website ?? "", phone: initial?.phone ?? "", email: initial?.email ?? "" });
+  const [addr, setAddr] = useState({ line1: "", line2: "", city: "", state: "", postalCode: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = (k: keyof typeof f) => (v: string) => setF((p) => ({ ...p, [k]: v }));
+  const setA = (k: keyof typeof addr) => (v: string) => setAddr((p) => ({ ...p, [k]: v }));
+  const hasAddress = Object.values(addr).some((v) => v.trim() !== "");
   const name = useDebounced(f.legalName, 400);
   const country = useDebounced(f.country, 400);
   const dup = useQuery({
@@ -118,14 +125,19 @@ export function CreateCompanyDialog({ onClose, onCreated, initial }: { onClose: 
     enabled: activeEntityId !== undefined && name.trim().length >= 3,
   });
   const create = useMutation({
-    mutationFn: () => createCompany(activeEntityId!, f),
+    mutationFn: () => createCompany(activeEntityId!, hasAddress ? { ...f, address: { ...addr, country: f.country } } : f),
     onSuccess: ({ company }) => { void qc.invalidateQueries({ queryKey: ["companies"] }); notify.success("Company created", company.reference); onClose(); if (onCreated) onCreated(company); else navigate(`/companies/${company.id}`); },
     onError: (e) => { if (e instanceof ApiError && e.field) setErrors({ [e.field]: e.message }); else notify.error("Could not create company", e instanceof Error ? e.message : undefined); },
   });
   const matches = dup.data?.matches ?? [];
 
   return (
-    <Dialog open onClose={onClose} title="New company" description="Only the legal name and country are required. Address and contacts can be added after.">
+    <Dialog
+      open
+      onClose={onClose}
+      title="New company"
+      description={forLead ? "Legal name, country and address are needed for the lead. Contacts can be added after." : "Only the legal name and country are required. Address and contacts can be added after."}
+    >
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); setErrors({}); create.mutate(); }}>
         <Field label="Legal name" htmlFor="c-legal" error={errors.legalName}><Input id="c-legal" required value={f.legalName} onChange={(e) => set("legalName")(e.target.value)} /></Field>
         <CountryField id="c-country" required value={f.country} onChange={set("country")} error={errors.country} />
@@ -140,13 +152,23 @@ export function CreateCompanyDialog({ onClose, onCreated, initial }: { onClose: 
           </div>
         ) : null}
         <Field label="Trading name" htmlFor="c-trading"><Input id="c-trading" value={f.tradingName} onChange={(e) => set("tradingName")(e.target.value)} /></Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <MasterField id="c-industry" label="Industry" category="industry" value={f.industry} onChange={set("industry")} error={errors.industry} />
           <MasterField id="c-class" label="Classification" category="companyClassification" value={f.classification} onChange={set("classification")} error={errors.classification} />
           <Field label="Website" htmlFor="c-web"><Input id="c-web" value={f.website} onChange={(e) => set("website")(e.target.value)} /></Field>
           <Field label="Phone" htmlFor="c-phone"><Input id="c-phone" value={f.phone} onChange={(e) => set("phone")(e.target.value)} /></Field>
         </div>
         <Field label="Email" htmlFor="c-email" error={errors.email}><Input id="c-email" type="email" value={f.email} onChange={(e) => set("email")(e.target.value)} /></Field>
+        <fieldset className="flex flex-col gap-3">
+          <legend className="mb-1 text-label font-label text-foreground">Address{forLead ? "" : " (optional)"}</legend>
+          <Field label="Address line 1" htmlFor="c-line1"><Input id="c-line1" required={forLead} value={addr.line1} onChange={(e) => setA("line1")(e.target.value)} /></Field>
+          <Field label="Address line 2" htmlFor="c-line2"><Input id="c-line2" value={addr.line2} onChange={(e) => setA("line2")(e.target.value)} /></Field>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="City" htmlFor="c-city"><Input id="c-city" required={forLead} value={addr.city} onChange={(e) => setA("city")(e.target.value)} /></Field>
+            <Field label="State or emirate" htmlFor="c-state"><Input id="c-state" required={forLead} value={addr.state} onChange={(e) => setA("state")(e.target.value)} /></Field>
+            <Field label="Postal code" htmlFor="c-postal"><Input id="c-postal" value={addr.postalCode} onChange={(e) => setA("postalCode")(e.target.value)} /></Field>
+          </div>
+        </fieldset>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={create.isPending}>{create.isPending ? "Creating…" : "Create company"}</Button>

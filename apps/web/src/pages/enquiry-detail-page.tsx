@@ -44,7 +44,7 @@ export function EnquiryDetailPage() {
       <PageHeading
         title={e.sourceName || "Enquiry"}
         description={`Received ${new Date(e.submittedAt).toLocaleString()}`}
-        actions={isNew ? <div className="flex gap-2">{e.status === "new" ? <Button variant="secondary" onClick={() => setContacting(true)}>Mark contacted</Button> : null}<Button asChild><Link to={leadLink()}>Qualify into a lead</Link></Button><Button variant="secondary" onClick={() => setRejecting(true)}>Reject</Button></div> : <StatusBadge tone={e.status === "qualified" ? "success" : "neutral"}>{e.status === "qualified" ? "Qualified" : "Rejected"}</StatusBadge>}
+        actions={isNew ? <div className="flex flex-wrap gap-2">{e.status === "new" ? <Button variant="secondary" onClick={() => setContacting(true)}>Mark contacted</Button> : null}<Button asChild><Link to={leadLink()}>Qualify into a lead</Link></Button><Button variant="secondary" onClick={() => setRejecting(true)}>Reject</Button></div> : <StatusBadge tone={e.status === "qualified" ? "success" : "neutral"}>{e.status === "qualified" ? "Qualified" : "Rejected"}</StatusBadge>}
       />
       {isNew ? (
         <div className="flex flex-wrap items-center gap-3 text-table">

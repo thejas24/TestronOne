@@ -28,7 +28,7 @@ const pdfForm = (file: File, extra: Record<string, string> = {}) => {
 export const previewRequirementPdf = (entityId: number, id: number, file: File) =>
   apiRequest<{ preview: RequirementPdfPreview }>(base(entityId, id, "/requirement-pdf/preview"), { method: "POST", formData: pdfForm(file) });
 export const applyRequirementPdf = (entityId: number, id: number, file: File, replace: boolean, markSubmitted: boolean) =>
-  apiRequest<{ lead: LeadWorkspace; applied: { filled: number; replaced: number } }>(base(entityId, id, "/requirement-pdf/apply"), {
+  apiRequest<{ lead: LeadWorkspace; applied: { filled: number; replaced: number }; fileStored?: boolean }>(base(entityId, id, "/requirement-pdf/apply"), {
     method: "POST",
     formData: pdfForm(file, { replace: String(replace), markSubmitted: String(markSubmitted) }),
   });

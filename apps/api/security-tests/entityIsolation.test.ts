@@ -5015,12 +5015,18 @@ describe("SPEC-0004-ADD-003 requirements by emailed fillable PDF", () => {
     expect(keep.body.lead.requirement.answers.machinery["target-output-kg-hr"]).toBe("900");
     expect(keep.body.lead.requirement.answers.machinery["project-location"]).toBe("Abu Dhabi");
 
+    // Review 2026-12-23: the same file applied again is flagged in the preview and updates the
+    // answers, but is not stored in Documents a second time.
+    const again = await send("adminUae", "preview", pdf);
+    expect(again.body.preview.alreadyUploaded).toMatchObject({ fileName: expect.any(String) });
+    expect(preview.body.preview.alreadyUploaded).toBeNull();
     const replace = await send("adminUae", "apply", pdf, { fields: { replace: "true", markSubmitted: "true" } });
     expect(replace.status).toBe(200);
+    expect(replace.body.fileStored).toBe(false);
     expect(replace.body.applied.replaced).toBe(1);
     expect(replace.body.lead.requirement.answers.machinery["target-output-kg-hr"]).toBe("1200");
     expect(replace.body.lead.requirement.status).toBe("submitted");
-    expect(await docCount()).toBe(docs + 2);
+    expect(await docCount()).toBe(docs + 1);
   }, 180_000);
 
   it("answers for a form not ticked on the lead are not applied", async () => {
@@ -5189,4 +5195,111 @@ describe("SPEC-0019 Masters first slice", () => {
     expect(intake.status).toBe(201);
     expect((await prisma.enquiry.findUniqueOrThrow({ where: { id: intake.body.enquiryId } })).sourceCountry).toBe("Atlantis");
   }, 60_000);
+});
+
+describe("Review 2026-12-23: lead delete is Admin tier only, linked leads are kept, and async route errors never stop the server", () => {
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["adminUae", "salesUae"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+  });
+
+  async function fixtureLead(ownerKey: PersonaKey, tag: string) {
+    return prisma.lead.create({
+      data: {
+        entityId: ctx.entityIds.uae,
+        companyId: ctx.companyIds.uae,
+        leadNumber: `TE-REVIEW-${tag}-${Date.now()}`,
+        customerName: "Review Delete Contact",
+        companyName: "Acme Fixture Trading LLC",
+        companyAddress: "1 Review Street",
+        city: "Dubai",
+        state: "Dubai",
+        country: "united arab emirates",
+        contactPerson: "Review Contact",
+        contactPersonDesignation: "Buyer",
+        email: `review-delete-${tag}-${Date.now()}@security-test.invalid`,
+        phone: "+971500000001",
+        website: "https://security-test.invalid",
+        industryType: "Testing",
+        reference: "security-test-fixture",
+        status: "new",
+        ownerId: ctx.userIds[ownerKey],
+        notes: "Review lead-delete fixture.",
+      },
+    });
+  }
+
+  async function deleteAs(who: PersonaKey, leadId: number) {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    return agent.delete(`/api/leads/${leadId}`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf);
+  }
+
+  it("a Sales user cannot delete even their own lead; an Admin can", async () => {
+    const lead = await fixtureLead("salesUae", "SALES");
+    try {
+      const sales = await deleteAs("salesUae", lead.id);
+      expect(sales.status).toBe(403);
+      expect(sales.body.error).toBe("Only an Admin or Super Admin can delete a lead.");
+      expect(await prisma.lead.findUnique({ where: { id: lead.id } })).not.toBeNull();
+      const admin = await deleteAs("adminUae", lead.id);
+      expect(admin.status, JSON.stringify(admin.body)).toBe(200);
+      expect(await prisma.lead.findUnique({ where: { id: lead.id } })).toBeNull();
+    } finally {
+      await prisma.lead.deleteMany({ where: { id: lead.id } });
+    }
+  }, 60_000);
+
+  it("a lead with a customer requirements form link is refused with 409 and kept, and the server keeps answering", async () => {
+    const lead = await fixtureLead("adminUae", "LINKED");
+    const link = await prisma.leadRequirementRequest.create({
+      data: {
+        entityId: lead.entityId, leadId: lead.id, tokenHash: `review-delete-${Date.now()}`, status: "sent",
+        answers: {}, expiresAt: new Date(Date.now() + 86_400_000), createdBy: ctx.userIds.adminUae,
+      },
+    });
+    try {
+      const res = await deleteAs("adminUae", lead.id);
+      expect(res.status).toBe(409);
+      expect(res.body.error).toMatch(/requirements form link/);
+      expect(await prisma.lead.findUnique({ where: { id: lead.id } })).not.toBeNull();
+      expect((await request(app).get("/api/health")).status).toBeLessThan(600);
+    } finally {
+      await prisma.leadRequirementRequest.delete({ where: { id: link.id } });
+      await prisma.lead.deleteMany({ where: { id: lead.id } });
+    }
+  }, 60_000);
+
+  it("an async route handler that rejects is answered with a logged 500 instead of an unhandled rejection", async () => {
+    const express = (await import("express")).default;
+    await import("../src/lib/asyncRouteErrors.js");
+    const { errorHandler } = await import("../src/middleware/errorHandler.js");
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const probe = express();
+      const router = express.Router();
+      router.get("/boom", async () => {
+        throw new Error("review probe: unexpected database error");
+      });
+      probe.use("/api", router);
+      probe.get("/still-up", (_req, res) => res.json({ ok: true }));
+      probe.use(errorHandler);
+      const res = await request(probe).get("/api/boom");
+      expect(res.status).toBe(500);
+      expect(res.body.error).toBe("Internal server error");
+      expect(res.body.error).not.toContain("review probe");
+      expect((await request(probe).get("/still-up")).status).toBe(200);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
 });

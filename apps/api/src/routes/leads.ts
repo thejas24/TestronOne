@@ -812,6 +812,11 @@ leadsRouter.delete("/:id", async (req, res) => {
 
   const user = actor(res);
   const explicitEntityId = activeEntityId(res);
+  // Clear message for the common case; the role is checked again inside the transaction.
+  if (!isAdminRole(user.role)) {
+    res.status(403).json({ error: "Only an Admin or Super Admin can delete a lead." });
+    return;
+  }
 
   // SEC-C ordering fix, corrected (final-verification-correction item 3): the DB row is deleted
   // FIRST, inside the authorization transaction — if the actor's grant was revoked or the lead
@@ -837,8 +842,30 @@ leadsRouter.delete("/:id", async (req, res) => {
   let documentPaths: string[];
   try {
     documentPaths = await prisma.$transaction(async (tx) => {
-      const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId, requiredModule: "leads" });
+      // Review 2026-12-23: deleting a lead removes its history and documents for good, so it is
+      // Admin tier only (the app offers no delete; Sales could previously delete their own leads
+      // through the API).
+      const authorized = await authorizeMutation(tx, {
+        actorId: user.id,
+        explicitEntityId,
+        allowedRoles: ["admin", "super_admin"],
+        requiredModule: "leads",
+      });
       await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+      // A lead qualified from an enquiry, or with a customer requirements form link, is kept: the
+      // database refuses the delete (RESTRICT), so refuse it here with a clear reason instead.
+      const [enquiries, formLinks] = await Promise.all([
+        tx.enquiry.count({ where: { qualifiedLeadId: id } }),
+        tx.leadRequirementRequest.count({ where: { leadId: id } }),
+      ]);
+      if (enquiries > 0 || formLinks > 0) {
+        throw new MutationAuthorizationError(
+          enquiries > 0
+            ? "This lead came from a website enquiry and cannot be deleted. Mark it as lost instead."
+            : "This lead has a customer requirements form link and cannot be deleted. Mark it as lost instead.",
+          409,
+        );
+      }
       const documents = await tx.leadDocument.findMany({ where: { leadId: id }, select: { path: true } });
       await tx.lead.delete({ where: { id } });
       return documents.map((document) => document.path);

@@ -2,7 +2,13 @@ import { mkdir, rename, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { Lead, Prisma } from "@prisma/client";
-import { QUOTE_DELETE_SUMMARY_PREFIX, QUOTE_UPLOAD_SUMMARY_PREFIX, type PublicUser } from "@testron/shared";
+import {
+  DOCUMENT_DELETE_SUMMARY_PREFIX,
+  DOCUMENT_UPLOAD_SUMMARY_PREFIX,
+  QUOTE_DELETE_SUMMARY_PREFIX,
+  QUOTE_UPLOAD_SUMMARY_PREFIX,
+  type PublicUser,
+} from "@testron/shared";
 import { prisma } from "./prisma.js";
 import { recordActivity } from "./leadStatus.js";
 import { absoluteUploadPath, storeQuoteUpload, UploadError, UPLOAD_ROOT } from "./uploads.js";
@@ -146,7 +152,7 @@ export async function storeLeadFile(
         },
       });
       await recordActivity(
-        { leadId: options.lead.id, type: "note", summary: `${QUOTE_UPLOAD_SUMMARY_PREFIX} ${originalName}${options.details ? ` — ${options.details}` : ""}`, actorId: options.actor.id },
+        { leadId: options.lead.id, type: "note", summary: `${DOCUMENT_UPLOAD_SUMMARY_PREFIX} ${originalName}${options.details ? ` — ${options.details}` : ""}`, actorId: options.actor.id },
         tx,
       );
       return document;
@@ -186,7 +192,8 @@ export async function deleteLeadDocument(
       {
         leadId: options.leadId,
         type: "note",
-        summary: `${QUOTE_DELETE_SUMMARY_PREFIX} ${existing.originalName}`,
+        // Files from the lead documents panel live under lead-documents/; quotation files do not.
+        summary: `${existing.path.startsWith("lead-documents/") ? DOCUMENT_DELETE_SUMMARY_PREFIX : QUOTE_DELETE_SUMMARY_PREFIX} ${existing.originalName}`,
         actorId: options.actor.id,
       },
       tx,

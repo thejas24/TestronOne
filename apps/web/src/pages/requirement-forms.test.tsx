@@ -103,6 +103,34 @@ describe("lead Requirements card", () => {
     expect(body.get("markSubmitted")).toBe("false");
     await waitFor(() => expect(screen.queryByLabelText("Filled PDF")).not.toBeInTheDocument());
   }, 30_000);
+
+  it("PDF route: a file already in Documents is flagged in the preview; applying again is allowed", async () => {
+    const preview = {
+      fileName: "filled.pdf",
+      rows: [{ type: "machinery", section: "02 Project & application", label: "Project location", current: "Abu Dhabi", incoming: "Abu Dhabi", state: "same" }],
+      counts: { new: 0, same: 1, different: 0 },
+      unknownFields: [],
+      skipped: [],
+      ignoredTypes: [],
+      warnings: [],
+      alreadyUploaded: { fileName: "filled.pdf", uploadedAt: "2026-12-20T08:00:00.000Z" },
+    };
+    const lead = { ...baseLead, requirementTypes: ["machinery"], requirement: none };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => {
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "admin", activeEntityId: 1 }) });
+      if (url.startsWith("/api/leads/owners")) return jsonResponse(200, { owners: [] });
+      if (url.startsWith("/api/leads/7/requirement-pdf/preview")) return jsonResponse(200, { preview });
+      if (url.startsWith("/api/leads/7")) return jsonResponse(200, { lead });
+      return jsonResponse(200, {});
+    }));
+    render(renderWithProviders(<Routes><Route path="/leads/:id" element={<LeadDetailPage />} /></Routes>, { initialEntries: ["/leads/7"] }).tree);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: /Upload filled PDF/ }));
+    await user.upload(await screen.findByLabelText("Filled PDF"), new File(["%PDF-1.7"], "filled.pdf", { type: "application/pdf" }));
+    expect(await screen.findByText(/This exact file is already in Documents/)).toBeInTheDocument();
+    expect(screen.getByText(/no second copy is saved/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply 0 answers" })).toBeEnabled();
+  }, 30_000);
 });
 
 describe("public customer form", () => {

@@ -2,6 +2,7 @@ import cors from "cors";
 import express from "express";
 import session from "express-session";
 import helmet from "helmet";
+import "./lib/asyncRouteErrors.js";
 import { getHealthStatus } from "./lib/health.js";
 import { PrismaSessionStore } from "./lib/sessionStore.js";
 import { csrfCookie, requireCsrf } from "./middleware/csrf.js";

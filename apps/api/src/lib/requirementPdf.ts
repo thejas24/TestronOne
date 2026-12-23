@@ -671,5 +671,6 @@ export function buildPreview(fileName: string, current: RequirementAnswers, read
     skipped: interpreted.skipped,
     ignoredTypes: interpreted.ignoredTypes,
     warnings,
+    alreadyUploaded: null,
   };
 }

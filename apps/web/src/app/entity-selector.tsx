@@ -53,9 +53,11 @@ export function EntitySelector() {
 
   if (!session.canSwitchEntity && session.entities.length === 1) {
     return (
-      <div className="flex items-center gap-1.5 px-2.5 py-1 text-label font-label text-muted-foreground">
-        <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-        {label}
+      // Same width limit as the switcher below, so a long entity name cannot push the user menu
+      // off a phone screen (review 2026-12-23).
+      <div className="flex max-w-[9rem] items-center gap-1.5 px-2.5 py-1 text-label font-label text-muted-foreground sm:max-w-none">
+        <Building2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate" title={label}>{label}</span>
       </div>
     );
   }

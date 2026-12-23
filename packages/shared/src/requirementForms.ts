@@ -1400,4 +1400,6 @@ export type RequirementPdfPreview = {
   /** Forms answered in the PDF that are not ticked on the lead (their answers are not applied). */
   ignoredTypes: RequirementType[];
   warnings: string[];
+  /** This exact file is already in the lead's Documents (review 2026-12-23): applying it again updates the answers but does not store a second copy. */
+  alreadyUploaded?: { fileName: string; uploadedAt: string } | null;
 };

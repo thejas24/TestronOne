@@ -1,8 +1,9 @@
 import { readFile, unlink } from "node:fs/promises";
-import type { Lead } from "@prisma/client";
+import type { Lead, Prisma } from "@prisma/client";
 import type { Router } from "express";
 import { prefillAnswers, validateRequirementAnswers, type RequirementAnswers, type RequirementType } from "@testron/shared";
 import { storeLeadFile, UploadError } from "../lib/documents.js";
+import { absoluteUploadPath } from "../lib/uploads.js";
 import { fieldError } from "../lib/http.js";
 import { loadAccessibleLead, parseLeadId } from "../lib/leadAccess.js";
 import { recordActivity } from "../lib/leadStatus.js";
@@ -29,6 +30,26 @@ import { actor, activeEntityId, reloadWorkspace, sendAuthorizationError } from "
  * generated API id shifts.
  */
 export function registerLeadRequirementPdf(router: Router) {
+
+  /**
+   * Review 2026-12-23: the same returned PDF could be applied twice, leaving two identical files in
+   * Documents. Applying it again (for example with "replace" ticked the second time) still updates
+   * the answers, but the file is not stored a second time. Compares the bytes with the lead's own uploaded documents of the same size (no hash
+   * column needed); a file that can no longer be read is treated as different.
+   */
+  async function findIdenticalDocument(leadId: number, bytes: Buffer) {
+    const candidates = await prisma.leadDocument.findMany({
+      where: { leadId, size: bytes.length, path: { startsWith: "lead-documents/" } },
+      orderBy: { createdAt: "asc" },
+      select: { originalName: true, path: true, createdAt: true },
+    });
+    for (const doc of candidates) {
+      const stored = await readFile(absoluteUploadPath(doc.path)).catch(() => null);
+      if (stored && stored.equals(bytes)) return { fileName: doc.originalName, uploadedAt: doc.createdAt.toISOString() };
+    }
+    return null;
+  }
+
 
   /** The answers the PDF starts from: the latest saved answers, else section 01 pre-filled from the lead. */
   async function pdfStartingAnswers(lead: Lead, types: RequirementType[]) {
@@ -120,7 +141,7 @@ export function registerLeadRequirementPdf(router: Router) {
     try {
       const read = await readRequirementPdf(new Uint8Array(bytes));
       const warnings = checkPdfMeta(read, lead.leadNumber);
-      return { id, lead, upload, read, warnings, types, discard };
+      return { id, lead, upload, bytes, read, warnings, types, discard };
     } catch (error) {
       await discard();
       if (error instanceof RequirementPdfError) {
@@ -137,7 +158,9 @@ export function registerLeadRequirementPdf(router: Router) {
     await got.discard();
     const latest = await prisma.leadRequirementRequest.findFirst({ where: { leadId: got.lead.id, entityId: got.lead.entityId }, orderBy: { createdAt: "desc" } });
     res.setHeader("Cache-Control", "no-store");
-    res.json({ preview: buildPreview(got.upload.originalname.slice(0, 255), answersOf(latest ?? undefined), got.read, got.types, got.warnings) });
+    const preview = buildPreview(got.upload.originalname.slice(0, 255), answersOf(latest ?? undefined), got.read, got.types, got.warnings);
+    preview.alreadyUploaded = await findIdenticalDocument(got.lead.id, got.bytes);
+    res.json({ preview });
   });
 
   router.post("/:id/requirement-pdf/apply", requirementPdfUpload, async (req, res, next) => {
@@ -146,70 +169,81 @@ export function registerLeadRequirementPdf(router: Router) {
     const markSubmitted = body.markSubmitted === "true";
     const got = await receivePdf(req, res);
     if (!got) return;
+    const duplicate = await findIdenticalDocument(got.lead.id, got.bytes);
     const user = actor(res);
     let summary = { filled: 0, replaced: 0 };
     try {
-      await storeLeadFile(
-        {
-          lead: got.lead,
-          actor: user,
-          originalName: got.upload.originalname,
-          mimeType: "application/pdf",
-          tempPath: got.upload.path,
-          size: got.upload.size,
-          details: "Filled requirements PDF returned by the customer",
-        },
-        async (tx) => {
-          const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
-          const lead = await authorizeLeadTarget(tx, got.id, authorized.actor, authorized.entityId);
-          const types = parseRequirementTypes(lead.requirementTypes);
-          const interpreted = interpretPdfValues(got.read.values, types);
-          const latest = await tx.leadRequirementRequest.findFirst({ where: { leadId: lead.id, entityId: lead.entityId }, orderBy: { createdAt: "desc" } });
-          const current = answersOf(latest ?? undefined);
-          const { rows, merged } = mergePdfAnswers(current, interpreted.answers, replace);
-          const checked = validateRequirementAnswers(types, merged);
-          if (!checked.ok) {
-            throw new MutationAuthorizationError(checked.error, 400, "file");
-          }
-          summary = {
-            filled: rows.filter((r) => r.state === "new").length,
-            replaced: replace ? rows.filter((r) => r.state === "different").length : 0,
-          };
-          const answers: RequirementAnswers = { ...current, ...checked.value };
-          if (latest && latest.status !== "revoked") {
-            const status = markSubmitted || latest.status === "submitted" ? "submitted" : "in_progress";
-            await tx.leadRequirementRequest.update({
-              where: { id: latest.id },
-              data: { answers: answers as object, status, submittedAt: markSubmitted ? new Date() : latest.submittedAt },
-            });
-          } else {
-            // No usable link yet: keep the answers in a request whose link is never shown. To let the
-            // customer continue online later, revoke it and create a link; the answers carry over.
-            const { tokenHash } = newRequirementToken();
-            await tx.leadRequirementRequest.create({
-              data: {
-                entityId: lead.entityId,
-                leadId: lead.id,
-                tokenHash,
-                status: markSubmitted ? "submitted" : "in_progress",
-                answers: answers as object,
-                expiresAt: requirementExpiry(),
-                createdBy: user.id,
-                submittedAt: markSubmitted ? new Date() : null,
-              },
-            });
-          }
-          const parts = [`${summary.filled} filled`];
-          if (replace) parts.push(`${summary.replaced} replaced`);
-          if (interpreted.unknownFields.length) parts.push(`${interpreted.unknownFields.length} not recognised`);
-          await recordActivity(
-            { leadId: lead.id, type: "note", summary: `Requirements PDF applied (${parts.join(", ")})${markSubmitted ? " and marked as submitted" : ""}.`, actorId: user.id },
-            tx,
-          );
-        },
-      );
+      const applyAnswers = async (tx: Prisma.TransactionClient) => {
+        const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
+        const lead = await authorizeLeadTarget(tx, got.id, authorized.actor, authorized.entityId);
+        const types = parseRequirementTypes(lead.requirementTypes);
+        const interpreted = interpretPdfValues(got.read.values, types);
+        const latest = await tx.leadRequirementRequest.findFirst({ where: { leadId: lead.id, entityId: lead.entityId }, orderBy: { createdAt: "desc" } });
+        const current = answersOf(latest ?? undefined);
+        const { rows, merged } = mergePdfAnswers(current, interpreted.answers, replace);
+        const checked = validateRequirementAnswers(types, merged);
+        if (!checked.ok) {
+          throw new MutationAuthorizationError(checked.error, 400, "file");
+        }
+        summary = {
+          filled: rows.filter((r) => r.state === "new").length,
+          replaced: replace ? rows.filter((r) => r.state === "different").length : 0,
+        };
+        const answers: RequirementAnswers = { ...current, ...checked.value };
+        if (latest && latest.status !== "revoked") {
+          const status = markSubmitted || latest.status === "submitted" ? "submitted" : "in_progress";
+          await tx.leadRequirementRequest.update({
+            where: { id: latest.id },
+            data: { answers: answers as object, status, submittedAt: markSubmitted ? new Date() : latest.submittedAt },
+          });
+        } else {
+          // No usable link yet: keep the answers in a request whose link is never shown. To let the
+          // customer continue online later, revoke it and create a link; the answers carry over.
+          const { tokenHash } = newRequirementToken();
+          await tx.leadRequirementRequest.create({
+            data: {
+              entityId: lead.entityId,
+              leadId: lead.id,
+              tokenHash,
+              status: markSubmitted ? "submitted" : "in_progress",
+              answers: answers as object,
+              expiresAt: requirementExpiry(),
+              createdBy: user.id,
+              submittedAt: markSubmitted ? new Date() : null,
+            },
+          });
+        }
+        const parts = [`${summary.filled} filled`];
+        if (replace) parts.push(`${summary.replaced} replaced`);
+        if (interpreted.unknownFields.length) parts.push(`${interpreted.unknownFields.length} not recognised`);
+        if (duplicate) parts.push("file already in Documents");
+        await recordActivity(
+          { leadId: lead.id, type: "note", summary: `Requirements PDF applied (${parts.join(", ")})${markSubmitted ? " and marked as submitted" : ""}.`, actorId: user.id },
+          tx,
+        );
+      };
+      if (duplicate) {
+        try {
+          await prisma.$transaction(applyAnswers);
+        } finally {
+          await got.discard();
+        }
+      } else {
+        await storeLeadFile(
+          {
+            lead: got.lead,
+            actor: user,
+            originalName: got.upload.originalname,
+            mimeType: "application/pdf",
+            tempPath: got.upload.path,
+            size: got.upload.size,
+            details: "Filled requirements PDF returned by the customer",
+          },
+          applyAnswers,
+        );
+      }
       res.setHeader("Cache-Control", "no-store");
-      res.json({ lead: await reloadWorkspace(got.id, user.id), applied: summary });
+      res.json({ lead: await reloadWorkspace(got.id, user.id), applied: summary, fileStored: !duplicate });
     } catch (error) {
       if (error instanceof MutationAuthorizationError) {
         sendAuthorizationError(res, error);

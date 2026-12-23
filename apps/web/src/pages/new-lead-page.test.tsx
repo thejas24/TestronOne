@@ -17,6 +17,7 @@ function stub(addr: object | null, open = { openLeadsUnderCompany: [] as unknown
   vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
     calls.push({ url, body: init?.body as string | undefined });
     if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "admin", activeEntityId: 1 }) });
+    if (url.startsWith("/api/companies?") && init?.method === "POST") return jsonResponse(201, company({ id: 1, line1: "Plot 9", line2: "", city: "Ajman", state: "Ajman", country: "United Arab Emirates", postalCode: "" }));
     if (url.startsWith("/api/companies/5")) return jsonResponse(200, company(addr));
     if (url.startsWith("/api/companies?")) return jsonResponse(200, { items: [{ id: 5, reference: "TE-UAE-CMP-000005", legalName: "Alfa Plast LLC", tradingName: "", country: "United Arab Emirates", industry: "", classification: "prospect", ownerId: 1, ownerName: "O", archivedAt: null, version: 2 }], total: 1, page: 1, pageSize: 25 });
     if (url.startsWith("/api/leads/duplicates")) return jsonResponse(200, open);
@@ -57,5 +58,25 @@ describe("New lead with company picker", () => {
     expect(await screen.findByText(/already has 1 open lead/)).toBeInTheDocument();
     expect(screen.getByText(/no complete address/i)).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Create lead" })).toBeDisabled();
+  });
+
+  it("a company created here needs its address, which is sent with it, so the lead can be created straight away", async () => {
+    const calls: { url: string; body?: string }[] = [];
+    stub(null, undefined, calls);
+    view();
+    await userEvent.click(await screen.findByRole("button", { name: "New company" }));
+    expect(await screen.findByText(/address are needed for the lead/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Address line 1")).toBeRequired();
+    expect(screen.getByLabelText("City")).toBeRequired();
+    expect(screen.getByLabelText("State or emirate")).toBeRequired();
+    await userEvent.type(screen.getByLabelText("Legal name"), "Alfa Plast LLC");
+    await userEvent.type(screen.getByLabelText("Address line 1"), "Plot 9");
+    await userEvent.type(screen.getByLabelText("City"), "Ajman");
+    await userEvent.type(screen.getByLabelText("State or emirate"), "Ajman");
+    await userEvent.type(screen.getByLabelText("Country"), "United Arab Emirates");
+    await userEvent.click(screen.getByRole("button", { name: "Create company" }));
+    await screen.findByText(/TE-UAE-CMP-000005/, undefined, { timeout: 3000 });
+    const post = calls.find((c) => c.url.startsWith("/api/companies?") && c.body);
+    expect(JSON.parse(post!.body!).address).toMatchObject({ line1: "Plot 9", city: "Ajman", state: "Ajman", country: "United Arab Emirates" });
   });
 });

@@ -266,6 +266,9 @@ export const ACTIVITY_TYPE_LABELS: Record<ActivityType, string> = {
 
 export const QUOTE_UPLOAD_SUMMARY_PREFIX = "Quote document uploaded:";
 export const QUOTE_DELETE_SUMMARY_PREFIX = "Quote document deleted:";
+/** Lead documents panel and filled requirement PDFs (review 2026-12-23): not quotation files. */
+export const DOCUMENT_UPLOAD_SUMMARY_PREFIX = "Document uploaded:";
+export const DOCUMENT_DELETE_SUMMARY_PREFIX = "Document deleted:";
 export const WELCOME_EMAIL_SUMMARY_PREFIX = "Welcome email";
 export const WEBSITE_ENQUIRY_SUMMARY_PREFIX = "Created from website contact form.";
 

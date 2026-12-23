@@ -9,6 +9,8 @@ import type {
 } from "@prisma/client";
 import {
   QUOTE_UPLOAD_SUMMARY_PREFIX,
+  DOCUMENT_UPLOAD_SUMMARY_PREFIX,
+  DOCUMENT_DELETE_SUMMARY_PREFIX,
   QUOTE_DELETE_SUMMARY_PREFIX,
   WELCOME_EMAIL_SUMMARY_PREFIX,
   WEBSITE_ENQUIRY_SUMMARY_PREFIX,
@@ -119,6 +121,8 @@ export function isActivityEditable(type: string, summary: string) {
     isUserActivityType(type) &&
     !summary.startsWith(QUOTE_UPLOAD_SUMMARY_PREFIX) &&
     !summary.startsWith(QUOTE_DELETE_SUMMARY_PREFIX) &&
+    !summary.startsWith(DOCUMENT_UPLOAD_SUMMARY_PREFIX) &&
+    !summary.startsWith(DOCUMENT_DELETE_SUMMARY_PREFIX) &&
     !summary.startsWith(WELCOME_EMAIL_SUMMARY_PREFIX) &&
     !summary.startsWith(WEBSITE_ENQUIRY_SUMMARY_PREFIX)
   );

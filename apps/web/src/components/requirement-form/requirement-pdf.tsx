@@ -96,7 +96,7 @@ function UploadDialog({ lead, entityId, onClose, onApplied }: { lead: LeadWorksp
   const apply = useMutation({
     mutationFn: () => applyRequirementPdf(entityId, lead.id, file!, replace, markSubmitted),
     onSuccess: (r) => {
-      notify.success("Answers applied", `${r.applied.filled} filled${replace ? `, ${r.applied.replaced} replaced` : ""}. The PDF is saved in Documents.`);
+      notify.success("Answers applied", `${r.applied.filled} filled${replace ? `, ${r.applied.replaced} replaced` : ""}. ${r.fileStored === false ? "The PDF was already in Documents." : "The PDF is saved in Documents."}`);
       onApplied();
       onClose();
     },
@@ -138,6 +138,11 @@ function UploadDialog({ lead, entityId, onClose, onApplied }: { lead: LeadWorksp
 
       {preview ? (
         <div className="mt-4 flex flex-col gap-3">
+          {preview.alreadyUploaded ? (
+            <p className="rounded-md border border-warning-border/30 bg-warning-surface px-3 py-2 text-table" role="status">
+              This exact file is already in Documents (&quot;{preview.alreadyUploaded.fileName}&quot;, uploaded {new Date(preview.alreadyUploaded.uploadedAt).toLocaleDateString()}). Applying it again updates the answers only; no second copy is saved.
+            </p>
+          ) : null}
           {preview.warnings.map((w) => (
             <p key={w} className="rounded-md border border-warning-border/30 bg-warning-surface px-3 py-2 text-table">{w}</p>
           ))}
