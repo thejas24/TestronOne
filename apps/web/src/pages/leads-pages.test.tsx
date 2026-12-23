@@ -69,6 +69,25 @@ describe("Leads list and detail", () => {
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads?") && c.url.includes("source=referral"))).toBe(true));
   });
 
+  it("CHG-000046: rows show requirement names, an overdue follow-up, the deal value and new activity; the company filter shows as a chip", async () => {
+    const row = { ...lead, unread: true, requirementTypes: ["machinery", "service"], nextFollowUpAt: "2020-01-05T09:00:00Z", dealValueMinor: 12_500_050, dealCurrency: "USD", updatedAt: "2026-12-20T00:00:00Z" };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => {
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "sales" as never, activeEntityId: 1 }) });
+      if (url.startsWith("/api/leads?")) return jsonResponse(200, { leads: [row], total: 1, page: 1, perPage: 25 });
+      return jsonResponse(200, { values: [] });
+    }));
+    view(<LeadsPage />, "/leads", "/leads?companyId=5");
+    await screen.findByText("USD 125,000.50");
+    const table = screen.getByRole("table", { name: "Leads" });
+    expect(within(table).getByText("Machinery, Service / Maintenance")).toBeInTheDocument();
+    expect(within(table).getByText("Overdue:")).toBeInTheDocument();
+    expect(within(table).getByText("USD 125,000.50")).toBeInTheDocument();
+    expect(within(table).getByText("New activity")).toBeInTheDocument();
+    expect(screen.getByText(/Company: Alfa Plast LLC/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear Company Filter" }));
+    expect(screen.queryByText(/Company: Alfa Plast LLC/)).not.toBeInTheDocument();
+  });
+
   it("on a phone the list shows one card per lead with the same links (SPEC-0009-ADD-001 R3)", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 767px)", media: query, addEventListener: () => {}, removeEventListener: () => {} }));
     stub("sales");

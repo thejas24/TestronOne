@@ -35,7 +35,7 @@ type FilterKey = (typeof FILTER_KEYS)[number];
 const SORTABLE: Record<string, string> = { company: "name", country: "country", leads: "leads", activity: "activity" };
 
 /** Square initials mark for a company (people get the round Avatar). */
-function CompanyMark({ name }: { name: string }) {
+export function CompanyMark({ name }: { name: string }) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   const text = ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts[1]![0] ?? "" : "")).toUpperCase();
   return <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-label font-semibold text-primary">{text}</span>;
