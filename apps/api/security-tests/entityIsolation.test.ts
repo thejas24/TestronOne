@@ -5523,6 +5523,21 @@ describe("SPEC-0017-ADD-002 companies list: counts, contact, last activity, filt
     expect(await order("adminUae", "-name")).toEqual([ids.two, ids.one]);
     expect((await list("adminUae", "uae", { sort: "legalName; drop" })).status).toBe(400);
   });
+
+  it("sorts names and countries ignoring case (CHG-000049)", async () => {
+    const lower = await company("uae", "x", { country: "argentina" });
+    await prisma.company.update({ where: { id: lower.id }, data: { legalName: `${tag} aardvark`, normalizedName: `${tag} aardvark`.toLowerCase() } });
+    try {
+      const order = async (sort: string) => (await list("adminUae", "uae", { q: tag, sort })).body.items.map((i: Item) => i.id);
+      expect(await order("name")).toEqual([lower.id, ids.one, ids.two]);
+      expect(await order("-name")).toEqual([ids.two, ids.one, lower.id]);
+      expect(await order("country")).toEqual([lower.id, ids.one, ids.two]);
+      expect(await order("-country")).toEqual([ids.one, ids.two, lower.id]);
+      expect(await order("leads")).toEqual([lower.id, ids.two, ids.one]);
+    } finally {
+      await prisma.company.delete({ where: { id: lower.id } });
+    }
+  });
 });
 
 /**

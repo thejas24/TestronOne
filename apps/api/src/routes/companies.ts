@@ -131,6 +131,7 @@ async function loadDetail(tx: Prisma.TransactionClient | typeof prisma, id: numb
 // SPEC-0017-ADD-002: list sort keys; "-" means descending.
 const LIST_SORTS = new Set(["name", "-name", "country", "-country", "leads", "-leads", "activity", "-activity"]);
 const TERMINAL_LEAD_STATUSES = new Set(["won", "lost"]);
+const nameCollator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
 
 /**
  * Latest activity on each company's leads, counting only the leads this user may see (a Sales
@@ -182,38 +183,35 @@ companiesRouter.get("/", async (req, res) => {
   const include = { owner: { select: { name: true } } } as const;
 
   const total = await prisma.company.count({ where });
-  let rows: Array<Prisma.CompanyGetPayload<{ include: typeof include }>>;
-  // Sorting by last activity, or by leads for a Sales user (who counts only their own leads),
-  // needs the value of every matching company, then pages in memory. Companies with no value
-  // come last; ties go by name.
-  if (sortKey === "activity" || (sortKey === "leads" && user.role === "sales")) {
-    const matching = await prisma.company.findMany({ where, select: { id: true, legalName: true } });
-    const matchingIds = matching.map((c) => c.id);
-    const metric = new Map<number, number>();
-    if (sortKey === "activity") {
-      for (const [id, at] of await lastActivityByCompany(user, entityId, matchingIds)) metric.set(id, at.getTime());
-    } else {
-      const groups = await prisma.lead.groupBy({ by: ["companyId"], where: { ...visibleLeadWhere(user, entityId), companyId: { in: matchingIds } }, _count: { _all: true } });
-      for (const id of matchingIds) metric.set(id, 0);
-      for (const g of groups) metric.set(g.companyId, g._count._all);
-    }
-    matching.sort((a, b) => {
-      const x = metric.get(a.id);
-      const y = metric.get(b.id);
-      if (x === undefined || y === undefined) return x === y ? a.legalName.localeCompare(b.legalName) : x === undefined ? 1 : -1;
-      return x === y ? a.legalName.localeCompare(b.legalName) : dir === "asc" ? x - y : y - x;
-    });
-    const pageIds = matching.slice((page - 1) * pageSize, page * pageSize).map((c) => c.id);
-    const found = await prisma.company.findMany({ where: { id: { in: pageIds }, entityId }, include });
-    const byId = new Map(found.map((c) => [c.id, c]));
-    rows = pageIds.map((id) => byId.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c));
-  } else {
-    const orderBy: Prisma.CompanyOrderByWithRelationInput[] =
-      sortKey === "country" ? [{ country: dir }, { legalName: "asc" }]
-      : sortKey === "leads" ? [{ leads: { _count: dir } }, { legalName: "asc" }]
-      : [{ legalName: dir }, { id: "asc" }];
-    rows = await prisma.company.findMany({ where, orderBy, skip: (page - 1) * pageSize, take: pageSize, include });
+  // Every sort runs in memory over the matching companies (CHG-000049), so names and countries
+  // compare ignoring case: SQLite orders text by byte value, every capital before every small
+  // letter. Lead counts and last activity count only the leads this user may see (a Sales user
+  // counts their own). Companies with no last activity come last; ties go by name, then id.
+  const matching = await prisma.company.findMany({ where, select: { id: true, legalName: true, country: true } });
+  const matchingIds = matching.map((c) => c.id);
+  const metric = new Map<number, number>();
+  if (sortKey === "activity") {
+    for (const [id, at] of await lastActivityByCompany(user, entityId, matchingIds)) metric.set(id, at.getTime());
+  } else if (sortKey === "leads") {
+    const groups = await prisma.lead.groupBy({ by: ["companyId"], where: { ...visibleLeadWhere(user, entityId), companyId: { in: matchingIds } }, _count: { _all: true } });
+    for (const id of matchingIds) metric.set(id, 0);
+    for (const g of groups) metric.set(g.companyId, g._count._all);
   }
+  const sign = dir === "asc" ? 1 : -1;
+  const byName = (a: { id: number; legalName: string }, b: { id: number; legalName: string }) =>
+    nameCollator.compare(a.legalName, b.legalName) || a.id - b.id;
+  matching.sort((a, b) => {
+    if (sortKey === "name") return sign * byName(a, b);
+    if (sortKey === "country") return sign * nameCollator.compare(a.country, b.country) || byName(a, b);
+    const x = metric.get(a.id);
+    const y = metric.get(b.id);
+    if (x === undefined || y === undefined) return x === y ? byName(a, b) : x === undefined ? 1 : -1;
+    return x === y ? byName(a, b) : sign * (x - y);
+  });
+  const pageIds = matching.slice((page - 1) * pageSize, page * pageSize).map((c) => c.id);
+  const found = await prisma.company.findMany({ where: { id: { in: pageIds }, entityId }, include });
+  const byId = new Map(found.map((c) => [c.id, c]));
+  const rows = pageIds.map((id) => byId.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c));
 
   const ids = rows.map((c) => c.id);
   const [leadGroups, contacts, latest, countryRows] = await Promise.all([

@@ -379,13 +379,13 @@ The filled-PDF apply already merged question by question and is unchanged. The l
 - Phones: the same cards with follow-up, deal value and updated added, and a Filters dialog with the active count.
 - Same filters, address parameters, API and order (latest updated first); no sorting by column, because the list API has no sort parameter. No API, schema or permission change.
 
-### SPEC-0004-ADD-013 - Leads list column sorting (APPROVED by owner 2026-12-23; IMPLEMENTED CHG-000047 c30fddc, case-insensitive names CHG-000048)
+### SPEC-0004-ADD-013 - Leads list column sorting (APPROVED by owner 2026-12-23; IMPLEMENTED CHG-000047 c30fddc, case-insensitive names CHG-000048 cdc2e0c)
 
 - Owner: add column sorting to the Leads list.
 - GET /api/leads (API-005) accepts sort: lead, company, status, followUp, owner, updated, with "-" for descending; anything else gives 400. No sort keeps the old order (latest updated first; soonest follow-up first under the follow-up filter), so existing callers are unchanged. Company sorts by the company's legal name, owner by name, status by pipeline order (New … Lost, in memory), follow-up with no date last; ties go latest updated first. The follow-up filter and every sort work together. Sorting runs on the same visibleLeadWhere and entity filter as before, so a Sales user still sees only their own leads in the entity.
 - Not sortable: Deal Value (leads carry different currencies, P0-R05) and Requirements.
 - Screen: sortable headers with aria-sort (the DataTable already used on Companies); Updated shows as the default; the sort is kept in the address and survives Clear Filters; choosing the default again removes it from the address.
-- Names sort ignoring case (CHG-000048, owner request): company and owner, like status, are sorted in memory with a base-sensitivity collator, because SQLite orders text by byte value (every capital before every small letter). The Companies list name sort is unchanged.
+- Names sort ignoring case (CHG-000048, owner request): company and owner, like status, are sorted in memory with a base-sensitivity collator, because SQLite orders text by byte value (every capital before every small letter). The Companies list does the same since CHG-000049 (SPEC-0017).
 - No schema, route, permission or dependency change.
 
 ## Change history
