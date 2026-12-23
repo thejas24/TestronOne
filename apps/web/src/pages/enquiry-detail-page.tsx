@@ -1,23 +1,51 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { Ban, Building2, CheckCircle2, Circle, ExternalLink, FileText, Globe, Inbox, Link2, Mail, MessageSquareText, Phone, PhoneCall, SearchX, Target, UserCheck, UserRound } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { findCountry } from "@testron/shared";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError } from "@/api/errors";
-import { REJECT_REASON_LABELS, assignEnquiry, fetchEnquiry, isOverdue, markEnquiryContacted, rejectEnquiry, type RejectReason } from "@/api/enquiries";
+import { REJECT_REASON_LABELS, assignEnquiry, fetchEnquiry, markEnquiryContacted, rejectEnquiry, type EnquiryRow, type EnquirySuggestion, type RejectReason } from "@/api/enquiries";
 import { fetchLeadOwners } from "@/api/leads";
 import { NEW_LEAD_PATH } from "@/app/nav-config";
+import { CardTitle } from "@/components/company/card-title";
 import { Field, selectClass } from "@/components/company-fields";
+import { Chip, Notice } from "@/components/page-chips";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeading } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState, LoadingState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
-import { PageHeading } from "@/components/ui/page-heading";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useSession } from "@/context/session-context";
+import { cn } from "@/lib/cn";
+import { formatDateTime } from "@/lib/format-date";
+import { formatRelative } from "@/lib/format-relative";
 import { notify } from "@/lib/notify";
+import { CompanyMark } from "./companies-page";
+import { EnquiryStatus } from "./enquiries-page";
 
-/** SPEC-0014-SCR-002: review one enquiry (read-only as submitted), then qualify or reject it. */
+/** Labels for the website form's fields (apps/api/src/lib/publicEnquiry.ts); others show as sent. */
+const FIELD_LABELS: Record<string, string> = {
+  name: "Name", company: "Company", email: "Email", phone: "Phone", website: "Website", country: "Country",
+  state: "State", city: "City", address: "Address", locale: "Language",
+};
+/** The message and subject have their own card. */
+const MESSAGE_FIELDS = new Set(["message", "subject"]);
+
+/** "spam" or "other: note" as stored by the reject route → "Other: note". */
+function closeReasonText(raw: string | null) {
+  if (!raw) return "";
+  const [code, ...rest] = raw.split(": ");
+  const label = REJECT_REASON_LABELS[code as RejectReason] ?? code;
+  return rest.length ? `${label}: ${rest.join(": ")}` : label;
+}
+
+/**
+ * SPEC-0014-SCR-002: review one enquiry (read-only as submitted), then qualify or reject it.
+ * SPEC-0014-ADD-004 layout (like the lead page): a header with status, icon chips and the actions;
+ * the message, what was submitted and the possible existing companies in the main column; the
+ * assignment and progress in the side column. Same API calls, rules and dialogs.
+ */
 export function EnquiryDetailPage() {
   const id = Number(useParams().id);
   const { activeEntityId } = useSession();
@@ -25,73 +53,198 @@ export function EnquiryDetailPage() {
   const qc = useQueryClient();
   const [rejecting, setRejecting] = useState(false);
   const [contacting, setContacting] = useState(false);
-  const { user } = useSession();
-  const isAdmin = user?.role === "admin" || user?.role === "super_admin";
-  const owners = useQuery({ queryKey: ["lead-owners", activeEntityId], queryFn: ({ signal }) => fetchLeadOwners(activeEntityId!, signal), enabled: activeEntityId !== undefined && isAdmin });
-  const assign = useMutation({
-    mutationFn: (userId: number | null) => assignEnquiry(activeEntityId!, id, userId),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["enquiry", id] }); void qc.invalidateQueries({ queryKey: ["enquiries"] }); },
-    onError: (e) => notify.error("Could not assign", e instanceof Error ? e.message : undefined),
-  });
   const detail = useQuery({ queryKey: ["enquiry", id], queryFn: ({ signal }) => fetchEnquiry(activeEntityId!, id, signal), enabled: activeEntityId !== undefined && Number.isInteger(id) });
   if (detail.isLoading) return <LoadingState label="Loading enquiry…" />;
-  if (detail.isError || !detail.data) return <EmptyState title="Enquiry not found" description="It may belong to another entity." action={<Link className="text-primary underline" to="/enquiries">Back to Enquiries</Link>} />;
+  if (detail.isError || !detail.data) return <EmptyState icon={SearchX} title="Enquiry not found" description="It may belong to another entity." action={<Link className="text-primary underline" to="/enquiries">Back to Enquiries</Link>} />;
   const { enquiry: e, suggestions } = detail.data;
-  const isNew = e.status === "new" || e.status === "contacted";
+  const isOpen = e.status === "new" || e.status === "contacted";
   const leadLink = (companyId?: number) => `${NEW_LEAD_PATH}?enquiryId=${e.id}${companyId ? `&companyId=${companyId}` : ""}`;
+  const payload = e.rawPayload;
+  const subject = String(payload.subject ?? "").trim();
+  const message = String(payload.message ?? "").trim();
+
   return (
-    <div className="flex max-w-4xl flex-col gap-4">
-      <PageHeading
-        title={e.sourceName || "Enquiry"}
-        description={`Received ${new Date(e.submittedAt).toLocaleString()}`}
-        actions={isNew ? <div className="flex flex-wrap gap-2">{e.status === "new" ? <Button variant="secondary" onClick={() => setContacting(true)}>Mark Contacted</Button> : null}<Button asChild><Link to={leadLink()}>Qualify into a Lead</Link></Button><Button variant="secondary" onClick={() => setRejecting(true)}>Reject</Button></div> : <StatusBadge tone={e.status === "qualified" ? "success" : "neutral"}>{e.status === "qualified" ? "Qualified" : "Rejected"}</StatusBadge>}
-      />
-      {isNew ? (
-        <div className="flex flex-wrap items-center gap-3 text-table">
-          {isOverdue(e) ? <StatusBadge tone="danger">Overdue</StatusBadge> : null}
-          {e.status === "contacted" ? <span>Contacted by {e.contactedByName ?? "staff"} on {e.contactedAt ? new Date(e.contactedAt).toLocaleString() : ""}{e.contactNote ? `: ${e.contactNote}` : ""}</span> : <span className="text-muted-foreground">Not contacted yet.</span>}
-          <label className="flex items-center gap-2">Assigned to
-            {isAdmin ? (
-              <select aria-label="Assigned to" className="h-9 rounded-md border border-input bg-background px-2" value={e.assignedTo ?? ""} disabled={assign.isPending} onChange={(ev) => assign.mutate(ev.target.value ? Number(ev.target.value) : null)}>
-                <option value="">Unassigned</option>
-                {e.assignedTo && !(owners.data?.owners ?? []).some((o) => o.id === e.assignedTo) ? <option value={e.assignedTo}>{e.assignedToName}</option> : null}
-                {(owners.data?.owners ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-              </select>
-            ) : <strong>{e.assignedToName ?? "Unassigned"}</strong>}
-          </label>
-          {!isAdmin && e.assignedTo !== user?.id ? <Button size="sm" variant="secondary" disabled={assign.isPending} onClick={() => assign.mutate(user!.id)}>Assign to Me</Button> : null}
+    <div className="flex flex-col gap-4">
+      <header className="flex flex-col gap-3 border-b border-border pb-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Inbox className="size-6" aria-hidden /></span>
+            <div className="min-w-0">
+              <h1 className="break-words text-lg font-semibold text-foreground">{e.sourceName || "Enquiry"}</h1>
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-label text-muted-foreground">
+                <EnquiryStatus enquiry={e} />
+                <span title={formatDateTime(e.submittedAt)}>Received {formatDateTime(e.submittedAt)} · {formatRelative(e.submittedAt)}</span>
+              </p>
+            </div>
+          </div>
+          {isOpen ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {e.status === "new" ? <Button variant="secondary" onClick={() => setContacting(true)}><PhoneCall aria-hidden />Mark Contacted</Button> : null}
+              <Button variant="secondary" onClick={() => setRejecting(true)}><Ban aria-hidden />Reject</Button>
+              <Button asChild><Link to={leadLink()}><Target aria-hidden />Qualify into a Lead</Link></Button>
+            </div>
+          ) : null}
         </div>
-      ) : null}
-      {!isNew ? (
-        <p className="text-table text-muted-foreground">
-          {e.status === "qualified" ? <>Qualified by {e.handledByName ?? "someone"} on {e.handledAt ? new Date(e.handledAt).toLocaleString() : ""}. {e.qualifiedLeadId ? <Link className="text-primary underline" to={`/leads/${e.qualifiedLeadId}`}>Open the Lead</Link> : null}</> : <>Rejected by {e.handledByName ?? "someone"} on {e.handledAt ? new Date(e.handledAt).toLocaleString() : ""}. Reason: {e.closeReason}</>}
-        </p>
-      ) : null}
-      <Card>
-        <CardHeading>As Submitted</CardHeading>
-        <dl className="mt-2 grid grid-cols-[10rem_1fr] gap-x-4 gap-y-1 text-table">
-          {Object.entries(e.rawPayload).map(([k, v]) => (<div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="whitespace-pre-wrap break-words">{String(v ?? "")}{k === "country" && String(v ?? "").trim() && !findCountry(String(v)) ? <span className="ml-2"><StatusBadge tone="warning">Not in country list</StatusBadge></span> : null}</dd></div>))}
-        </dl>
-      </Card>
-      {isNew ? (
-        <Card>
-          <CardHeading>Possible Existing Companies</CardHeading>
-          {suggestions.length === 0 ? <p className="mt-2 text-table text-muted-foreground">No existing company looks like “{e.sourceCompanyName}”. Qualify the enquiry and create a new company in the next step.</p> : (
-            <ul className="mt-2 flex flex-col gap-2 text-table">
-              {suggestions.map((s) => (
-                <li key={s.id} className="flex flex-wrap items-center gap-3">
-                  <Link className="text-primary hover:underline" to={`/companies/${s.id}`} target="_blank">{s.reference} · {s.legalName}</Link>
-                  <span className="text-muted-foreground">{s.country} · {s.tier === "strong" ? "Likely the same company" : "Possible match"}: {s.reasons.join(", ")}{s.archived ? " · archived" : ""}</span>
-                  {!s.archived ? <Button asChild size="sm" variant="secondary"><Link to={leadLink(s.id)}>Use This Company</Link></Button> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      ) : null}
+        <ul className="flex flex-wrap items-center gap-x-5 gap-y-2 text-table" aria-label="Enquiry summary">
+          {e.sourceCompanyName ? <Chip icon={Building2} label="Company">{e.sourceCompanyName}</Chip> : null}
+          {e.sourceEmail ? <Chip icon={Mail} label="Email"><a className="text-link-foreground hover:underline" href={`mailto:${e.sourceEmail}`}>{e.sourceEmail}</a></Chip> : null}
+          {e.sourcePhone ? <Chip icon={Phone} label="Phone"><a className="text-link-foreground hover:underline" href={`tel:${e.sourcePhone.replace(/\s+/g, "")}`}>{e.sourcePhone}</a></Chip> : null}
+          {e.sourceCountry ? <Chip icon={Globe} label="Country">{e.sourceCountry}</Chip> : null}
+          <Chip icon={UserRound} label="Assigned to">{e.assignedToName ?? <span className="text-muted-foreground">Unassigned</span>}</Chip>
+        </ul>
+      </header>
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {e.status === "qualified" ? (
+            <Notice icon={CheckCircle2}>
+              <span>Qualified by {e.handledByName ?? "someone"} on {e.handledAt ? formatDateTime(e.handledAt) : ""}.{" "}
+                {e.qualifiedLeadId ? <Link className="text-link-foreground underline" to={`/leads/${e.qualifiedLeadId}`}>Open the Lead</Link> : null}</span>
+            </Notice>
+          ) : null}
+          {e.status === "rejected" ? <Notice icon={Ban}>Rejected by {e.handledByName ?? "someone"} on {e.handledAt ? formatDateTime(e.handledAt) : ""}. Reason: {closeReasonText(e.closeReason)}</Notice> : null}
+
+          <Card>
+            <CardTitle icon={MessageSquareText}>Message</CardTitle>
+            {subject ? <p className="mt-3 text-table font-semibold text-foreground">{subject}</p> : null}
+            {message ? <p className="mt-2 whitespace-pre-wrap break-words text-table">{message}</p> : <p className="mt-3 text-table text-muted-foreground">No message was sent.</p>}
+          </Card>
+
+          {isOpen ? <SuggestionsCard enquiry={e} suggestions={suggestions} leadLink={leadLink} /> : null}
+
+          <Card>
+            <CardTitle icon={FileText}>As Submitted</CardTitle>
+            <dl className="mt-3 grid gap-x-6 gap-y-2.5 text-table sm:grid-cols-2">
+              {Object.entries(payload).filter(([k, v]) => !MESSAGE_FIELDS.has(k) && String(v ?? "").trim() !== "").map(([k, v]) => {
+                const text = String(v ?? "");
+                return (
+                  <div key={k} className={cn("min-w-0", k === "address" && "sm:col-span-2")}>
+                    <dt className="text-label text-muted-foreground">{FIELD_LABELS[k] ?? k}</dt>
+                    <dd className="whitespace-pre-wrap break-words">
+                      {/* Linked only for http(s) addresses; anything else stays plain text. */}
+                      {k === "website" && /^https?:\/\//i.test(text) ? <a className="inline-flex items-center gap-1 text-link-foreground hover:underline" href={text} target="_blank" rel="noreferrer noopener">{text}<ExternalLink className="size-3.5" aria-hidden /></a> : text}
+                      {k === "country" && !findCountry(text) ? <span className="ml-2"><StatusBadge tone="warning">Not in country list</StatusBadge></span> : null}
+                    </dd>
+                  </div>
+                );
+              })}
+            </dl>
+          </Card>
+        </div>
+
+        <aside aria-label="Enquiry progress" className="flex min-w-0 flex-col gap-4">
+          {isOpen ? <AssignmentCard enquiry={e} /> : null}
+          <ProgressCard enquiry={e} />
+        </aside>
+      </div>
       {contacting ? <ContactedDialog id={e.id} onClose={() => setContacting(false)} /> : null}
       {rejecting ? <RejectDialog id={e.id} onClose={() => setRejecting(false)} onDone={() => { void qc.invalidateQueries({ queryKey: ["enquiries"] }); void qc.invalidateQueries({ queryKey: ["enquiry-count"] }); navigate("/enquiries"); }} /> : null}
     </div>
+  );
+}
+
+/** Existing companies that look like the one on the enquiry; each can start the lead under it. */
+function SuggestionsCard({ enquiry, suggestions, leadLink }: { enquiry: EnquiryRow; suggestions: EnquirySuggestion[]; leadLink: (companyId?: number) => string }) {
+  return (
+    <Card>
+      <CardTitle icon={Building2}>Possible Existing Companies</CardTitle>
+      {suggestions.length === 0 ? (
+        <div className="mt-3">
+          <Notice icon={Building2}>No existing company looks like “{enquiry.sourceCompanyName}”. Qualify the enquiry and create a new company in the next step.</Notice>
+        </div>
+      ) : (
+        <ul className="mt-3 flex flex-col gap-2">
+          {suggestions.map((s) => (
+            <li key={s.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-lg border border-border p-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
+              <CompanyMark name={s.legalName} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <Link className="font-medium text-foreground hover:text-primary hover:underline" to={`/companies/${s.id}`} target="_blank">{s.legalName}</Link>
+                  <span className="whitespace-nowrap"><StatusBadge tone={s.tier === "strong" ? "success" : "warning"}>{s.tier === "strong" ? "Likely the same company" : "Possible match"}</StatusBadge></span>
+                  {s.archived ? <StatusBadge tone="neutral">Archived</StatusBadge> : null}
+                </div>
+                <div className="mt-0.5 text-label text-muted-foreground">
+                  <span className="font-mono">{s.reference}</span>{s.country ? ` · ${s.country}` : ""}{s.reasons.length ? ` · ${s.reasons.join(", ")}` : ""}
+                </div>
+              </div>
+              {!s.archived ? <Button asChild size="sm" variant="secondary" className="col-span-2 justify-self-start sm:col-span-1"><Link to={leadLink(s.id)}><Target aria-hidden />Use This Company</Link></Button> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+/** Who handles the enquiry: admins choose anyone; others can take it. */
+function AssignmentCard({ enquiry: e }: { enquiry: EnquiryRow }) {
+  const { activeEntityId, user } = useSession();
+  const qc = useQueryClient();
+  const isAdmin = user?.role === "admin" || user?.role === "super_admin";
+  const owners = useQuery({ queryKey: ["lead-owners", activeEntityId], queryFn: ({ signal }) => fetchLeadOwners(activeEntityId!, signal), enabled: activeEntityId !== undefined && isAdmin });
+  const assign = useMutation({
+    mutationFn: (userId: number | null) => assignEnquiry(activeEntityId!, e.id, userId),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: ["enquiry", e.id] }); void qc.invalidateQueries({ queryKey: ["enquiries"] }); },
+    onError: (err) => notify.error("Could not assign", err instanceof Error ? err.message : undefined),
+  });
+  return (
+    <Card>
+      <CardTitle icon={UserRound}>Assignment</CardTitle>
+      <div className="mt-3 flex flex-col gap-2 text-table">
+        {isAdmin ? (
+          <label className="flex flex-col gap-1">
+            <span className="text-label text-muted-foreground">Assigned to</span>
+            <select aria-label="Assigned to" className={selectClass} value={e.assignedTo ?? ""} disabled={assign.isPending} onChange={(ev) => assign.mutate(ev.target.value ? Number(ev.target.value) : null)}>
+              <option value="">Unassigned</option>
+              {e.assignedTo && !(owners.data?.owners ?? []).some((o) => o.id === e.assignedTo) ? <option value={e.assignedTo}>{e.assignedToName}</option> : null}
+              {(owners.data?.owners ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select>
+          </label>
+        ) : (
+          <p><span className="text-muted-foreground">Assigned to </span><strong>{e.assignedToName ?? "Unassigned"}</strong></p>
+        )}
+        {!isAdmin && e.assignedTo !== user?.id ? <Button size="sm" variant="secondary" className="w-fit" disabled={assign.isPending} onClick={() => assign.mutate(user!.id)}><UserCheck aria-hidden />Assign to Me</Button> : null}
+      </div>
+    </Card>
+  );
+}
+
+/** Received → contacted → qualified or rejected, with who and when. */
+function ProgressCard({ enquiry: e }: { enquiry: EnquiryRow }) {
+  const closed = e.status === "qualified" || e.status === "rejected";
+  const steps: Array<{ key: string; done: boolean; icon: typeof Inbox; title: string; detail: ReactNode }> = [
+    { key: "received", done: true, icon: Inbox, title: "Received", detail: formatDateTime(e.submittedAt) },
+    {
+      key: "contacted", done: !!e.contactedAt, icon: PhoneCall, title: e.contactedAt ? "Contacted" : closed ? "Not contacted" : "Not contacted yet",
+      detail: e.contactedAt ? <>{e.contactedByName ?? "Staff"} · {formatDateTime(e.contactedAt)}{e.contactNote ? <span className="mt-1 block whitespace-pre-wrap text-foreground">{e.contactNote}</span> : null}</> : closed ? "Closed without a contact record." : "Mark it contacted after you speak to the client.",
+    },
+    e.status === "rejected"
+      ? { key: "closed", done: true, icon: Ban, title: "Rejected", detail: <>{e.handledByName ?? "Someone"} · {e.handledAt ? formatDateTime(e.handledAt) : ""}<span className="mt-1 block text-foreground">{closeReasonText(e.closeReason)}</span></> }
+      : {
+          key: "closed", done: e.status === "qualified", icon: Target, title: e.status === "qualified" ? "Qualified into a lead" : "Not qualified yet",
+          detail: e.status === "qualified"
+            ? <>{e.handledByName ?? "Someone"} · {e.handledAt ? formatDateTime(e.handledAt) : ""}{e.qualifiedLeadId ? <Link className="mt-1 flex w-fit items-center gap-1 text-link-foreground hover:underline" to={`/leads/${e.qualifiedLeadId}`}><Link2 className="size-3.5" aria-hidden />View lead</Link> : null}</>
+            : "Qualify it into a lead under a company, or reject it.",
+        },
+  ];
+  return (
+    <Card>
+      <CardTitle icon={CheckCircle2}>Progress</CardTitle>
+      <ol className="mt-3 flex flex-col">
+        {steps.map((s, i) => (
+          <li key={s.key} className="relative flex gap-3 pb-4 last:pb-0">
+            {i < steps.length - 1 ? <span className="absolute left-3.5 top-8 h-[calc(100%-2rem)] w-px bg-border" aria-hidden /> : null}
+            <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-full", s.done ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
+              {s.done ? <s.icon className="size-3.5" aria-hidden /> : <Circle className="size-3.5" aria-hidden />}
+            </span>
+            <div className="min-w-0 pt-0.5">
+              <p className={cn("text-table font-medium", !s.done && "text-muted-foreground")}>{s.title}</p>
+              <div className="text-label text-muted-foreground">{s.detail}</div>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </Card>
   );
 }
 
@@ -112,7 +265,7 @@ function ContactedDialog({ id, onClose }: { id: number; onClose: () => void }) {
         {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={mark.isPending}>{mark.isPending ? "Saving…" : "Mark Contacted"}</Button>
+          <Button type="submit" disabled={mark.isPending}><PhoneCall aria-hidden />{mark.isPending ? "Saving…" : "Mark Contacted"}</Button>
         </div>
       </form>
     </Dialog>
@@ -141,7 +294,7 @@ function RejectDialog({ id, onClose, onDone }: { id: number; onClose: () => void
         {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={reject.isPending || (reason === "other" && !note.trim())}>{reject.isPending ? "Closing…" : "Reject Enquiry"}</Button>
+          <Button type="submit" variant="destructive" disabled={reject.isPending || (reason === "other" && !note.trim())}><Ban aria-hidden />{reject.isPending ? "Closing…" : "Reject Enquiry"}</Button>
         </div>
       </form>
     </Dialog>

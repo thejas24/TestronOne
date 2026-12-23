@@ -91,6 +91,13 @@ Owner decisions: single "Mark contacted" action (details go to the lead Activity
 
 The Enquiries page reads and keeps its status tab in the address (?status=new|open|contacted|closed|all), so the dashboard Enquiries card opens the matching tab. No API change.
 
+### SPEC-0014-ADD-004: Enquiries list and enquiry page redesign (APPROVED by owner 2026-12-23; IMPLEMENTED CHG-000050, not committed)
+
+- Owner: redesign the Enquiries list and the enquiry page to match the Companies and Leads screens.
+- List (SCR-001): the shared table in a card; the status tabs (same names and `?status=`) as a segmented control, search with clear and an Assigned to Me toggle in its toolbar, with a match count and Clear Filters. Search (`?q=`), Assigned to Me (`?mine=1`) and page (`?page=`) are now kept in the address too. Columns: Enquiry (name link, email), Company (initials mark), Country, Assigned to, Status (with Overdue), Received (relative, full time in the tooltip). Whole rows open the enquiry; phone cards; a note on the overdue rule. No column sorting (the API has no sort).
+- Enquiry page (SCR-002): a header like the lead page (icon, name, status and Overdue, received time; Mark Contacted, Reject and Qualify into a Lead with icons; chips for company, email, phone, country and assignee). Main column: closed outcome note (qualified with Open the Lead, or rejected with the reason as a label, e.g. "Other: note"), Message (subject and message), Possible Existing Companies as tiles (initials, name, match badge, reference, country, reasons, Use This Company), As Submitted with field labels (empty fields left out; the country warning kept). Side column: Assignment (Admin select, or Assign to Me) and a Progress timeline (received, contacted with note, qualified or rejected). The website is a link only for http(s) addresses.
+- Same API calls, dialogs, permissions and rules. No API, schema or dependency change.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -101,6 +108,7 @@ The Enquiries page reads and keeps its status tab in the address (?status=new|op
 |CHG-000004|2026-12-22 / Claude|SPEC-0014 backend, frontend, schema, tests|Contact step, assignee, overdue, prefilled create-company from enquiry|See ADD-002 note|ADD-002 approved via plan|Unreleased|
 |CHG-000034|2026-12-23 / Claude|Enquiry detail actions|Review fix: the Mark contacted / Qualify / Reject buttons wrap on phones (Reject was cut off).|Security 247/247, web 139/139, API unit 53/53, typechecks, web build and spec check pass; checked in Chrome at 390 px as test Sales and Admin users|Owner review 2026-12-23: "yes fix all with your recommendations"|Committed dc5fa23|
 |CHG-000039|2026-12-23 / Claude|Enquiries list screen; dashboard enquiry counts|Status tab read from and written to `?status=` (default open) so dashboard tiles open the right tab; the 2-day overdue rule moved to shared (ENQUIRY_OVERDUE_DAYS) so the dashboard and Inbox agree|enquiries-page.tsx, api/enquiries.ts, shared index.ts, enquiries-pages.test.tsx; Security 263/263 (4 new), web 156/156, API unit 57/57, typechecks, web build and spec check pass; browser-checked at 1440, 1024 and 390 px as Super Admin and test Sales|ADD-003 approved by owner 2026-12-23 with SPEC-0011-ADD-001|Unreleased|
+|CHG-000050|2026-12-23 / Claude|Enquiries list and enquiry page (SCR-001, SCR-002)|Plain table and plain detail → shared table card with tabs, search and Assigned to Me in the toolbar (all kept in the address), icon columns, phone cards; enquiry page with header, chips, message, company tiles, labelled fields, assignment and progress timeline|enquiries-page.tsx, enquiry-detail-page.tsx, api/enquiries.ts (status labels and tones), enquiries-pages.test.tsx (3 new); web 175/175, typecheck, web build and spec check pass; lint 13 (at HEAD); browser-checked at 1440, 1024 and 390 px as Super Admin and Review Sales, no data changed|ADD-004 owner request 2026-12-23|Unreleased|
 
 ## Versions and acceptance
 

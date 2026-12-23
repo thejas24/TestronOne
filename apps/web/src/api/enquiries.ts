@@ -10,6 +10,8 @@ export type EnquiryRow = {
 };
 export type EnquirySuggestion = { id: number; reference: string; legalName: string; country: string; archived: boolean; tier: "strong" | "possible"; reasons: string[] };
 export type RejectReason = "spam" | "duplicate" | "not_relevant" | "other";
+export const ENQUIRY_STATUS_LABELS: Record<EnquiryRow["status"], string> = { new: "New", contacted: "Contacted", qualified: "Qualified", rejected: "Rejected" };
+export const ENQUIRY_STATUS_TONE = { new: "info", contacted: "warning", qualified: "success", rejected: "neutral" } as const satisfies Record<EnquiryRow["status"], string>;
 export const REJECT_REASON_LABELS: Record<RejectReason, string> = { spam: "Spam", duplicate: "Duplicate", not_relevant: "Not relevant", other: "Other" };
 
 const q = (entityId: number, extra: Record<string, string | number | undefined> = {}) => {

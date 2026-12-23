@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { renderWithProviders, jsonResponse } from "@/test/render-with-providers";
@@ -76,5 +76,74 @@ describe("Enquiry inbox", () => {
     await userEvent.selectOptions(await screen.findByLabelText("Assigned to"), "1");
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/enquiries/4/assign"))).toBe(true));
     expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/enquiries/4/assign"))!.body!)).toEqual({ userId: 1 });
+  });
+
+  it("SPEC-0014-ADD-004: the list is a table with status, overdue and assignee; search and Assigned to Me go in the address and the request", async () => {
+    const calls: { url: string }[] = [];
+    stub(calls);
+    view(<EnquiriesPage />, "/enquiries", "/enquiries?mine=1&q=asha");
+    await screen.findByRole("link", { name: "Asha" });
+    const table = screen.getByRole("table", { name: "Enquiries" });
+    expect(within(table).getByText("a@x.test")).toBeInTheDocument();
+    expect(within(table).getByText("Inbox Plast LLC")).toBeInTheDocument();
+    expect(within(table).getByText("Unassigned")).toBeInTheDocument();
+    expect(within(table).getByText("Overdue")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Assigned to Me" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Search enquiries")).toHaveValue("asha");
+    await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/enquiries?") && c.url.includes("mine=1") && c.url.includes("q=asha"))).toBe(true));
+    await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
+    expect(screen.getByRole("button", { name: "Assigned to Me" })).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(screen.getByRole("tab", { name: "Closed" }));
+    await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/enquiries?") && c.url.includes("status=closed"))).toBe(true));
+  });
+
+  it("SPEC-0014-ADD-004: the enquiry page shows labelled fields, the message, progress, and a closed enquiry's outcome", async () => {
+    const enquiry = {
+      ...row, status: "rejected", contactedAt: "2026-12-02T10:00:00Z", contactedByName: "Owner One", contactNote: "Called once",
+      handledAt: "2026-12-03T10:00:00Z", handledByName: "Owner One", closeReason: "other: Wrong region",
+      rawPayload: { name: "Asha", country: "Atlantis", website: "javascript:alert(1)", subject: "Extruder quote", message: "Need an extruder" },
+    };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => {
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "sales" as never, activeEntityId: 1 }) });
+      if (url.startsWith("/api/enquiries/4")) return jsonResponse(200, { enquiry, suggestions: [] });
+      return jsonResponse(200, {});
+    }));
+    view(<EnquiryDetailPage />, "/enquiries/:id", "/enquiries/4");
+    expect(await screen.findByRole("heading", { level: 1, name: "Asha" })).toBeInTheDocument();
+    expect(screen.getByText("Extruder quote")).toBeInTheDocument();
+    expect(screen.getByText("Need an extruder")).toBeInTheDocument();
+    expect(screen.getByText("Not in country list")).toBeInTheDocument();
+    expect(screen.getByText("javascript:alert(1)").closest("a")).toBeNull();
+    expect(screen.getByText(/Rejected by Owner One/)).toHaveTextContent("Reason: Other: Wrong region");
+    const progress = screen.getByRole("complementary", { name: "Enquiry progress" });
+    expect(within(progress).getByText("Contacted")).toBeInTheDocument();
+    expect(within(progress).getByText("Called once")).toBeInTheDocument();
+    expect(within(progress).getByText("Rejected")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Qualify into a Lead" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reject" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Possible Existing Companies")).not.toBeInTheDocument();
+  });
+
+  it("SPEC-0014-ADD-004: a Sales user can take an open enquiry; a qualified one links to its lead", async () => {
+    const calls: { url: string; body?: string }[] = [];
+    let current: Record<string, unknown> = { ...row, rawPayload: { name: "Asha" } };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body as string | undefined });
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "sales" as never, activeEntityId: 1 }) });
+      if (url.startsWith("/api/enquiries/4/assign")) return jsonResponse(200, { ok: true });
+      if (url.startsWith("/api/enquiries/4")) return jsonResponse(200, { enquiry: current, suggestions: [] });
+      return jsonResponse(200, {});
+    }));
+    const first = view(<EnquiryDetailPage />, "/enquiries/:id", "/enquiries/4");
+    expect(await screen.findByText(/No existing company looks like/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Assigned to")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Assign to Me" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/enquiries/4/assign"))).toBe(true));
+    first.unmount();
+    current = { ...row, status: "qualified", qualifiedLeadId: 77, handledAt: "2026-12-03T10:00:00Z", handledByName: "Owner One", rawPayload: { name: "Asha" } };
+    view(<EnquiryDetailPage />, "/enquiries/:id", "/enquiries/4");
+    expect(await screen.findByRole("link", { name: "Open the Lead" })).toHaveAttribute("href", "/leads/77");
+    expect(screen.getByRole("link", { name: "View lead" })).toHaveAttribute("href", "/leads/77");
+    expect(screen.getByText("No message was sent.")).toBeInTheDocument();
   });
 });
