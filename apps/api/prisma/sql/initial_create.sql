@@ -5,7 +5,7 @@
 -- crm_p0_db_initial_constraints.sql (partial indexes + triggers Prisma cannot express) +
 -- numbering_allocation_immutability.sql (append-only protection, DB-C01 §6).
 --
--- Generated: 2026-12-22T20:55:21Z from Prisma 6.19.3.
+-- Generated: 2026-12-23T05:40:22Z from Prisma 6.19.3.
 
 -- CreateTable
 CREATE TABLE "Session" (
@@ -427,6 +427,8 @@ CREATE TABLE "Lead" (
     "lostAt" DATETIME,
     "requirementTypes" TEXT NOT NULL DEFAULT '[]',
     "source" TEXT NOT NULL DEFAULT '',
+    "dealValueMinor" BIGINT,
+    "dealCurrency" TEXT,
     CONSTRAINT "Lead_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "Lead_entityId_companyId_fkey" FOREIGN KEY ("entityId", "companyId") REFERENCES "Company" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "Lead_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE

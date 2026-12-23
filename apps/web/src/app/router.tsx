@@ -30,6 +30,7 @@ const CompaniesPage = lazy(() => import("@/pages/companies-page").then((m) => ({
 const CompanyDetailPage = lazy(() => import("@/pages/company-detail-page").then((m) => ({ default: m.CompanyDetailPage })));
 const LeadsPage = lazy(() => import("@/pages/leads-page").then((m) => ({ default: m.LeadsPage })));
 const LeadDetailPage = lazy(() => import("@/pages/lead-detail-page").then((m) => ({ default: m.LeadDetailPage })));
+const LeadRequirementsPage = lazy(() => import("@/pages/lead-requirements-page").then((m) => ({ default: m.LeadRequirementsPage })));
 const UsersPage = lazy(() => import("@/pages/users-page").then((m) => ({ default: m.UsersPage })));
 const MastersPage = lazy(() => import("@/pages/masters-page").then((m) => ({ default: m.MastersPage })));
 const EnquiriesPage = lazy(() => import("@/pages/enquiries-page").then((m) => ({ default: m.EnquiriesPage })));
@@ -157,6 +158,7 @@ export const router = createBrowserRouter([
       { path: `${ENQUIRIES_ITEM.path}/:id`, element: <ModuleRoute item={ENQUIRIES_ITEM}>{routeElement("Loading enquiry…", <EnquiryDetailPage />)}</ModuleRoute> },
       { path: LEADS_PATH, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading leads…", <LeadsPage />)}</ModuleRoute> },
       { path: `${LEADS_PATH}/:id`, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading lead…", <LeadDetailPage />)}</ModuleRoute> },
+      { path: `${LEADS_PATH}/:id/requirements`, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading requirements…", <LeadRequirementsPage />)}</ModuleRoute> },
       { path: NEW_LEAD_PATH, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading…", <NewLeadPage />)}</ModuleRoute> },
       { path: "*", element: routeElement("Loading…", <NotFoundPage />) },
     ],

@@ -167,3 +167,6 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - Constraint: @@index([entityId, leadId])
 
 |SPEC-0004-TBL-001-COL-031|source|String|@default("")|
+
+|SPEC-0004-TBL-001-COL-032|dealValueMinor|BigInt?||
+|SPEC-0004-TBL-001-COL-033|dealCurrency|String?||

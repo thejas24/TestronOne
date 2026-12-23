@@ -121,8 +121,8 @@ describe("Shell navigation", () => {
     renderShell(sessionUserFixture());
     await screen.findByText("dashboard-content");
     await userEvent.click(screen.getByText("Admin"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
-    await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Log Out" }));
+    await userEvent.click(screen.getByRole("button", { name: "Log Out" }));
     await waitFor(() => expect(screen.getByText("login-page")).toBeInTheDocument());
   });
 
@@ -133,7 +133,7 @@ describe("Shell navigation", () => {
     renderShell(sessionUserFixture());
     await screen.findByText("dashboard-content");
     await userEvent.click(screen.getByText("Admin"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Log Out" }));
     const dialog = screen.getByRole("dialog");
     const describedById = dialog.getAttribute("aria-describedby");
     expect(describedById).toBeTruthy();
@@ -145,7 +145,7 @@ describe("Shell navigation", () => {
     renderShell(sessionUserFixture());
     await screen.findByText("dashboard-content");
     await userEvent.click(screen.getByLabelText("Open user menu"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Change password" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Change Password" }));
     await waitFor(() => expect(screen.getByText("change-password-page")).toBeInTheDocument());
   });
 
@@ -232,16 +232,16 @@ describe("Logout confirmation dialog", () => {
     renderShell(sessionUserFixture());
     await screen.findByText("dashboard-content");
     await userEvent.click(screen.getByLabelText("Open user menu"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Log Out" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(screen.getByRole("dialog", { name: "Log out?" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Log Out?" })).toBeInTheDocument();
   });
 
   it("cancels without logging out and restores focus to the profile menu trigger", async () => {
     renderShell(sessionUserFixture());
     await screen.findByText("dashboard-content");
     await userEvent.click(screen.getByLabelText("Open user menu"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Log Out" }));
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByText("dashboard-content")).toBeInTheDocument();
     expect(screen.queryByText("login-page")).not.toBeInTheDocument();
@@ -253,9 +253,9 @@ describe("Logout confirmation dialog", () => {
     renderShell(sessionUserFixture());
     await screen.findByText("dashboard-content");
     await userEvent.click(screen.getByLabelText("Open user menu"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Log Out" }));
     await userEvent.keyboard("{Escape}");
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Log out?" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Log Out?" })).not.toBeInTheDocument());
     expect(screen.getByText("dashboard-content")).toBeInTheDocument();
   });
 
@@ -263,12 +263,12 @@ describe("Logout confirmation dialog", () => {
     renderShell(sessionUserFixture());
     await screen.findByText("dashboard-content");
     await userEvent.click(screen.getByLabelText("Open user menu"));
-    await userEvent.click(screen.getByRole("menuitem", { name: "Log out" }));
-    const dialog = screen.getByRole("dialog", { name: "Log out?" });
+    await userEvent.click(screen.getByRole("menuitem", { name: "Log Out" }));
+    const dialog = screen.getByRole("dialog", { name: "Log Out?" });
     // FE-DS.2B: Button migrated to semantic tokens (bg-secondary/bg-destructive), replacing the
     // previous hardcoded bg-neutral-100/bg-status-danger literals — same visual intent (a
     // neutral Cancel, a destructive Log out), new token names.
     expect(within(dialog).getByRole("button", { name: "Cancel" }).className).toContain("bg-secondary");
-    expect(within(dialog).getByRole("button", { name: "Log out" }).className).toContain("bg-destructive");
+    expect(within(dialog).getByRole("button", { name: "Log Out" }).className).toContain("bg-destructive");
   });
 });

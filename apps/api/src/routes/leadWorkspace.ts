@@ -15,7 +15,8 @@ import { storeLeadFile, storeQuoteDocument, deleteLeadDocument, UploadError } fr
 import { isDueOrOverdue, rescheduleFollowUp } from "../lib/followUp.js";
 import { fieldError } from "../lib/http.js";
 import { loadAccessibleLead, parseLeadId } from "../lib/leadAccess.js";
-import { transitionStatus } from "../lib/leadStatus.js";
+import { readDealInput } from "../lib/dealValue.js";
+import { transitionStatus, type DealInput } from "../lib/leadStatus.js";
 import {
   authorizeLeadTarget,
   authorizeMutation,
@@ -125,6 +126,7 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
       // concurrent status change landing between the initial read and this commit can no
       // longer be raced past a stale `fromStatus` value.
       let lostLabel: string | null = null;
+      let deal: DealInput | undefined;
       await prisma.$transaction(async (tx) => {
         const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
         const freshLead = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
@@ -157,6 +159,13 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
             }
           }
 
+          if (nextRaw === "won" || nextRaw === "lost") {
+            deal = readDealInput(req.body as Record<string, unknown>);
+            if (nextRaw === "won" && !deal) {
+              throw new MutationAuthorizationError("Enter the deal value for a won lead.", 400, "dealValue");
+            }
+          }
+
           if (isBackwardTransition(fromStatus, nextRaw) && !reasonRaw) {
             throw new MutationAuthorizationError("Enter a reason for moving this lead back.", 400, "reason");
           }
@@ -174,6 +183,7 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
             ? { reason: lostReasonRaw, notes: lostNotesRaw || null, label: lostLabel }
             : null,
           tx,
+          deal,
         );
       });
       res.json({ lead: await reloadWorkspace(id, user.id) });
@@ -526,6 +536,7 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
       throw error;
     }
   });
+
 }
 
 async function sendLeadDocument(

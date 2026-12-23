@@ -1,12 +1,13 @@
 import { Router, type Response } from "express";
 import { parseRequirementTypes } from "../lib/requirementRequests.js";
 import { z } from "zod";
-import { isAdminRole, type PublicUser } from "@testron/shared";
+import { isAdminRole, normaliseRegNumber, type PublicUser } from "@testron/shared";
 import type { Prisma } from "@prisma/client";
 import { fieldError } from "../lib/http.js";
 import { prisma } from "../lib/prisma.js";
 import { classifyMatch, normalizeCompanyName } from "../lib/companyMatching.js";
 import { assertMasterCode, canonicalCountry } from "../lib/companyMasterLists.js";
+import { prepareRegistration, registrationAudit, registrationSchema, registrationView } from "../lib/companyRegistrations.js";
 import { visibleLeadWhere } from "../lib/leadAccess.js";
 import {
   authorizeMutation,
@@ -61,6 +62,8 @@ const createSchema = z.object({
   ownerId: z.number().int().positive().optional(),
   address: addressSchema.optional(),
   contacts: z.array(contactSchema).max(50).default([]),
+  // SPEC-0017-ADD-004: optional tax and registration numbers, written in the same transaction.
+  registrations: z.array(registrationSchema).max(20).default([]),
 });
 const patchSchema = z.object({
   expectedVersion: z.number().int().positive(),
@@ -94,7 +97,7 @@ const listItem = (c: { id: number; reference: string; legalName: string; trading
 async function loadDetail(tx: Prisma.TransactionClient | typeof prisma, id: number, entityId: number, user: PublicUser) {
   const company = await tx.company.findFirst({
     where: { id, entityId },
-    include: { owner: { select: { name: true } }, addresses: { where: { isDefault: true }, take: 1 }, contacts: { orderBy: { id: "asc" } } },
+    include: { owner: { select: { name: true } }, addresses: { where: { isDefault: true }, take: 1 }, contacts: { orderBy: { id: "asc" } }, taxRegistrations: { orderBy: { id: "asc" } } },
   });
   if (!company) return null;
   const [leadCount, audit] = await Promise.all([
@@ -108,35 +111,137 @@ async function loadDetail(tx: Prisma.TransactionClient | typeof prisma, id: numb
     archiveReason: company.archiveReason, createdAt: company.createdAt, updatedAt: company.updatedAt,
     address: company.addresses[0] ?? null,
     contacts: company.contacts,
+    registrations: company.taxRegistrations.map(registrationView),
     leadCount, audit,
     permissions: { canEdit: admin || company.ownerId === user.id, canChangeOwner: admin, canArchive: admin, canMerge: admin },
   };
 }
 
+// SPEC-0017-ADD-002: list sort keys; "-" means descending.
+const LIST_SORTS = new Set(["name", "-name", "country", "-country", "leads", "-leads", "activity", "-activity"]);
+const TERMINAL_LEAD_STATUSES = new Set(["won", "lost"]);
+
+/**
+ * Latest activity on each company's leads, counting only the leads this user may see (a Sales
+ * user sees their own leads only, as on the company's leads list). Always limited to the entity.
+ */
+async function lastActivityByCompany(user: PublicUser, entityId: number, companyIds: number[]) {
+  const out = new Map<number, Date>();
+  if (companyIds.length === 0) return out;
+  const leads = await prisma.lead.findMany({ where: { ...visibleLeadWhere(user, entityId), companyId: { in: companyIds } }, select: { id: true, companyId: true } });
+  if (leads.length === 0) return out;
+  const companyOfLead = new Map(leads.map((l) => [l.id, l.companyId]));
+  const latest = await prisma.activity.groupBy({ by: ["leadId"], where: { leadId: { in: leads.map((l) => l.id) } }, _max: { createdAt: true } });
+  for (const row of latest) {
+    const companyId = companyOfLead.get(row.leadId);
+    const at = row._max.createdAt;
+    if (companyId === undefined || !at) continue;
+    const seen = out.get(companyId);
+    if (!seen || at > seen) out.set(companyId, at);
+  }
+  return out;
+}
+
 // A01 ------------------------------------------------------------------------------------
 companiesRouter.get("/", async (req, res) => {
   const entityId = entityOf(res);
-  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
-  const country = typeof req.query.country === "string" ? req.query.country.trim() : "";
+  const user = userOf(res);
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const q = text(req.query.q);
+  const country = text(req.query.country);
+  const industry = text(req.query.industry);
+  const classification = text(req.query.classification);
   const ownerId = parseId(req.query.ownerId);
   const archived = req.query.archived === "true";
+  const sort = text(req.query.sort) || "name";
+  if (!LIST_SORTS.has(sort)) {
+    fieldError(res, "sort", "Unknown sort");
+    return;
+  }
+  const dir: Prisma.SortOrder = sort.startsWith("-") ? "desc" : "asc";
+  const sortKey = sort.replace(/^-/, "");
   const page = Math.max(parseId(req.query.page) ?? 1, 1);
   const pageSize = Math.min(parseId(req.query.pageSize) ?? 25, 100);
   const where: Prisma.CompanyWhereInput = { entityId, archivedAt: archived ? { not: null } : null };
   if (q) where.OR = [{ legalName: { contains: q } }, { tradingName: { contains: q } }, { reference: { contains: q } }];
   if (country) where.country = { equals: country };
+  if (industry) where.industry = { equals: industry };
+  if (classification) where.classification = { equals: classification };
   if (ownerId) where.ownerId = ownerId;
-  const [total, rows] = await Promise.all([
-    prisma.company.count({ where }),
-    prisma.company.findMany({ where, orderBy: { legalName: "asc" }, skip: (page - 1) * pageSize, take: pageSize, include: { owner: { select: { name: true } } } }),
+  const include = { owner: { select: { name: true } } } as const;
+
+  const total = await prisma.company.count({ where });
+  let rows: Array<Prisma.CompanyGetPayload<{ include: typeof include }>>;
+  // Sorting by last activity, or by leads for a Sales user (who counts only their own leads),
+  // needs the value of every matching company, then pages in memory. Companies with no value
+  // come last; ties go by name.
+  if (sortKey === "activity" || (sortKey === "leads" && user.role === "sales")) {
+    const matching = await prisma.company.findMany({ where, select: { id: true, legalName: true } });
+    const matchingIds = matching.map((c) => c.id);
+    const metric = new Map<number, number>();
+    if (sortKey === "activity") {
+      for (const [id, at] of await lastActivityByCompany(user, entityId, matchingIds)) metric.set(id, at.getTime());
+    } else {
+      const groups = await prisma.lead.groupBy({ by: ["companyId"], where: { ...visibleLeadWhere(user, entityId), companyId: { in: matchingIds } }, _count: { _all: true } });
+      for (const id of matchingIds) metric.set(id, 0);
+      for (const g of groups) metric.set(g.companyId, g._count._all);
+    }
+    matching.sort((a, b) => {
+      const x = metric.get(a.id);
+      const y = metric.get(b.id);
+      if (x === undefined || y === undefined) return x === y ? a.legalName.localeCompare(b.legalName) : x === undefined ? 1 : -1;
+      return x === y ? a.legalName.localeCompare(b.legalName) : dir === "asc" ? x - y : y - x;
+    });
+    const pageIds = matching.slice((page - 1) * pageSize, page * pageSize).map((c) => c.id);
+    const found = await prisma.company.findMany({ where: { id: { in: pageIds }, entityId }, include });
+    const byId = new Map(found.map((c) => [c.id, c]));
+    rows = pageIds.map((id) => byId.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c));
+  } else {
+    const orderBy: Prisma.CompanyOrderByWithRelationInput[] =
+      sortKey === "country" ? [{ country: dir }, { legalName: "asc" }]
+      : sortKey === "leads" ? [{ leads: { _count: dir } }, { legalName: "asc" }]
+      : [{ legalName: dir }, { id: "asc" }];
+    rows = await prisma.company.findMany({ where, orderBy, skip: (page - 1) * pageSize, take: pageSize, include });
+  }
+
+  const ids = rows.map((c) => c.id);
+  const [leadGroups, contacts, latest, countryRows] = await Promise.all([
+    prisma.lead.groupBy({ by: ["companyId", "status"], where: { ...visibleLeadWhere(user, entityId), companyId: { in: ids } }, _count: { _all: true } }),
+    prisma.companyContact.findMany({ where: { companyId: { in: ids }, company: { entityId }, active: true }, orderBy: [{ isPrimary: "desc" }, { id: "asc" }], select: { companyId: true, name: true, email: true, phone: true } }),
+    lastActivityByCompany(user, entityId, ids),
+    prisma.company.findMany({ where: { entityId, country: { not: "" } }, distinct: ["country"], select: { country: true }, orderBy: { country: "asc" } }),
   ]);
-  res.json({ items: rows.map(listItem), total, page, pageSize });
+  const counts = new Map<number, { open: number; total: number }>();
+  for (const g of leadGroups) {
+    const c = counts.get(g.companyId) ?? { open: 0, total: 0 };
+    c.total += g._count._all;
+    if (!TERMINAL_LEAD_STATUSES.has(g.status)) c.open += g._count._all;
+    counts.set(g.companyId, c);
+  }
+  const mainContact = new Map<number, { name: string; email: string; phone: string }>();
+  for (const c of contacts) if (!mainContact.has(c.companyId)) mainContact.set(c.companyId, { name: c.name, email: c.email, phone: c.phone });
+
+  res.json({
+    items: rows.map((c) => ({
+      ...listItem(c),
+      openLeadCount: counts.get(c.id)?.open ?? 0,
+      leadCount: counts.get(c.id)?.total ?? 0,
+      mainContact: mainContact.get(c.id) ?? null,
+      lastActivityAt: latest.get(c.id)?.toISOString() ?? null,
+    })),
+    total,
+    page,
+    pageSize,
+    countries: countryRows.map((r) => r.country),
+  });
 });
 
 // A02 ------------------------------------------------------------------------------------
 companiesRouter.get("/duplicates", async (req, res) => {
   const legalName = typeof req.query.legalName === "string" ? req.query.legalName.trim() : "";
-  if (!legalName) {
+  // SPEC-0017-ADD-004 R5: tax and registration numbers, comma-separated; matched after normalising.
+  const numbers = new Set((typeof req.query.numbers === "string" ? req.query.numbers.split(",") : []).map(normaliseRegNumber).filter((n) => n.length >= 3).slice(0, 20));
+  if (!legalName && numbers.size === 0) {
     fieldError(res, "legalName", "legalName is required");
     return;
   }
@@ -147,12 +252,26 @@ companiesRouter.get("/duplicates", async (req, res) => {
     where: { entityId: entityOf(res), ...(excludeId ? { id: { not: excludeId } } : {}) },
     select: { id: true, reference: true, legalName: true, country: true, website: true, archivedAt: true },
   });
-  const matches = rows
-    .map((row) => ({ row, m: classifyMatch({ legalName, country, website }, row) }))
-    .filter((x) => x.m)
-    .sort((a, b) => (a.m!.tier === b.m!.tier ? 0 : a.m!.tier === "strong" ? -1 : 1))
+  const found = new Map<number, { tier: "strong" | "possible"; reasons: string[] }>();
+  if (legalName) for (const row of rows) { const m = classifyMatch({ legalName, country, website }, row); if (m) found.set(row.id, { tier: m.tier, reasons: [...m.reasons] }); }
+  if (numbers.size > 0) {
+    // Same entity only: the companies searched are this entity's rows above.
+    const ids = rows.map((r) => r.id);
+    const regs = await prisma.companyTaxRegistration.findMany({ where: { companyId: { in: ids } }, select: { companyId: true, type: true, number: true } });
+    const hits = regs.filter((r) => numbers.has(normaliseRegNumber(r.number)));
+    const labels = new Map((await prisma.masterList.findMany({ where: { category: "registrationType", entityId: null, code: { in: [...new Set(hits.map((h) => h.type))] } }, select: { code: true, label: true } })).map((l) => [l.code, l.label]));
+    for (const h of hits) {
+      const reason = `Same ${labels.get(h.type) ?? "registration number"}`;
+      const seen = found.get(h.companyId);
+      if (seen) { seen.tier = "strong"; if (!seen.reasons.includes(reason)) seen.reasons.unshift(reason); }
+      else found.set(h.companyId, { tier: "strong", reasons: [reason] });
+    }
+  }
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const matches = [...found.entries()]
+    .sort((a, b) => (a[1].tier === b[1].tier ? 0 : a[1].tier === "strong" ? -1 : 1))
     .slice(0, 20)
-    .map(({ row, m }) => ({ id: row.id, reference: row.reference, legalName: row.legalName, country: row.country, archived: !!row.archivedAt, tier: m!.tier, reasons: m!.reasons }));
+    .map(([id, m]) => { const row = byId.get(id)!; return { id: row.id, reference: row.reference, legalName: row.legalName, country: row.country, archived: !!row.archivedAt, tier: m.tier, reasons: m.reasons }; });
   res.json({ matches });
 });
 
@@ -188,7 +307,13 @@ companiesRouter.post("/", async (req, res) => {
         });
         if (input.address) await tx.companyAddress.create({ data: { companyId: created.id, purpose: "business", isDefault: true, ...input.address } });
         for (const c of input.contacts) await tx.companyContact.create({ data: { companyId: created.id, ...c } });
-        await tx.companyAuditLog.create({ data: { companyId: created.id, editedBy: auth.actor.id, editKind: "create", changes: { reference, legalName: input.legalName, country, ownerId } } });
+        const written: { type: string; number: string }[] = [];
+        for (const [i, r] of input.registrations.entries()) {
+          const data = await prepareRegistration(tx, { companyCountry: country, input: r, siblings: written, field: `registrations.${i}.` });
+          await tx.companyTaxRegistration.create({ data: { companyId: created.id, ...data } });
+          written.push(data);
+        }
+        await tx.companyAuditLog.create({ data: { companyId: created.id, editedBy: auth.actor.id, editKind: "create", changes: { reference, legalName: input.legalName, country, ownerId, ...(written.length ? { registrations: written.map((w) => ({ type: w.type, number: w.number })) } : {}) } } });
         return created.id;
       }),
     );
@@ -450,4 +575,99 @@ companiesRouter.get("/:id/leads", async (req, res) => {
     select: { id: true, leadNumber: true, status: true, ownerId: true, createdAt: true, requirementTypes: true, owner: { select: { name: true } } },
   });
   res.json({ leads: leads.map((l) => ({ id: l.id, leadNumber: l.leadNumber, status: l.status, ownerId: l.ownerId, ownerName: l.owner.name, createdAt: l.createdAt, requirementTypes: parseRequirementTypes(l.requirementTypes) })) });
+});
+
+// SPEC-0017-ADD-004: tax and registration numbers ------------------------------------------------
+const versionOnly = z.object({ expectedVersion: z.number().int().positive() });
+async function writeRegistration(
+  req: import("express").Request, res: Response,
+  action: (tx: Prisma.TransactionClient, company: { id: number; country: string }) => Promise<Record<string, unknown>>,
+) {
+  const id = parseId(req.params.id);
+  if (!id) return void res.status(404).json({ error: "Company not found" });
+  const parsed = versionOnly.safeParse(req.body);
+  if (!parsed.success) return badInput(res, parsed.error);
+  try {
+    await prisma.$transaction(async (tx) => {
+      const { auth, company } = await authorizeCompanyWrite(tx, res, id, false);
+      if (company.archivedAt) throw new MutationAuthorizationError("An archived company cannot be edited. Restore it first.", 400);
+      const bumped = await tx.company.updateMany({ where: { id, entityId: auth.entityId, version: parsed.data.expectedVersion }, data: { updatedBy: auth.actor.id, version: { increment: 1 } } });
+      if (bumped.count !== 1) staleVersion();
+      const changes = await action(tx, company);
+      await tx.companyAuditLog.create({ data: { companyId: id, editedBy: auth.actor.id, editKind: "registration", changes: changes as Prisma.InputJsonValue } });
+    });
+    res.json({ company: await loadDetail(prisma, id, entityOf(res), userOf(res)) });
+  } catch (cause) {
+    if (cause instanceof z.ZodError) return badInput(res, cause);
+    if (!sendError(res, cause)) throw cause;
+  }
+}
+/** The number must belong to this company: looked up by both ids, so another company's row is never reached. */
+async function ownRegistration(tx: Prisma.TransactionClient, companyId: number, raw: unknown) {
+  const regId = parseId(raw);
+  const row = regId ? await tx.companyTaxRegistration.findFirst({ where: { id: regId, companyId } }) : null;
+  if (!row) throw new MutationAuthorizationError("Number not found", 404);
+  return row;
+}
+companiesRouter.post("/:id/registrations", (req, res) =>
+  writeRegistration(req, res, async (tx, company) => {
+    const input = registrationSchema.parse(req.body);
+    const siblings = await tx.companyTaxRegistration.findMany({ where: { companyId: company.id }, select: { id: true, type: true, number: true } });
+    const data = await prepareRegistration(tx, { companyCountry: company.country, input, siblings });
+    await tx.companyTaxRegistration.create({ data: { companyId: company.id, ...data } });
+    return { added: registrationAudit(data) };
+  }));
+companiesRouter.patch("/:id/registrations/:regId", (req, res) =>
+  writeRegistration(req, res, async (tx, company) => {
+    const existing = await ownRegistration(tx, company.id, req.params.regId);
+    const patch = registrationSchema.partial().parse(req.body);
+    const input = {
+      type: patch.type ?? existing.type,
+      number: patch.number ?? existing.number,
+      expiresAt: patch.expiresAt === undefined ? (existing.expiresAt ? existing.expiresAt.toISOString().slice(0, 10) : null) : patch.expiresAt,
+    };
+    const siblings = await tx.companyTaxRegistration.findMany({ where: { companyId: company.id }, select: { id: true, type: true, number: true } });
+    const data = await prepareRegistration(tx, { companyCountry: company.country, input, siblings, existing });
+    await tx.companyTaxRegistration.update({ where: { id: existing.id }, data });
+    return { from: registrationAudit(existing), to: registrationAudit(data) };
+  }));
+companiesRouter.delete("/:id/registrations/:regId", (req, res) =>
+  writeRegistration(req, res, async (tx, company) => {
+    const existing = await ownRegistration(tx, company.id, req.params.regId);
+    await tx.companyTaxRegistration.delete({ where: { id: existing.id } });
+    return { removed: registrationAudit(existing) };
+  }));
+
+// SPEC-0017-ADD-005: "Business With Us" — counts, win rate and per-currency deal totals for the
+// leads this user may see under the company (Sales: own leads only). Never converts currencies.
+companiesRouter.get("/:id/business", async (req, res) => {
+  const id = parseId(req.params.id);
+  const entityId = entityOf(res);
+  const company = id ? await prisma.company.findFirst({ where: { id, entityId }, select: { id: true } }) : null;
+  if (!company) return void res.status(404).json({ error: "Company not found" });
+  const user = userOf(res);
+  const where = { ...visibleLeadWhere(user, entityId), companyId: id! };
+  const [byStatus, totals] = await Promise.all([
+    prisma.lead.groupBy({ by: ["status"], where, _count: { _all: true } }),
+    prisma.lead.groupBy({ by: ["status", "dealCurrency"], where: { ...where, status: { in: ["won", "lost"] }, dealValueMinor: { not: null }, dealCurrency: { not: null } }, _sum: { dealValueMinor: true }, _count: { _all: true } }),
+  ]);
+  const count = (s: string) => byStatus.find((g) => g.status === s)?._count._all ?? 0;
+  const won = count("won");
+  const lost = count("lost");
+  const open = byStatus.reduce((n, g) => n + (g.status === "won" || g.status === "lost" ? 0 : g._count._all), 0);
+  const list = (s: string) => totals
+    .filter((g) => g.status === s && g.dealCurrency)
+    .map((g) => ({ currency: g.dealCurrency!, amountMinor: Number(g._sum.dealValueMinor ?? 0), deals: g._count._all }))
+    .sort((a, b) => b.amountMinor - a.amountMinor || a.currency.localeCompare(b.currency));
+  const revenueWon = list("won");
+  const valueLost = list("lost");
+  const withValue = (rows: { deals: number }[]) => rows.reduce((n, r) => n + r.deals, 0);
+  res.json({
+    open, won, lost,
+    winRate: won + lost > 0 ? won / (won + lost) : null,
+    revenueWon, valueLost,
+    wonWithoutValue: won - withValue(revenueWon),
+    lostWithoutValue: lost - withValue(valueLost),
+    ownLeadsOnly: user.role === "sales",
+  });
 });

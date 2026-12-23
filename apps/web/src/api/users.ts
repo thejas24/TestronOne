@@ -30,6 +30,6 @@ export const setUserActive = (id: number, body: { reassignLeadsTo?: number }) =>
   apiRequest<{ user: UserRow }>(`/api/users/${id}/active`, { method: "PATCH", body });
 /** SPEC-0002-ADD-004: Super Admin only, deactivated users only. */
 export const deleteUser = (id: number) =>
-  apiRequest<{ deleted: true; leadsMoved: number }>(`/api/users/${id}`, { method: "DELETE" });
+  apiRequest<{ deleted: true; leadsMoved: number; companiesMoved?: number; enquiriesMoved?: number }>(`/api/users/${id}`, { method: "DELETE" });
 export const savePermissions =(id: number, body: { entityIds: number[]; modules: AppModule[]; reason?: string }) =>
   apiRequest<{ user: PermissionRow }>(`/api/permissions/users/${id}`, { method: "PUT", body });

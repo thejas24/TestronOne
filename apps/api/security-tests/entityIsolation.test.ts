@@ -720,6 +720,59 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
     }
   });
 
+  it("SPEC-0002-ADD-005: deleting a user also moves the companies they own and the enquiries assigned to them, with history", async () => {
+    const lead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+    const doomed = await prisma.user.create({
+      data: { name: "Doomed Owner", email: "doomed.owner@test.local", password: "x", role: "sales", active: false },
+    });
+    await prisma.userEntityAccess.create({ data: { userId: doomed.id, entityId: lead.entityId } });
+    const company = await prisma.company.findUniqueOrThrow({ where: { id: lead.companyId } });
+    const enquiry = await prisma.enquiry.create({
+      data: { entityId: lead.entityId, sourceName: "Doomed enquiry", rawPayload: {}, assignedTo: doomed.id },
+    });
+    await prisma.company.update({ where: { id: company.id }, data: { ownerId: doomed.id } });
+    try {
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const res = await actor.delete(`/api/users/${doomed.id}`).set("X-CSRF-Token", await refreshCsrfToken(actor));
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(res.body.companiesMoved).toBe(1);
+      expect(res.body.enquiriesMoved).toBe(1);
+      const movedCompany = await prisma.company.findUniqueOrThrow({ where: { id: company.id } });
+      expect(movedCompany.ownerId).toBe(ctx.userIds.superAdmin);
+      expect(movedCompany.version).toBe(company.version + 1);
+      const history = await prisma.companyAuditLog.findFirst({ where: { companyId: company.id }, orderBy: { id: "desc" } });
+      expect(JSON.stringify(history?.changes)).toContain("Doomed Owner");
+      expect((await prisma.enquiry.findUniqueOrThrow({ where: { id: enquiry.id } })).assignedTo).toBe(ctx.userIds.superAdmin);
+      const audit = await prisma.permissionAuditLog.findFirst({ where: { targetUserId: doomed.id, subject: "account deleted" } });
+      expect(audit?.newValue).toMatchObject({ companiesMoved: 1, enquiriesMoved: 1 });
+    } finally {
+      await prisma.company.update({ where: { id: company.id }, data: { ownerId: company.ownerId } });
+      await prisma.enquiry.delete({ where: { id: enquiry.id } });
+    }
+  });
+
+  it("SPEC-0002-ADD-005: delete is refused, and nothing moves, when the user's company is in an entity the Super Admin cannot access", async () => {
+    const lead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
+    const doomed = await prisma.user.create({
+      data: { name: "Doomed Elsewhere", email: "doomed.elsewhere@test.local", password: "x", role: "sales", active: false },
+    });
+    const company = await prisma.company.findUniqueOrThrow({ where: { id: lead.companyId } });
+    await prisma.company.update({ where: { id: company.id }, data: { ownerId: doomed.id } });
+    const grant = await prisma.userEntityAccess.findFirst({ where: { userId: ctx.userIds.superAdmin, entityId: lead.entityId } });
+    if (grant) await prisma.userEntityAccess.deleteMany({ where: { userId: grant.userId, entityId: grant.entityId } });
+    try {
+      const actor = await loginAs(app, emailOf("superAdmin"));
+      const res = await actor.delete(`/api/users/${doomed.id}`).set("X-CSRF-Token", await refreshCsrfToken(actor));
+      expect(res.status).toBe(400);
+      expect(res.body.error).toMatch(/entity you do not have access to/);
+      expect((await prisma.company.findUniqueOrThrow({ where: { id: company.id } })).ownerId).toBe(doomed.id);
+      expect((await prisma.user.findUniqueOrThrow({ where: { id: doomed.id } })).deletedAt).toBeNull();
+    } finally {
+      if (grant) await prisma.userEntityAccess.create({ data: { userId: grant.userId, entityId: grant.entityId } });
+      await prisma.company.update({ where: { id: company.id }, data: { ownerId: company.ownerId } });
+    }
+  });
+
   it("legitimate admin removal still succeeds while other active admins remain (regression)", async () => {
     expect(await activeAdminCount()).toBe(3);
     const actor = await loginAs(app, emailOf("superAdmin"));
@@ -1130,6 +1183,7 @@ describe("12b. Sprint 0.2E.1 — P0-R01/revoked-grant runtime investigation (no 
   // only at POST call sites, not baked into the shared helper used by both POST and PATCH.
   function leadCreatePayload(country: string, overrides: Record<string, unknown> = {}) {
     return {
+      requirementTypes: ["machinery"],
       ...leadPayload(country, overrides),
       companyId: country.toLowerCase().includes("india") ? ctx.companyIds.india : ctx.companyIds.uae,
       ...overrides,
@@ -1756,6 +1810,7 @@ describe("16. Sprint 0.2E.4 — cross-module integration verification (normal bu
       .set("X-CSRF-Token", csrf)
       .send({
         customerName: "0.2E.4 Fixture Contact",
+        requirementTypes: ["machinery"],
         companyName: "0.2E.4 Fixture Co",
         companyAddress: "1 Fixture Way",
         city: "Fixture City",
@@ -1920,7 +1975,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
   // See the identically-named helper's comment near the other `leadPayload` definition: kept
   // separate from `leadPayload` itself since the update schema does not accept `companyId`.
   function leadCreatePayload(overrides: Record<string, unknown> = {}) {
-    return { ...leadPayload(overrides), companyId: ctx.companyIds.india, ...overrides };
+    return { requirementTypes: ["machinery"], ...leadPayload(overrides), companyId: ctx.companyIds.india, ...overrides };
   }
 
   describe("17.1 explicit entity context — required, strictly validated, no fallback", () => {
@@ -3451,6 +3506,7 @@ describe("20. CRM-P0-DB public intake and mandatory Company verification (indepe
       .set("X-CSRF-Token", csrf)
       .send({
         customerName: "No Company Attempt",
+        requirementTypes: ["machinery"],
         ownerId: ctx.userIds.adminUae,
         companyName: "x",
         companyAddress: "x",
@@ -3478,6 +3534,7 @@ describe("20. CRM-P0-DB public intake and mandatory Company verification (indepe
       .set("X-CSRF-Token", csrf)
       .send({
         customerName: "Wrong Entity Company Attempt",
+        requirementTypes: ["machinery"],
         ownerId: ctx.userIds.adminUae,
         companyId: ctx.companyIds.india,
         companyName: "x",
@@ -3518,6 +3575,7 @@ describe("20. CRM-P0-DB public intake and mandatory Company verification (indepe
         .set("X-CSRF-Token", csrf)
         .send({
           customerName: "Archived Company Attempt",
+          requirementTypes: ["machinery"],
           ownerId: ctx.userIds.adminUae,
           companyId: archived.id,
           companyName: "x",
@@ -3559,6 +3617,7 @@ describe("20. CRM-P0-DB public intake and mandatory Company verification (indepe
       .set("X-CSRF-Token", csrf)
       .send({
         customerName: "Valid Company Route Attempt",
+        requirementTypes: ["machinery"],
         ownerId: ctx.userIds.adminUae,
         companyId: ctx.companyIds.uae,
         companyName: "x",
@@ -4298,7 +4357,7 @@ describe("SPEC-0017 Company Master slice 1", () => {
 /** SPEC-0004-ADD-001 (A11, A16): lead creation against a chosen company, identity copied from it. */
 describe("SPEC-0004 lead creation with a company", () => {
   const leadBody = (companyId: number, extra: Record<string, unknown> = {}) => ({
-    customerName: "Picker Customer", contactPerson: "Contact One", email: "picker@security-test.invalid", phone: "123",
+    requirementTypes: ["machinery"], customerName: "Picker Customer", contactPerson: "Contact One", email: "picker@security-test.invalid", phone: "123",
     ownerId: ctx.userIds.adminUae, companyId, ...extra,
   });
   async function postLead(who: PersonaKey, entity: "uae" | "india", body: Record<string, unknown>) {
@@ -4332,12 +4391,13 @@ describe("SPEC-0004 lead creation with a company", () => {
     expect(await prisma.lead.count({ where: { companyId: co.id } })).toBe(2);
   });
 
-  it("refuses a company with no address, an archived company and another entity's company, creating nothing", async () => {
+  it("SPEC-0004-ADD-008: a company with no address still gets a lead (address left empty); an archived company and another entity's company are refused", async () => {
     const bare = await newCompany("Bare Co", false);
-    const before = await prisma.lead.count();
     const noAddr = await postLead("adminUae", "uae", leadBody(bare.id));
-    expect(noAddr.status).toBe(400);
-    expect(noAddr.body.field).toBe("companyAddress");
+    expect(noAddr.status).toBe(201);
+    const made = await prisma.lead.findUniqueOrThrow({ where: { id: noAddr.body.lead.id } });
+    expect(made).toMatchObject({ companyId: bare.id, companyAddress: "", city: "", state: "", entityId: ctx.entityIds.uae });
+    const before = await prisma.lead.count();
     const admin = await loginAs(app, emailOf("adminUae"));
     const csrf = await refreshCsrfToken(admin);
     expect((await admin.post(`/api/companies/${bare.id}/archive`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send({ expectedVersion: bare.version, reason: "test archive" })).status).toBe(200);
@@ -4385,7 +4445,7 @@ describe("SPEC-0004 leads list, detail and company move", () => {
     return res.body.company as { id: number; reference: string; legalName: string; version: number };
   }
   async function lead(companyId: number) {
-    const res = await api("adminUae", "post", "/api/leads", "uae", { customerName: "C", contactPerson: "P", email: "list@security-test.invalid", phone: "1", ownerId: ctx.userIds.adminUae, companyId });
+    const res = await api("adminUae", "post", "/api/leads", "uae", { requirementTypes: ["machinery"], customerName: "C", contactPerson: "P", email: "list@security-test.invalid", phone: "1", ownerId: ctx.userIds.adminUae, companyId });
     expect(res.status).toBe(201);
     return res.body.lead as { id: number };
   }
@@ -4439,7 +4499,7 @@ describe("SPEC-0004 leads list, detail and company move", () => {
     expect(await prisma.activity.count({ where: { leadId: l.id, summary: { contains: "Company changed" } } })).toBe(1);
   }, 60_000);
 
-  it("a move to an archived, address-less, other-entity or missing company changes nothing", async () => {
+  it("a move to an archived, other-entity or missing company changes nothing; an address-less company is allowed (SPEC-0004-ADD-008)", async () => {
     const from = await company("Move Source");
     const l = await lead(from.id);
     const bare = await company("Bare Target", false);
@@ -4447,14 +4507,17 @@ describe("SPEC-0004 leads list, detail and company move", () => {
     const admin = await loginAs(app, emailOf("adminUae"));
     const csrf = await refreshCsrfToken(admin);
     expect((await admin.post(`/api/companies/${archived.id}/archive`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send({ expectedVersion: archived.version, reason: "test archive" })).status).toBe(200);
-    const attempts = [bare.id, archived.id, ctx.companyIds.india, 99999999];
+    const attempts = [archived.id, ctx.companyIds.india, 99999999];
     const statuses: number[] = [];
     for (const companyId of attempts) statuses.push((await api("adminUae", "post", `/api/leads/${l.id}/company`, "uae", { companyId, reason: "try" })).status);
-    expect(statuses).toEqual([400, 400, 404, 404]);
+    expect(statuses).toEqual([400, 404, 404]);
     expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).companyId).toBe(from.id);
     expect(await prisma.editAuditLog.count({ where: { leadId: l.id, editKind: "company_change" } })).toBe(0);
     // another entity's admin cannot move this lead at all
     expect((await api("adminIndia", "post", `/api/leads/${l.id}/company`, "india", { companyId: ctx.companyIds.india, reason: "x" })).status).toBe(404);
+    // SPEC-0004-ADD-008: a company with no address is a valid target; the lead's address is left empty.
+    expect((await api("adminUae", "post", `/api/leads/${l.id}/company`, "uae", { companyId: bare.id, reason: "address later" })).status).toBe(200);
+    expect(await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).toMatchObject({ companyId: bare.id, companyAddress: "", city: "" });
   }, 60_000);
 
   it("document panel takes any file type and delivers it only as a download; another entity's admin is refused", async () => {
@@ -4868,6 +4931,38 @@ describe("SPEC-0004-ADD-002 lead requirement types and customer requirements for
     expect((await staff("adminIndia", "put", lead(), "/requirement-request/answers", { answers: { machinery: { "project-location": "x" } } })).status).toBeGreaterThanOrEqual(403);
   }, 180_000);
 
+  it("SPEC-0004-ADD-004: the customer submission shows as the customer and staff cannot edit it", async () => {
+    const view = await staff("adminUae", "get", lead(), "");
+    const row = (view.body.lead.activities as Array<{ id: number; summary: string; creator: { name: string }; editable: boolean }>).find((a) => a.summary.startsWith("Customer submitted the requirements form"));
+    expect(row, "customer submission activity").toBeTruthy();
+    expect(row!.creator.name).toBe("Customer (form link)");
+    expect(row!.editable).toBe(false);
+    const edit = await staff("adminUae", "patch", lead(), `/activities/${row!.id}`, { type: "note", summary: "Rewritten" });
+    expect(edit.status).toBe(400);
+    expect((await prisma.activity.findUniqueOrThrow({ where: { id: row!.id } })).summary).toMatch(/^Customer submitted the requirements form/);
+  }, 120_000);
+
+  it("SPEC-0004-ADD-004: customer and staff saves keep each other's answers, question by question", async () => {
+    const put = (answers: unknown) => request(app).put(`/api/public/forms/${token}`).send({ answers });
+    expect((await put({ machinery: { "target-output-kg-hr": "900" } })).status).toBe(200);
+    const staffSave = await staff("adminUae", "put", lead(), "/requirement-request/answers", { answers: { machinery: { "project-location": "Abu Dhabi" } } });
+    expect(staffSave.status, JSON.stringify(staffSave.body)).toBe(200);
+    expect((await put({ machinery: { "company-name": "Merged Co" } })).status).toBe(200);
+    const stored = (await prisma.leadRequirementRequest.findFirstOrThrow({ where: { leadId: lead() }, orderBy: { createdAt: "desc" } })).answers as Record<string, Record<string, string>>;
+    expect(stored.machinery["target-output-kg-hr"]).toBe("900");
+    expect(stored.machinery["project-location"]).toBe("Abu Dhabi");
+    expect(stored.machinery["company-name"]).toBe("Merged Co");
+    // Same question from both sides: the later save wins for that question only.
+    await staff("adminUae", "put", lead(), "/requirement-request/answers", { answers: { machinery: { "company-name": "Staff Co" } } });
+    expect((await put({ machinery: { "target-output-kg-hr": "950" } })).status).toBe(200);
+    const after = (await prisma.leadRequirementRequest.findFirstOrThrow({ where: { leadId: lead() }, orderBy: { createdAt: "desc" } })).answers as Record<string, Record<string, string>>;
+    expect(after.machinery["company-name"]).toBe("Staff Co");
+    expect(after.machinery["target-output-kg-hr"]).toBe("950");
+    // The page is told which tabs are only pre-filled, so it saves them in full the first time.
+    const form = (await request(app).get(`/api/public/forms/${token}`)).body.form;
+    expect(form.prefilled).toEqual(["service"]);
+  }, 180_000);
+
   it("expired and revoked links are refused identically; a new link can then be created", async () => {
     await prisma.leadRequirementRequest.updateMany({ where: { leadId: lead() }, data: { expiresAt: new Date(Date.now() - 1000) } });
     const expired = await request(app).get(`/api/public/forms/${token}`);
@@ -5052,7 +5147,7 @@ describe("SPEC-0019 Masters first slice", () => {
   const uaeCompany = (legalName: string, extra: Record<string, unknown> = {}) =>
     call("adminUae", "post", "/api/companies", { legalName, country: "United Arab Emirates", address: { line1: "Plot 3", city: "Dubai", state: "Dubai" }, ...extra }, inUae);
   const leadBody = (companyId: number, extra: Record<string, unknown> = {}) => ({
-    customerName: "Masters Customer", contactPerson: "Mo", email: "mo@masters-test.invalid", phone: "1", ownerId: ctx.userIds.adminUae, companyId, ...extra,
+    requirementTypes: ["machinery"], customerName: "Masters Customer", contactPerson: "Mo", email: "mo@masters-test.invalid", phone: "1", ownerId: ctx.userIds.adminUae, companyId, ...extra,
   });
 
   beforeAll(async () => {
@@ -5302,4 +5397,525 @@ describe("Review 2026-12-23: lead delete is Admin tier only, linked leads are ke
       process.off("unhandledRejection", onUnhandled);
     }
   });
+});
+
+describe("SPEC-0017-ADD-002 companies list: counts, contact, last activity, filters and sort", () => {
+  const tag = `ZZList${Date.now()}`;
+  const ids = { one: 0, two: 0, india: 0, leadSales: 0, leadAdmin: 0 };
+  const salesActivityAt = new Date("2020-01-02T03:04:05.000Z");
+  let adminActivityAt = new Date();
+
+  async function list(who: PersonaKey, entity: "uae" | "india", query: Record<string, string>) {
+    const agent = await loginAs(app, emailOf(who));
+    return agent.get("/api/companies").query({ entityId: ctx.entityIds[entity], ...query });
+  }
+  async function company(entity: "uae" | "india", name: string, extra: Partial<{ country: string; industry: string; classification: string }> = {}) {
+    return prisma.company.create({
+      data: {
+        entityId: ctx.entityIds[entity], reference: `${tag}-${name}`, legalName: `${tag} ${name}`, normalizedName: `${tag} ${name}`.toLowerCase(),
+        country: extra.country ?? "", industry: extra.industry ?? "", classification: extra.classification ?? "prospect",
+        ownerId: ctx.userIds.adminUae, createdBy: ctx.userIds.adminUae,
+      },
+    });
+  }
+  async function lead(companyId: number, ownerKey: PersonaKey, status: string, n: string) {
+    return prisma.lead.create({
+      data: {
+        entityId: ctx.entityIds.uae, companyId, leadNumber: `${tag}-${n}`, customerName: "List Contact", companyName: "List Co",
+        companyAddress: "1 List Street", city: "Dubai", state: "Dubai", country: "united arab emirates", contactPerson: "List Contact",
+        contactPersonDesignation: "Buyer", email: `${tag}-${n}@security-test.invalid`, phone: "+971500000002", website: "",
+        industryType: "", reference: "", status, ownerId: ctx.userIds[ownerKey],
+      },
+    });
+  }
+
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["adminUae", "adminIndia", "salesUae"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+    const one = await company("uae", "One", { country: "Testland", industry: `${tag}-ind`, classification: `${tag}-cls` });
+    const two = await company("uae", "Two", { country: "Testland" });
+    const india = await company("india", "India", { country: `${tag}-Indialand` });
+    ids.one = one.id; ids.two = two.id; ids.india = india.id;
+    await prisma.companyContact.create({ data: { companyId: one.id, name: "Old Inactive", active: false, isPrimary: false } });
+    await prisma.companyContact.create({ data: { companyId: one.id, name: "Second Active" } });
+    await prisma.companyContact.create({ data: { companyId: one.id, name: "Primary Person", email: "p@example.com", phone: "+971 1", isPrimary: true } });
+    const ls = await lead(one.id, "salesUae", "new", "S");
+    const la = await lead(one.id, "adminUae", "won", "A");
+    ids.leadSales = ls.id; ids.leadAdmin = la.id;
+    await prisma.activity.create({ data: { leadId: ls.id, type: "note", summary: "old", createdBy: ctx.userIds.salesUae, createdAt: salesActivityAt } });
+    adminActivityAt = (await prisma.activity.create({ data: { leadId: la.id, type: "note", summary: "new", createdBy: ctx.userIds.adminUae } })).createdAt;
+  });
+
+  afterAll(async () => {
+    await prisma.lead.deleteMany({ where: { id: { in: [ids.leadSales, ids.leadAdmin] } } });
+    await prisma.company.deleteMany({ where: { id: { in: [ids.one, ids.two, ids.india] } } });
+  });
+
+  type Item = { id: number; openLeadCount: number; leadCount: number; mainContact: { name: string; email: string; phone: string } | null; lastActivityAt: string | null };
+  const pick = (body: { items: Item[] }, id: number) => body.items.find((i) => i.id === id);
+
+  it("Admin: open and total leads, primary active contact, latest activity; a company with none shows zeros and nulls", async () => {
+    const res = await list("adminUae", "uae", { q: tag });
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((i: Item) => i.id)).toEqual([ids.one, ids.two]);
+    const one = pick(res.body, ids.one)!;
+    expect(one.openLeadCount).toBe(1);
+    expect(one.leadCount).toBe(2);
+    expect(one.mainContact).toEqual({ name: "Primary Person", email: "p@example.com", phone: "+971 1" });
+    expect(one.lastActivityAt).toBe(adminActivityAt.toISOString());
+    expect(pick(res.body, ids.two)).toMatchObject({ openLeadCount: 0, leadCount: 0, mainContact: null, lastActivityAt: null });
+  });
+
+  it("Sales: counts and last activity cover only their own leads", async () => {
+    const res = await list("salesUae", "uae", { q: tag });
+    expect(res.status).toBe(200);
+    const one = pick(res.body, ids.one)!;
+    expect(one.leadCount).toBe(1);
+    expect(one.openLeadCount).toBe(1);
+    expect(one.lastActivityAt).toBe(salesActivityAt.toISOString());
+  });
+
+  it("industry and classification filter by code; countries come from the active entity only", async () => {
+    const byIndustry = await list("adminUae", "uae", { q: tag, industry: `${tag}-ind` });
+    expect(byIndustry.body.items.map((i: Item) => i.id)).toEqual([ids.one]);
+    const byClass = await list("adminUae", "uae", { q: tag, classification: `${tag}-cls` });
+    expect(byClass.body.items.map((i: Item) => i.id)).toEqual([ids.one]);
+    const uae = await list("adminUae", "uae", { q: tag });
+    expect(uae.body.countries).toContain("Testland");
+    expect(uae.body.countries).not.toContain(`${tag}-Indialand`);
+    const india = await list("adminIndia", "india", { q: tag });
+    expect(india.body.items.map((i: Item) => i.id)).toEqual([ids.india]);
+    expect(india.body.countries).toContain(`${tag}-Indialand`);
+    expect(india.body.countries).not.toContain("Testland");
+  });
+
+  it("sorts by leads and last activity on the server (no activity last), and refuses an unknown sort", async () => {
+    const order = async (who: PersonaKey, sort: string) => (await list(who, "uae", { q: tag, sort })).body.items.map((i: Item) => i.id);
+    expect(await order("adminUae", "leads")).toEqual([ids.two, ids.one]);
+    expect(await order("adminUae", "-leads")).toEqual([ids.one, ids.two]);
+    expect(await order("salesUae", "-leads")).toEqual([ids.one, ids.two]);
+    expect(await order("adminUae", "activity")).toEqual([ids.one, ids.two]);
+    expect(await order("adminUae", "-activity")).toEqual([ids.one, ids.two]);
+    expect(await order("adminUae", "-name")).toEqual([ids.two, ids.one]);
+    expect((await list("adminUae", "uae", { sort: "legalName; drop" })).status).toBe(400);
+  });
+});
+
+/**
+ * SPEC-0017-ADD-004 tax and registration numbers, SPEC-0019-ADD-002 country-tagged Registration Types.
+ */
+describe("SPEC-0017-ADD-004 company tax and registration numbers", () => {
+  const tag = `ZZReg${Date.now()}`;
+  const retired = `zzret${Date.now() % 1_000_000}`;
+  const TRN = "100123456789003";
+  async function call(who: PersonaKey, method: "get" | "post" | "patch" | "delete", path: string, entity: "uae" | "india", body?: Record<string, unknown>, query: Record<string, string> = {}) {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    const req = agent[method](`/api/companies${path}`).query({ entityId: ctx.entityIds[entity], ...query });
+    return method === "get" ? req : req.set("X-CSRF-Token", csrf).send(body ?? {});
+  }
+  async function ensureType(code: string, label: string, country: string, active = true) {
+    const found = await prisma.masterList.findFirst({ where: { category: "registrationType", code, entityId: null } });
+    if (found) return prisma.masterList.update({ where: { id: found.id }, data: { active, ...(country ? { metadata: { country } } : {}) } });
+    return prisma.masterList.create({ data: { category: "registrationType", code, label, entityId: null, active, ...(country ? { metadata: { country } } : {}) } });
+  }
+  const detail = async (id: number) => (await call("adminUae", "get", `/${id}`, "uae")).body.company;
+
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["adminUae", "adminIndia", "salesUae"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+    await ensureType("uae_trn", "TRN", "United Arab Emirates");
+    await ensureType("uae_trade_licence", "Trade Licence No", "United Arab Emirates");
+    await ensureType("tax_no", "Tax / VAT No", "");
+    await ensureType(retired, "Retired Type", "", false);
+  });
+
+  afterAll(async () => {
+    await prisma.company.deleteMany({ where: { legalName: { startsWith: tag } } });
+  });
+
+  it("create writes numbers in the same transaction; a bad number creates nothing", async () => {
+    const bad = await call("adminUae", "post", "", "uae", { legalName: `${tag} Bad`, country: "United Arab Emirates", registrations: [{ type: "uae_trn", number: "12345" }] });
+    expect(bad.status).toBe(400);
+    expect(bad.body.field ?? bad.body.fieldErrors ?? JSON.stringify(bad.body)).toContain("registrations.0.number");
+    expect(await prisma.company.count({ where: { legalName: `${tag} Bad` } })).toBe(0);
+    const ok = await call("adminUae", "post", "", "uae", {
+      legalName: `${tag} Good`, country: "United Arab Emirates",
+      registrations: [{ type: "uae_trn", number: "100 1234 5678 9003" }, { type: "uae_trade_licence", number: "CN-778899", expiresAt: "2020-01-31" }],
+    });
+    expect(ok.status).toBe(201);
+    expect(ok.body.company.registrations).toEqual([
+      expect.objectContaining({ type: "uae_trn", number: "100 1234 5678 9003", country: "United Arab Emirates", expiresAt: null }),
+      expect.objectContaining({ type: "uae_trade_licence", number: "CN-778899", expiresAt: "2020-01-31" }),
+    ]);
+    const audit = await prisma.companyAuditLog.findFirstOrThrow({ where: { companyId: ok.body.company.id, editKind: "create" } });
+    expect(JSON.stringify(audit.changes)).toContain("CN-778899");
+  });
+
+  it("add, edit and remove: owner-or-admin, entity, version, archived, type and format rules; every change audited", async () => {
+    const c = (await call("adminUae", "post", "", "uae", { legalName: `${tag} Edit`, country: "United Arab Emirates" })).body.company;
+    const add = (body: Record<string, unknown>, who: PersonaKey = "adminUae", entity: "uae" | "india" = "uae") => call(who, "post", `/${c.id}/registrations`, entity, body);
+    const v = async () => (await detail(c.id)).version as number;
+    expect((await add({ expectedVersion: await v(), type: "tax_no", number: "X1" }, "salesUae")).status).toBe(403);
+    expect((await add({ expectedVersion: await v(), type: "tax_no", number: "X1" }, "adminIndia", "india")).status).toBe(404);
+    expect((await add({ expectedVersion: (await v()) - 1 || 99, type: "tax_no", number: "X1" })).status).toBe(409);
+    expect((await add({ expectedVersion: await v(), type: "nope", number: "X1" })).status).toBe(400);
+    expect((await add({ expectedVersion: await v(), type: retired, number: "X1" })).status).toBe(400);
+    expect((await add({ expectedVersion: await v(), type: "uae_trn", number: "12345" })).status).toBe(400);
+    const first = await add({ expectedVersion: await v(), type: "uae_trn", number: TRN });
+    expect(first.status).toBe(200);
+    expect((await add({ expectedVersion: await v(), type: "uae_trn", number: "100-1234-5678-9003" })).status).toBe(400); // same number, other spacing
+    const reg = first.body.company.registrations[0];
+    // A number of another company is never reached through this company.
+    const other = (await call("adminUae", "post", "", "uae", { legalName: `${tag} Other`, country: "United Arab Emirates", registrations: [{ type: "tax_no", number: "OTHER-1" }] })).body.company;
+    expect((await call("adminUae", "patch", `/${c.id}/registrations/${other.registrations[0].id}`, "uae", { expectedVersion: await v(), number: "HIJACK" })).status).toBe(404);
+    expect((await call("adminUae", "delete", `/${c.id}/registrations/${other.registrations[0].id}`, "uae", { expectedVersion: await v() })).status).toBe(404);
+    expect((await prisma.companyTaxRegistration.findUniqueOrThrow({ where: { id: other.registrations[0].id } })).number).toBe("OTHER-1");
+    const edit = await call("adminUae", "patch", `/${c.id}/registrations/${reg.id}`, "uae", { expectedVersion: await v(), expiresAt: "2030-12-31" });
+    expect(edit.status).toBe(200);
+    expect(edit.body.company.registrations[0]).toMatchObject({ number: TRN, expiresAt: "2030-12-31" });
+    const del = await call("adminUae", "delete", `/${c.id}/registrations/${reg.id}`, "uae", { expectedVersion: await v() });
+    expect(del.status).toBe(200);
+    expect(del.body.company.registrations).toEqual([]);
+    const audit = await prisma.companyAuditLog.findMany({ where: { companyId: c.id, editKind: "registration" }, orderBy: { id: "asc" } });
+    expect(audit).toHaveLength(3);
+    expect(audit[2]!.changes).toEqual({ removed: { type: "uae_trn", number: TRN, expiresAt: "2030-12-31" } });
+    expect((await call("adminUae", "post", `/${c.id}/archive`, "uae", { expectedVersion: await v(), reason: "test archive" })).status).toBe(200);
+    expect((await add({ expectedVersion: await v(), type: "tax_no", number: "X2" })).status).toBe(400);
+  }, 60_000);
+
+  it("number matching warns within the entity only, as a strong match", async () => {
+    const uae = (await call("adminUae", "post", "", "uae", { legalName: `${tag} Holder`, country: "United Arab Emirates", registrations: [{ type: "uae_trn", number: "100999888777003" }] })).body.company;
+    const india = await call("adminIndia", "post", "", "india", { legalName: `${tag} India Holder`, country: "India", registrations: [{ type: "tax_no", number: "100999888777003" }] });
+    expect(india.status).toBe(201);
+    const res = await call("adminUae", "get", "/duplicates", "uae", undefined, { numbers: "100 999 888 777 003" });
+    expect(res.status).toBe(200);
+    expect(res.body.matches).toEqual([expect.objectContaining({ id: uae.id, tier: "strong", reasons: ["Same TRN"] })]);
+    const fromIndia = await call("adminIndia", "get", "/duplicates", "india", undefined, { numbers: "100999888777003" });
+    expect(fromIndia.body.matches.map((m: { id: number }) => m.id)).toEqual([india.body.company.id]);
+    expect((await call("adminUae", "get", "/duplicates", "uae", undefined, {})).status).toBe(400);
+  });
+
+  it("Registration Types: a value carries a known country; other lists refuse one; the audit keeps it", async () => {
+    const admin = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(admin);
+    const code = `zz_${Date.now() % 1_000_000}`;
+    expect((await admin.post("/api/master-lists/registrationType").set("X-CSRF-Token", csrf).send({ code: `${code}_x`, label: "X", country: "Atlantis" })).status).toBe(400);
+    expect((await admin.post("/api/master-lists/industry").set("X-CSRF-Token", csrf).send({ code: `${code}_i`, label: "I", country: "India" })).status).toBe(400);
+    const ok = await admin.post("/api/master-lists/registrationType").set("X-CSRF-Token", csrf).send({ code, label: "Test No", country: "india" });
+    expect(ok.status).toBe(201);
+    expect(ok.body.value).toMatchObject({ code, country: "India" });
+    const row = await prisma.masterList.findFirstOrThrow({ where: { category: "registrationType", code } });
+    const log = await prisma.masterListAuditLog.findFirstOrThrow({ where: { masterListId: row.id } });
+    expect(log.after).toMatchObject({ country: "India" });
+    const sales = await loginAs(app, emailOf("salesUae"));
+    const read = await sales.get("/api/master-lists/registrationType");
+    expect(read.body.values.find((x: { code: string }) => x.code === code)).toMatchObject({ country: "India" });
+    expect((await sales.post("/api/master-lists/registrationType").set("X-CSRF-Token", await refreshCsrfToken(sales)).send({ code: `${code}_s`, label: "S" })).status).toBe(403);
+  });
+});
+
+/**
+ * SPEC-0011-ADD-001 dashboard enquiries and activity lead fields; SPEC-0004-ADD-005 form filter.
+ */
+describe("SPEC-0011-ADD-001 dashboard enquiries and the requirement form filter", () => {
+  const tag = `ZZDash${Date.now()}`;
+  const leadIds: number[] = [];
+  const enquiryIds: number[] = [];
+  let companyId = 0;
+  async function dash(who: PersonaKey, entity: "uae" | "india") {
+    const agent = await loginAs(app, emailOf(who));
+    return (await agent.get("/api/dashboard").query({ entityId: ctx.entityIds[entity] })).body.dashboard;
+  }
+  async function leads(who: PersonaKey, query: Record<string, string>) {
+    const agent = await loginAs(app, emailOf(who));
+    return agent.get("/api/leads").query({ entityId: ctx.entityIds.uae, ...query });
+  }
+  async function lead(owner: PersonaKey, n: string, requirementTypes = "[]") {
+    const row = await prisma.lead.create({
+      data: {
+        entityId: ctx.entityIds.uae, companyId, leadNumber: `${tag}-${n}`, customerName: "Dash Contact", companyName: `${tag} Co`,
+        companyAddress: "1 Dash Street", city: "Dubai", state: "Dubai", country: "united arab emirates", contactPerson: "Dash Contact",
+        contactPersonDesignation: "Buyer", email: `${tag}-${n}@security-test.invalid`, phone: "+971500000003", website: "",
+        industryType: "", reference: "", status: "new", ownerId: ctx.userIds[owner], requirementTypes,
+      },
+    });
+    leadIds.push(row.id);
+    return row;
+  }
+  async function enquiry(entity: "uae" | "india", data: Record<string, unknown>) {
+    const row = await prisma.enquiry.create({ data: { entityId: ctx.entityIds[entity], sourceName: `${tag} enquiry`, rawPayload: {}, ...data } });
+    enquiryIds.push(row.id);
+  }
+
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["adminUae", "adminIndia", "salesUae"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+    companyId = (await prisma.company.create({
+      data: { entityId: ctx.entityIds.uae, reference: `${tag}-C`, legalName: `${tag} Company`, normalizedName: `${tag} company`.toLowerCase(), country: "United Arab Emirates", ownerId: ctx.userIds.adminUae, createdBy: ctx.userIds.adminUae },
+    })).id;
+  });
+
+  afterAll(async () => {
+    await prisma.enquiry.deleteMany({ where: { id: { in: enquiryIds } } });
+    await prisma.leadRequirementRequest.deleteMany({ where: { leadId: { in: leadIds } } });
+    await prisma.lead.deleteMany({ where: { id: { in: leadIds } } });
+    await prisma.company.deleteMany({ where: { id: companyId } });
+  });
+
+  it("enquiry counts are for the active entity only, with overdue and handled this month", async () => {
+    const before = await dash("adminUae", "uae");
+    const indiaBefore = await dash("adminIndia", "india");
+    const old = new Date(Date.now() - 5 * 86_400_000);
+    await enquiry("uae", { status: "new", submittedAt: old });
+    await enquiry("uae", { status: "new" });
+    await enquiry("uae", { status: "contacted", contactedAt: new Date() });
+    await enquiry("uae", { status: "qualified", handledAt: new Date() });
+    await enquiry("india", { status: "new", submittedAt: old });
+    const after = await dash("adminUae", "uae");
+    expect(after.enquiries.new - before.enquiries.new).toBe(2);
+    expect(after.enquiries.overdue - before.enquiries.overdue).toBe(1);
+    expect(after.enquiries.contacted - before.enquiries.contacted).toBe(1);
+    expect(after.enquiries.handledThisMonth - before.enquiries.handledThisMonth).toBe(1);
+    const indiaAfter = await dash("adminIndia", "india");
+    expect(indiaAfter.enquiries.new - indiaBefore.enquiries.new).toBe(1);
+  });
+
+  it("enquiry counts are withheld from a user without the Leads module", async () => {
+    await prisma.userModuleGrant.deleteMany({ where: { userId: ctx.userIds.salesUae, module: "leads" } });
+    try {
+      const d = await dash("salesUae", "uae");
+      expect(d).toBeDefined();
+      expect(d.enquiries).toBeNull();
+    } finally {
+      await syncModuleGrantsForRole(ctx.userIds.salesUae, "sales");
+    }
+    expect((await dash("salesUae", "uae")).enquiries).not.toBeNull();
+  });
+
+  it("form filter lists only visible leads, equals the dashboard counts, and rejects bad values", async () => {
+    const awaiting = await lead("salesUae", "AW", '["machinery"]');
+    const submitted = await lead("adminUae", "SU", '["machinery"]');
+    await prisma.leadRequirementRequest.create({
+      data: { entityId: ctx.entityIds.uae, leadId: submitted.id, tokenHash: `${tag}-tok`, status: "submitted", answers: {}, expiresAt: new Date(Date.now() + 86_400_000), createdBy: ctx.userIds.adminUae, submittedAt: new Date() },
+    });
+    const ids = (res: { body: { leads: { id: number }[] } }) => res.body.leads.map((l) => l.id);
+    const salesAwaiting = await leads("salesUae", { form: "awaiting_link", search: tag });
+    expect(salesAwaiting.status).toBe(200);
+    expect(ids(salesAwaiting)).toEqual([awaiting.id]);
+    expect(ids(await leads("salesUae", { form: "submitted", search: tag }))).toEqual([]);
+    expect(ids(await leads("adminUae", { form: "submitted", search: tag }))).toEqual([submitted.id]);
+    for (const [who, form, key] of [["adminUae", "submitted", "submitted"], ["salesUae", "awaiting_link", "awaitingLink"]] as const) {
+      const all = await leads(who, { form });
+      expect(all.body.total).toBe((await dash(who, "uae")).requirementForms[key]);
+    }
+    expect((await leads("adminUae", { form: "drop table" })).status).toBe(400);
+  });
+
+  it("recent activity names the lead by number and company", async () => {
+    const l = await lead("adminUae", "AC");
+    await prisma.activity.create({ data: { leadId: l.id, type: "note", summary: `${tag} note`, createdBy: ctx.userIds.adminUae } });
+    const d = await dash("adminUae", "uae");
+    const a = d.recentActivities.find((x: { summary: string }) => x.summary === `${tag} note`);
+    expect(a.lead).toMatchObject({ id: l.id, leadNumber: `${tag}-AC`, companyName: `${tag} Company` });
+  });
+});
+
+/**
+ * SPEC-0004-ADD-006 deal value at Won/Lost; SPEC-0017-ADD-005 company "Business With Us".
+ */
+describe("SPEC-0017-ADD-005 business with us and SPEC-0004-ADD-006 deal values", () => {
+  const tag = `ZZDeal${Date.now()}`;
+  const leadIds: number[] = [];
+  let companyId = 0;
+  let indiaCompanyId = 0;
+  let lostReason = "budget";
+  async function call(who: PersonaKey, method: "get" | "patch", path: string, body?: Record<string, unknown>, entity: "uae" | "india" = "uae") {
+    const agent = await loginAs(app, emailOf(who));
+    const csrf = await refreshCsrfToken(agent);
+    const req = agent[method](path).query({ entityId: ctx.entityIds[entity] });
+    return method === "get" ? req : req.set("X-CSRF-Token", csrf).send(body ?? {});
+  }
+  async function lead(owner: PersonaKey, n: string, status: string, extra: Record<string, unknown> = {}, entity: "uae" | "india" = "uae") {
+    const row = await prisma.lead.create({
+      data: {
+        entityId: ctx.entityIds[entity], companyId: entity === "uae" ? companyId : indiaCompanyId, leadNumber: `${tag}-${n}`, customerName: "Deal Contact", companyName: `${tag} Co`,
+        companyAddress: "1 Deal Street", city: "Dubai", state: "Dubai", country: "united arab emirates", contactPerson: "Deal Contact",
+        contactPersonDesignation: "Buyer", email: `${tag}-${n}@security-test.invalid`, phone: "+971500000004", website: "",
+        industryType: "", reference: "", status, ownerId: ctx.userIds[owner], ...extra,
+      },
+    });
+    leadIds.push(row.id);
+    return row;
+  }
+  const business = (who: PersonaKey, id = companyId, entity: "uae" | "india" = "uae") => call(who, "get", `/api/companies/${id}/business`, undefined, entity);
+
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["adminUae", "adminIndia", "salesUae"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+    const company = (entity: "uae" | "india", s: string, owner: PersonaKey) => prisma.company.create({
+      data: { entityId: ctx.entityIds[entity], reference: `${tag}-${s}`, legalName: `${tag} ${s}`, normalizedName: `${tag} ${s}`.toLowerCase(), country: "United Arab Emirates", ownerId: ctx.userIds[owner], createdBy: ctx.userIds[owner] },
+    });
+    companyId = (await company("uae", "C", "adminUae")).id;
+    indiaCompanyId = (await company("india", "I", "adminIndia")).id;
+    const listed = await prisma.masterList.findFirst({ where: { category: "lostReason", entityId: null, active: true }, select: { code: true } });
+    if (listed) lostReason = listed.code;
+  });
+
+  afterAll(async () => {
+    await prisma.activity.deleteMany({ where: { leadId: { in: leadIds } } });
+    await prisma.lead.deleteMany({ where: { id: { in: leadIds } } });
+    await prisma.company.deleteMany({ where: { id: { in: [companyId, indiaCompanyId] } } });
+  });
+
+  it("marking Won requires a valid deal value and currency, and records it in the activity", async () => {
+    const l = await lead("adminUae", "W1", "quotation_released");
+    const path = `/api/leads/${l.id}/status`;
+    expect((await call("adminUae", "patch", path, { status: "won" })).status).toBe(400);
+    expect((await call("adminUae", "patch", path, { status: "won", dealValue: "12.345", dealCurrency: "AED" })).body.field).toBe("dealValue");
+    expect((await call("adminUae", "patch", path, { status: "won", dealValue: "-5", dealCurrency: "AED" })).status).toBe(400);
+    expect((await call("adminUae", "patch", path, { status: "won", dealValue: "100", dealCurrency: "XYZ" })).body.field).toBe("dealCurrency");
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("quotation_released");
+    const ok = await call("adminUae", "patch", path, { status: "won", dealValue: "125,000.50", dealCurrency: "AED" });
+    expect(ok.status).toBe(200);
+    expect(ok.body.lead).toMatchObject({ status: "won", dealValueMinor: 12_500_050, dealCurrency: "AED" });
+    const act = await prisma.activity.findFirst({ where: { leadId: l.id, type: "status_change" }, orderBy: { id: "desc" } });
+    expect(act?.summary).toContain("Deal value: AED 125,000.50");
+  }, 60_000);
+
+  it("marking Lost takes an optional estimated value", async () => {
+    const a = await lead("adminUae", "L1", "new");
+    const b = await lead("adminUae", "L2", "new");
+    expect((await call("adminUae", "patch", `/api/leads/${a.id}/status`, { status: "lost", lostReason })).status).toBe(200);
+    const withValue = await call("adminUae", "patch", `/api/leads/${b.id}/status`, { status: "lost", lostReason, dealValue: "40000", dealCurrency: "USD" });
+    expect(withValue.status).toBe(200);
+    expect(withValue.body.lead).toMatchObject({ dealValueMinor: 4_000_000, dealCurrency: "USD" });
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: a.id } })).dealValueMinor).toBeNull();
+  }, 60_000);
+
+  it("the deal value can be corrected only on a won or lost lead, by a user who may update it, with an activity entry", async () => {
+    const won = await lead("salesUae", "W2", "won", { wonAt: new Date(), dealValueMinor: 10_000_000n, dealCurrency: "AED" });
+    const open = await lead("salesUae", "O1", "contacted");
+    const other = await lead("adminUae", "W3", "won", { wonAt: new Date(), dealValueMinor: 100n, dealCurrency: "AED" });
+    expect((await call("salesUae", "patch", `/api/leads/${open.id}/deal-value`, { dealValue: "5", dealCurrency: "AED" })).status).toBe(400);
+    expect((await call("salesUae", "patch", `/api/leads/${won.id}/deal-value`, { dealValue: "", dealCurrency: "AED" })).status).toBe(400);
+    expect([403, 404]).toContain((await call("salesUae", "patch", `/api/leads/${other.id}/deal-value`, { dealValue: "5", dealCurrency: "AED" })).status);
+    expect([403, 404]).toContain((await call("adminIndia", "patch", `/api/leads/${won.id}/deal-value`, { dealValue: "5", dealCurrency: "AED" }, "india")).status);
+    const ok = await call("salesUae", "patch", `/api/leads/${won.id}/deal-value`, { dealValue: "125000", dealCurrency: "AED" });
+    expect(ok.status).toBe(200);
+    expect(ok.body.lead.dealValueMinor).toBe(12_500_000);
+    const act = await prisma.activity.findFirst({ where: { leadId: won.id }, orderBy: { id: "desc" } });
+    expect(act?.summary).toBe("Deal value changed from AED 100,000.00 to AED 125,000.00");
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: other.id } })).dealValueMinor).toBe(100n);
+  }, 60_000);
+
+  it("business summary: per-currency totals, win rate, only visible leads, entity-scoped", async () => {
+    // Earlier tests in this block left: won AED 125,000.50 (admin), lost none + USD 40,000 (admin),
+    // won AED 125,000 (sales), contacted (sales), won AED 1.00 (admin).
+    await lead("adminUae", "W4", "won", { wonAt: new Date(), dealValueMinor: 5_000n, dealCurrency: "INR" });
+    await lead("adminUae", "W5", "won", { wonAt: new Date() });
+    await lead("adminIndia", "XI", "won", { wonAt: new Date(), dealValueMinor: 999_999n, dealCurrency: "AED" }, "india");
+    const admin = await business("adminUae");
+    expect(admin.status).toBe(200);
+    expect(admin.body).toMatchObject({ open: 1, won: 5, lost: 2, wonWithoutValue: 1, lostWithoutValue: 1, ownLeadsOnly: false });
+    expect(admin.body.winRate).toBeCloseTo(5 / 7);
+    expect(admin.body.revenueWon).toEqual([
+      { currency: "AED", amountMinor: 12_500_050 + 12_500_000 + 100, deals: 3 },
+      { currency: "INR", amountMinor: 5_000, deals: 1 },
+    ]);
+    expect(admin.body.valueLost).toEqual([{ currency: "USD", amountMinor: 4_000_000, deals: 1 }]);
+    const sales = await business("salesUae");
+    expect(sales.body).toMatchObject({ open: 1, won: 1, lost: 0, ownLeadsOnly: true, revenueWon: [{ currency: "AED", amountMinor: 12_500_000, deals: 1 }] });
+    expect((await business("adminIndia", companyId, "india")).status).toBe(404);
+    expect((await business("adminUae", indiaCompanyId)).status).toBe(404);
+  }, 60_000);
+});
+
+/**
+ * SPEC-0004-ADD-007: requirement types chosen on New Lead (required for a manual lead, optional when qualifying an enquiry).
+ */
+describe("SPEC-0004-ADD-007 requirement types on lead create", () => {
+  const tag = `ZZReq${Date.now()}`;
+  let companyId = 0;
+  const leadIds: number[] = [];
+  const enquiryIds: number[] = [];
+  async function create(body: Record<string, unknown>) {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(agent);
+    const res = await agent.post("/api/leads").query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send(body);
+    if (res.body?.lead?.id) leadIds.push(res.body.lead.id);
+    return res;
+  }
+  const body = (extra: Record<string, unknown> = {}) => ({ customerName: "Req Customer", contactPerson: "Req Contact", email: `${tag}@security-test.invalid`, phone: "1", ownerId: ctx.userIds.adminUae, companyId, ...extra });
+
+  beforeAll(async () => {
+    const p = PERSONAS.find((x) => x.key === "adminUae")!;
+    await prisma.user.update({ where: { id: ctx.userIds.adminUae }, data: { role: p.role, active: true } });
+    await syncModuleGrantsForRole(ctx.userIds.adminUae, p.role);
+    await prisma.userEntityAccess.deleteMany({ where: { userId: ctx.userIds.adminUae } });
+    for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds[code] } });
+    const company = await prisma.company.create({
+      data: { entityId: ctx.entityIds.uae, reference: `${tag}-C`, legalName: `${tag} Company`, normalizedName: `${tag} company`.toLowerCase(), country: "United Arab Emirates", ownerId: ctx.userIds.adminUae, createdBy: ctx.userIds.adminUae },
+    });
+    companyId = company.id;
+    await prisma.companyAddress.create({ data: { companyId, purpose: "business", line1: "1 Req Street", city: "Dubai", state: "Dubai", country: "United Arab Emirates", isDefault: true } });
+  });
+
+  afterAll(async () => {
+    await prisma.enquiry.deleteMany({ where: { id: { in: enquiryIds } } });
+    await prisma.activity.deleteMany({ where: { leadId: { in: leadIds } } });
+    await prisma.lead.deleteMany({ where: { id: { in: leadIds } } });
+    await prisma.companyAddress.deleteMany({ where: { companyId } });
+    await prisma.company.deleteMany({ where: { id: companyId } });
+  });
+
+  it("a manual lead needs at least one known requirement type", async () => {
+    const none = await create(body());
+    expect(none.status).toBe(400);
+    expect(none.body.field).toBe("requirementTypes");
+    expect((await create(body({ requirementTypes: [] }))).body.field).toBe("requirementTypes");
+    const bad = await create(body({ requirementTypes: ["machinery", "teleport"] }));
+    expect(bad.status).toBe(400);
+    expect(bad.body.field).toBe("requirementTypes");
+  }, 60_000);
+
+  it("types are stored once, in the fixed order, and named in the creation activity", async () => {
+    const res = await create(body({ requirementTypes: ["service", "machinery", "service"] }));
+    expect(res.status).toBe(201);
+    const stored = await prisma.lead.findUniqueOrThrow({ where: { id: res.body.lead.id } });
+    expect(JSON.parse(stored.requirementTypes)).toEqual(["machinery", "service"]);
+    const act = await prisma.activity.findFirst({ where: { leadId: stored.id }, orderBy: { id: "asc" } });
+    expect(act?.summary).toBe("Lead created. Requirements: Machinery, Service / Maintenance.");
+  }, 60_000);
+
+  it("qualifying a website enquiry still works with no types, and keeps chosen ones", async () => {
+    for (const types of [undefined, ["spares"]]) {
+      const e = await prisma.enquiry.create({ data: { entityId: ctx.entityIds.uae, sourceName: `${tag} enquiry`, rawPayload: {}, status: "new" } });
+      enquiryIds.push(e.id);
+      const res = await create(body({ enquiryId: e.id, ...(types ? { requirementTypes: types } : {}) }));
+      expect(res.status).toBe(201);
+      const stored = await prisma.lead.findUniqueOrThrow({ where: { id: res.body.lead.id } });
+      expect(JSON.parse(stored.requirementTypes)).toEqual(types ?? []);
+    }
+  }, 60_000);
 });

@@ -88,7 +88,7 @@ describe("DashboardPage", () => {
         jsonResponse(200, {
           dashboard: dashboardFixture({
             managerKpis: {
-              wonThisMonth: { current: 4, previous: 2, delta: 2 },
+              wonThisMonth: { current: 7, previous: 5, delta: 2 },
               lostThisMonth: { current: 1, previous: 3, delta: -2 },
               winRatePercent: null,
               openPipelineValue: 0,
@@ -99,12 +99,14 @@ describe("DashboardPage", () => {
       ),
     );
     render(renderWithProviders(<DashboardPage />).tree);
-    expect(await screen.findByText("4")).toBeInTheDocument();
-    expect(screen.getByText("No closed deals yet")).toBeInTheDocument();
+    expect(await screen.findByText("7")).toBeInTheDocument();
+    // SPEC-0011-ADD-001 R2: a dash in the figure slot and a short caption, so the tile never overflows.
+    expect(screen.getByText("—")).toBeInTheDocument();
+    expect(screen.getByText("No closed deals this month")).toBeInTheDocument();
     expect(screen.queryByText("0%")).not.toBeInTheDocument();
   });
 
-  it("withholds the pipeline/forecast totals entirely rather than showing an unverified approximate figure", async () => {
+  it("SPEC-0011-ADD-001 R3/R4: no pipeline figures; an Enquiries card with links to the inbox tabs", async () => {
     vi.stubGlobal(
       "fetch",
       stub(sessionUserFixture(), async () =>
@@ -117,22 +119,47 @@ describe("DashboardPage", () => {
               openPipelineValue: 284_500,
               weightedForecast: 142_300,
             },
+            enquiries: { new: 5, overdue: 2, contacted: 1, handledThisMonth: 9 },
           }),
         }),
       ),
     );
     render(renderWithProviders(<DashboardPage />).tree);
-    // Both labels stay visible — only the numbers are withheld.
-    expect(await screen.findByText("Open pipeline value")).toBeInTheDocument();
-    expect(screen.getByText("Weighted forecast")).toBeInTheDocument();
-    expect(screen.getAllByText("Unavailable").length).toBe(2);
-    expect(screen.getByText(/Currency not verified/)).toBeInTheDocument();
-    // The raw numbers must not be shown as if they were a real total, "approximate" or not.
+    expect(await screen.findByText("Enquiries")).toBeInTheDocument();
+    expect(screen.queryByText("Open Pipeline Value")).not.toBeInTheDocument();
     expect(screen.queryByText("284,500")).not.toBeInTheDocument();
-    expect(screen.queryByText("142,300")).not.toBeInTheDocument();
-    expect(screen.queryByText(/treat as an approximate figure/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/AED/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/INR/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /^New 5/ })).toHaveAttribute("href", "/enquiries?status=new");
+    expect(screen.getByRole("link", { name: /^Overdue 2/ })).toHaveAttribute("href", "/enquiries?status=new");
+    expect(screen.getByRole("link", { name: /^Contacted 1/ })).toHaveAttribute("href", "/enquiries?status=contacted");
+    expect(screen.getByRole("link", { name: /^Handled This Month 9/ })).toHaveAttribute("href", "/enquiries?status=closed");
+  });
+
+  it("SPEC-0011-ADD-001 R3: no Enquiries card when the server sends none (no Leads module)", async () => {
+    vi.stubGlobal("fetch", stub(sessionUserFixture(), async () => jsonResponse(200, { dashboard: dashboardFixture({ enquiries: null }) })));
+    render(renderWithProviders(<DashboardPage />).tree);
+    expect(await screen.findByText("Lead Distribution")).toBeInTheDocument();
+    expect(screen.queryByText("Open Inbox →")).not.toBeInTheDocument();
+  });
+
+  it("SPEC-0011-ADD-001 R1/R2: greeting with the first name and a summary; tiles open the filtered Leads list", async () => {
+    vi.stubGlobal("fetch", stub(sessionUserFixture({ name: "Thejas Dharmaraj" }), async () => jsonResponse(200, { dashboard: dashboardFixture({ overdueFollowUpsCount: 2, dueTodayFollowUpsCount: 3 }) })));
+    render(renderWithProviders(<DashboardPage />).tree);
+    expect(await screen.findByRole("heading", { name: /^Good (morning|afternoon|evening), Thejas$/ })).toBeInTheDocument();
+    expect(screen.getByTestId("dashboard-summary")).toHaveTextContent("2 follow-ups overdue · 3 due today · 2 new enquiries");
+    expect(screen.getByRole("link", { name: /Open Leads/ })).toHaveAttribute("href", "/leads");
+    expect(screen.getByRole("link", { name: /Overdue Follow-Ups/ })).toHaveAttribute("href", "/leads?followUp=overdue");
+    expect(screen.getByRole("link", { name: /Due Today/ })).toHaveAttribute("href", "/leads?followUp=due_today");
+    expect(screen.getByRole("link", { name: /Won This Month/ })).toHaveAttribute("href", "/leads?status=won");
+    expect(screen.getByRole("link", { name: /Lost This Month/ })).toHaveAttribute("href", "/leads?status=lost");
+    expect(screen.queryByRole("link", { name: /Win Rate/ })).not.toBeInTheDocument();
+  });
+
+  it("SPEC-0011-ADD-001: says Nothing due today when nothing is due; no tile links without the Leads module", async () => {
+    vi.stubGlobal("fetch", stub(sessionUserFixture({ role: "sales", modules: ["dashboard"] }), async () => jsonResponse(200, { dashboard: dashboardFixture({ overdueFollowUpsCount: 0, dueTodayFollowUpsCount: 0, enquiries: null }) })));
+    render(renderWithProviders(<DashboardPage />).tree);
+    expect(await screen.findByTestId("dashboard-summary")).toHaveTextContent("Nothing due today.");
+    expect(screen.queryByRole("link", { name: /Open Leads/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Submitted/ })).not.toBeInTheDocument();
   });
 
   it("shows the lost-deal delta's true numeric direction with favorable/unfavorable color, not a sign flip", async () => {
@@ -187,7 +214,7 @@ describe("DashboardPage", () => {
       stub(sessionUserFixture(), async () => jsonResponse(200, { dashboard: dashboardFixture({ leadsByStatus: [] }) })),
     );
     render(renderWithProviders(<DashboardPage />).tree);
-    const heading = await screen.findByText("Lead distribution");
+    const heading = await screen.findByText("Lead Distribution");
     const card = heading.closest('[data-slot="card"]');
     expect(card).not.toBeNull();
     expect(within(card as HTMLElement).getByText("No leads yet")).toBeInTheDocument();
@@ -243,12 +270,18 @@ describe("DashboardPage", () => {
     expect(await screen.findByText("Omar Al Farsi")).toBeInTheDocument();
     expect(screen.getAllByText("Contacted").length).toBeGreaterThan(0);
     // Leads screens exist now: rows open the lead, and "View all" goes to the Leads list.
-    expect(screen.getByRole("link", { name: /Gulf Precision Machinery LLC/ })).toHaveAttribute("href", "/leads/101");
-    expect(screen.getByRole("link", { name: /View all/ })).toHaveAttribute("href", "/leads");
+    // SPEC-0011-ADD-001 R5: the lead number opens the lead; the company is shown beside it.
+    expect(screen.getByRole("link", { name: "TE-20261201" })).toHaveAttribute("href", "/leads/101");
+    expect(screen.getByText("Gulf Precision Machinery LLC")).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Owner" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /View All/ })).toHaveAttribute("href", "/leads");
     // Customer requirement forms tile (fixture: 1 awaiting, 2 sent, 1 in progress, 3 submitted, 0 expired).
-    expect(screen.getByText("Customer requirement forms")).toBeInTheDocument();
+    expect(screen.getByText("Customer Requirement Forms")).toBeInTheDocument();
     expect(screen.getByText("Submitted").nextElementSibling).toHaveTextContent("3");
-    expect(screen.getByText("Awaiting link").nextElementSibling).toHaveTextContent("1");
+    expect(screen.getByText("Awaiting Link").nextElementSibling).toHaveTextContent("1");
+    // R6: each requirement tile opens the Leads list with the same rule.
+    expect(screen.getByRole("link", { name: /^Awaiting Link 1/ })).toHaveAttribute("href", "/leads?form=awaiting_link");
+    expect(screen.getByRole("link", { name: /^Submitted 3/ })).toHaveAttribute("href", "/leads?form=submitted");
   });
 
   it("shows the empty-leads state for the open-leads preview, not fabricated rows", async () => {
@@ -273,7 +306,7 @@ describe("DashboardPage", () => {
                 summary: "Discussed delivery timeline",
                 createdAt: "2026-12-10T09:30:00.000Z",
                 creator: { id: 1, name: "Admin" },
-                lead: { id: 101, customerName: "Gulf Precision Machinery LLC" },
+                lead: { id: 101, customerName: "Gulf Precision Machinery LLC", leadNumber: "TE-UAE-LD-000101", companyName: "Gulf Precision Machinery LLC" },
               },
             ],
           }),
@@ -282,8 +315,10 @@ describe("DashboardPage", () => {
     );
     render(renderWithProviders(<DashboardPage />).tree);
     expect(await screen.findByText("Discussed delivery timeline")).toBeInTheDocument();
-    expect(screen.getByText(/Gulf Precision Machinery LLC/)).toBeInTheDocument();
-    expect(screen.getByText(/Admin/)).toBeInTheDocument();
+    // R5: the lead number links to the lead, followed by company, actor and a day-month-year time.
+    expect(screen.getByRole("link", { name: "TE-UAE-LD-000101" })).toHaveAttribute("href", "/leads/101");
+    const list = screen.getByRole("list", { name: "Recent activity" });
+    expect(list).toHaveTextContent(/TE-UAE-LD-000101 · Gulf Precision Machinery LLC · Admin · 10 Dec 2026, \d{2}:\d{2}/);
   });
 
   it("marks an overdue follow-up and a due-today follow-up distinctly, without inventing new states", async () => {
@@ -310,7 +345,7 @@ describe("DashboardPage", () => {
     const overdueCompany = await screen.findByText("Overdue Co");
     const followUpsCard = overdueCompany.closest('[data-slot="card"]') as HTMLElement;
     expect(within(followUpsCard).getByText("Overdue")).toBeInTheDocument();
-    expect(within(followUpsCard).getByText("Due today")).toBeInTheDocument();
+    expect(within(followUpsCard).getByText("Due Today")).toBeInTheDocument();
   });
 
   it("re-fetches without showing the previous entity's figures when the active entity changes", async () => {

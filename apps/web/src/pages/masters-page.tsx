@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Package, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { MASTER_LIST_LABELS, type MasterListCategory, type MasterListValue, type NumberingRow } from "@testron/shared";
+import { COUNTRY_TAGGED_LISTS, MASTER_LIST_LABELS, type MasterListCategory, type MasterListValue, type NumberingRow } from "@testron/shared";
 import {
   createListValue,
   fetchCountries,
@@ -16,7 +16,7 @@ import {
   type MastersEntity,
   type ProfilePatch,
 } from "@/api/masters";
-import { Field, selectClass } from "@/components/company-fields";
+import { CountryField, Field, selectClass } from "@/components/company-fields";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeading } from "@/components/ui/card";
 import { EmptyState, LoadingState } from "@/components/ui/empty-state";
@@ -29,8 +29,8 @@ import { notify } from "@/lib/notify";
 /** SPEC-0019-ADD-001 SCR-001: Masters. Admin and Super Admin; entities and numbering are edited by Super Admin only. */
 const TABS = [
   { id: "entities", label: "Entities" },
-  { id: "company", label: "Company lists" },
-  { id: "lead", label: "Lead lists" },
+  { id: "company", label: "Company Lists" },
+  { id: "lead", label: "Lead Lists" },
   { id: "countries", label: "Countries" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -55,6 +55,7 @@ export function MastersPage() {
         <div className="grid gap-4 xl:grid-cols-2">
           <ListEditor category="industry" />
           <ListEditor category="companyClassification" />
+          <ListEditor category="registrationType" note="Each type can belong to one country; a company sees its country's types and the ones for any country." />
         </div>
       ) : null}
       {tab === "lead" ? (
@@ -93,7 +94,7 @@ function EntitiesTab() {
           <SettingsCard key={`s${entity.profile.id}-${entity.settings.version}`} entity={entity} canEdit={canEdit} />
           <NumberingCard entity={entity} canEdit={canEdit} />
           <Card>
-            <CardHeading>Countries served</CardHeading>
+            <CardHeading>Countries Served</CardHeading>
             <details className="text-table">
               <summary className="cursor-pointer">{entity.countries.length} countries route enquiries and leads to this entity</summary>
               <p className="mt-2 text-label text-muted-foreground">{entity.countries.join(", ")}</p>
@@ -106,17 +107,17 @@ function EntitiesTab() {
 }
 
 const PROFILE_FIELDS: Array<{ key: keyof ProfilePatch; label: string; long?: boolean }> = [
-  { key: "name", label: "Display name" },
-  { key: "legalName", label: "Legal name" },
+  { key: "name", label: "Display Name" },
+  { key: "legalName", label: "Legal Name" },
   { key: "address", label: "Address", long: true },
-  { key: "tradeLicense", label: "Trade licence" },
+  { key: "tradeLicense", label: "Trade Licence" },
   { key: "trnLabel", label: "Tax number label (for example TRN or GSTIN)" },
-  { key: "trn", label: "Tax number" },
+  { key: "trn", label: "Tax Number" },
   { key: "website", label: "Website" },
   { key: "email", label: "Email" },
   { key: "phone", label: "Phone" },
-  { key: "bankDetailsText", label: "Bank details", long: true },
-  { key: "standardTermsText", label: "Standard terms", long: true },
+  { key: "bankDetailsText", label: "Bank Details", long: true },
+  { key: "standardTermsText", label: "Standard Terms", long: true },
 ];
 
 function ProfileCard({ entity, canEdit }: { entity: MastersEntity; canEdit: boolean }) {
@@ -132,7 +133,7 @@ function ProfileCard({ entity, canEdit }: { entity: MastersEntity; canEdit: bool
   });
   return (
     <Card>
-      <CardHeading>Entity details</CardHeading>
+      <CardHeading>Entity Details</CardHeading>
       <p className="text-label text-muted-foreground">Code <span className="font-mono">{entity.profile.code}</span>. These details appear on documents for this entity.</p>
       <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         {PROFILE_FIELDS.map((x) => (
@@ -146,7 +147,7 @@ function ProfileCard({ entity, canEdit }: { entity: MastersEntity; canEdit: bool
             </Field>
           </div>
         ))}
-        {canEdit ? <div className="sm:col-span-2"><Button type="submit" disabled={!dirty || save.isPending}>{save.isPending ? "Saving…" : "Save details"}</Button></div> : null}
+        {canEdit ? <div className="sm:col-span-2"><Button type="submit" disabled={!dirty || save.isPending}>{save.isPending ? "Saving…" : "Save Details"}</Button></div> : null}
       </form>
     </Card>
   );
@@ -180,9 +181,9 @@ function SettingsCard({ entity, canEdit }: { entity: MastersEntity; canEdit: boo
         {s.lastChangedAt ? `Last changed ${new Date(s.lastChangedAt).toLocaleString()}${s.lastChangedBy ? ` by ${s.lastChangedBy}` : ""}.` : "Not changed yet."}
       </p>
       <form className="mt-3 grid gap-3 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-        <Field label="Base currency" htmlFor="es-cur"><Input id="es-cur" maxLength={3} disabled={!canEdit} value={f.baseCurrency} onChange={(e) => set("baseCurrency")(e.target.value.toUpperCase())} /></Field>
+        <Field label="Base Currency" htmlFor="es-cur"><Input id="es-cur" maxLength={3} disabled={!canEdit} value={f.baseCurrency} onChange={(e) => set("baseCurrency")(e.target.value.toUpperCase())} /></Field>
         <Field label="Timezone" htmlFor="es-tz"><Input id="es-tz" placeholder="Asia/Dubai" disabled={!canEdit} value={f.timezone} onChange={(e) => set("timezone")(e.target.value)} /></Field>
-        <Field label="Financial year starts" htmlFor="es-fy">
+        <Field label="Financial Year Starts" htmlFor="es-fy">
           <select id="es-fy" className={selectClass} disabled={!canEdit} value={f.financialYearStartMonth} onChange={(e) => set("financialYearStartMonth")(e.target.value)}>
             <option value="">Not set</option>
             {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
@@ -190,12 +191,12 @@ function SettingsCard({ entity, canEdit }: { entity: MastersEntity; canEdit: boo
         </Field>
         {(["defaultPaymentTerms", "defaultDeliveryTerms", "defaultWarrantyTerms"] as const).map((k) => (
           <div key={k} className="sm:col-span-3">
-            <Field label={k === "defaultPaymentTerms" ? "Default payment terms" : k === "defaultDeliveryTerms" ? "Default delivery terms" : "Default warranty terms"} htmlFor={`es-${k}`}>
+            <Field label={k === "defaultPaymentTerms" ? "Default Payment Terms" : k === "defaultDeliveryTerms" ? "Default Delivery Terms" : "Default Warranty Terms"} htmlFor={`es-${k}`}>
               <textarea id={`es-${k}`} rows={2} className={textareaClass} disabled={!canEdit} value={f[k]} onChange={(e) => set(k)(e.target.value)} />
             </Field>
           </div>
         ))}
-        {canEdit ? <div className="sm:col-span-3"><Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save settings"}</Button></div> : null}
+        {canEdit ? <div className="sm:col-span-3"><Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save Settings"}</Button></div> : null}
       </form>
     </Card>
   );
@@ -209,7 +210,7 @@ function NumberingCard({ entity, canEdit }: { entity: MastersEntity; canEdit: bo
       <p className="text-label text-muted-foreground">A change applies to new numbers only. Numbers already given never change. Lead and quotation numbers are not configurable yet.</p>
       <div className="overflow-x-auto">
         <table className="mt-2 w-full text-left text-table">
-          <thead className="text-label text-muted-foreground"><tr><th className="py-1 pr-3">Document</th><th className="pr-3">Next number</th><th className="pr-3">Version</th><th /></tr></thead>
+          <thead className="text-label text-muted-foreground"><tr><th className="py-1 pr-3">Document</th><th className="pr-3">Next Number</th><th className="pr-3">Version</th><th /></tr></thead>
           <tbody>
             {entity.numbering.map((n) => (
               editing === n.documentType ? (
@@ -271,13 +272,15 @@ export function ListEditor({ category, note }: { category: MasterListCategory; n
   const key = ["master-list", category, "all"];
   const q = useQuery({ queryKey: key, queryFn: ({ signal }) => fetchListValues(category, true, signal) });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["master-list", category] });
+  const tagged = COUNTRY_TAGGED_LISTS.includes(category);
   const [label, setLabel] = useState("");
+  const [country, setCountry] = useState("");
   const [renaming, setRenaming] = useState<{ code: string; label: string } | null>(null);
   const values = q.data?.values ?? [];
 
   const add = useMutation({
-    mutationFn: () => createListValue(category, { code: codeFrom(label), label: label.trim(), sortOrder: ((values.at(-1)?.sortOrder ?? 0) + 10) }),
-    onSuccess: () => { setLabel(""); notify.success("Value added"); refresh(); },
+    mutationFn: () => createListValue(category, { code, label: label.trim(), sortOrder: ((values.at(-1)?.sortOrder ?? 0) + 10), ...(tagged ? { country } : {}) }),
+    onSuccess: () => { setLabel(""); setCountry(""); notify.success("Value added"); refresh(); },
     onError: (e) => notify.error("Could not add", errorText(e)),
   });
   const patch = useMutation({
@@ -300,7 +303,8 @@ export function ListEditor({ category, note }: { category: MasterListCategory; n
     }
     refresh();
   };
-  const code = codeFrom(label);
+  // SPEC-0019-ADD-002: a country-tagged code starts with the country, so "VAT No" can exist for two countries.
+  const code = codeFrom(tagged && country.trim() ? `${country} ${label}` : label);
 
   return (
     <Card>
@@ -318,7 +322,7 @@ export function ListEditor({ category, note }: { category: MasterListCategory; n
                 </form>
               ) : (
                 <>
-                  <span className={`flex-1 text-table ${v.active ? "" : "text-muted-foreground line-through"}`}>{v.label}</span>
+                  <span className={`flex-1 text-table ${v.active ? "" : "text-muted-foreground line-through"}`}>{v.label}{tagged ? <span className="ml-2 text-label text-muted-foreground">{v.country || "Any country"}</span> : null}</span>
                   {!v.active ? <StatusBadge tone="neutral">Retired</StatusBadge> : null}
                   {canEdit ? (
                     <span className="flex items-center gap-1">
@@ -337,7 +341,8 @@ export function ListEditor({ category, note }: { category: MasterListCategory; n
       )}
       {canEdit ? (
         <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); add.mutate(); }}>
-          <Field label="Add a value" htmlFor={`add-${category}`}><Input id={`add-${category}`} className="w-64" value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
+          <Field label="Add a Value" htmlFor={`add-${category}`}><Input id={`add-${category}`} className="w-64" value={label} onChange={(e) => setLabel(e.target.value)} /></Field>
+          {tagged ? <div className="w-64"><CountryField id={`add-${category}-country`} label="Country (blank = any)" value={country} onChange={setCountry} /></div> : null}
           <Button type="submit" disabled={code.length < 2 || add.isPending}>Add</Button>
           {code.length >= 2 && values.some((v) => v.code === code) ? <span className="text-label text-danger-foreground">That value already exists.</span> : null}
         </form>
@@ -357,7 +362,7 @@ function CountriesTab() {
   return (
     <div className="grid items-start gap-4 xl:grid-cols-2">
       <Card>
-        <CardHeading>Country list</CardHeading>
+        <CardHeading>Country List</CardHeading>
         <p className="text-label text-muted-foreground">The fixed list used on companies and leads. The entity decides which office handles enquiries and leads from that country.</p>
         <div className="relative mt-2 w-72">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
@@ -373,7 +378,7 @@ function CountriesTab() {
         </div>
       </Card>
       <Card>
-        <CardHeading>Records to correct</CardHeading>
+        <CardHeading>Records to Correct</CardHeading>
         <p className="text-label text-muted-foreground">Companies, leads and enquiries whose country is not in the list. Nothing is changed automatically: open the record and choose the country. A lead takes its country from its company.</p>
         {mismatches.isLoading ? <LoadingState label="Checking…" /> : (mismatches.data?.mismatches.length ?? 0) === 0 ? (
           <p className="mt-2 text-table">All records use a country from the list.</p>

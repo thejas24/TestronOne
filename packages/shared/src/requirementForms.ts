@@ -15,8 +15,8 @@ export type RequirementType = (typeof REQUIREMENT_TYPES)[number];
 export const REQUIREMENT_TYPE_LABELS: Record<RequirementType, string> = {
   machinery: "Machinery",
   spares: "Spares",
-  process_rd: "Process Development & R&D",
-  service: "Service",
+  process_rd: "Process Development",
+  service: "Service / Maintenance",
 };
 
 export function isRequirementType(value: string): value is RequirementType {
@@ -1000,7 +1000,7 @@ const PROCESS_RD: RequirementFormDef = {
   type: "process_rd",
   code: "TE-QF-005",
   revision: "00",
-  title: "Process Development & R&D Requirements",
+  title: "Process Development Requirements",
   sections: [
     section("s01", "01 Customer & company information", CUSTOMER),
     section("s02", "02 Project objectives & confidentiality", `
@@ -1346,6 +1346,35 @@ export type FormPrefillSource = {
   address: string;
   country: string;
 };
+
+/**
+ * SPEC-0004-ADD-004: the questions whose answer differs between `base` (what the screen last
+ * loaded or saved) and `next` (what is on screen now). A repeatable section ("@id") counts as one
+ * answer. Types with no change are left out, so the result can be sent as a partial save.
+ */
+export function changedAnswers(base: RequirementAnswers, next: RequirementAnswers): RequirementAnswers {
+  const out: RequirementAnswers = {};
+  for (const [type, answers] of Object.entries(next) as Array<[RequirementType, TypeAnswers | undefined]>) {
+    if (!answers) continue;
+    const before = base[type] ?? {};
+    const changed: TypeAnswers = {};
+    for (const [key, value] of Object.entries(answers)) {
+      if (JSON.stringify(before[key]) !== JSON.stringify(value)) changed[key] = value;
+    }
+    if (Object.keys(changed).length > 0) out[type] = changed;
+  }
+  return out;
+}
+
+/** SPEC-0004-ADD-004: apply a partial save question by question; answers not sent are kept. */
+export function mergeAnswers(stored: RequirementAnswers, incoming: RequirementAnswers): RequirementAnswers {
+  const out: RequirementAnswers = { ...stored };
+  for (const [type, answers] of Object.entries(incoming) as Array<[RequirementType, TypeAnswers | undefined]>) {
+    if (!answers) continue;
+    out[type] = { ...(stored[type] ?? {}), ...answers };
+  }
+  return out;
+}
 
 /** Section 01 pre-fill from the lead and its company. Answers stay editable; nothing is written back. */
 export function prefillAnswers(type: RequirementType, source: FormPrefillSource): TypeAnswers {

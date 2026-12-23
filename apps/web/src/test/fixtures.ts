@@ -26,6 +26,8 @@ export function leadFixture(overrides: Partial<Lead> = {}): Lead {
     followUpTimezone: null,
     lostReason: null,
     lostReasonNotes: null,
+    dealValueMinor: null,
+    dealCurrency: null,
     source: "",
     createdAt: "2026-12-01T00:00:00.000Z",
     updatedAt: "2026-12-01T00:00:00.000Z",
@@ -72,6 +74,7 @@ export function dashboardFixture(overrides: Partial<DashboardStats> = {}): Dashb
       weightedForecast: 25000,
     },
     requirementForms: { awaitingLink: 1, sent: 2, inProgress: 1, submitted: 3, expired: 0 },
+    enquiries: { new: 2, overdue: 1, contacted: 1, handledThisMonth: 4 },
     ...overrides,
   };
 }

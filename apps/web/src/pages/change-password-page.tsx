@@ -122,7 +122,7 @@ export function ChangePasswordPage() {
       <div className="rounded-lg border border-border bg-card p-8">
         <BrandHeader />
         <h2 className="mt-5 text-section-heading font-section text-foreground">
-          {forced ? "Choose a new password" : "Change your password"}
+          {forced ? "Choose a New Password" : "Change Your Password"}
         </h2>
         {forced ? (
           <p className="mt-1 text-table font-table text-muted-foreground">You must set a new password before continuing.</p>
@@ -139,9 +139,9 @@ export function ChangePasswordPage() {
           </div>
         ) : (
           <form className="mt-4 space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
-            <PasswordField id="currentPassword" label="Current password" autoComplete="current-password" error={errors.currentPassword?.message} register={register} />
-            <PasswordField id="newPassword" label="New password" autoComplete="new-password" error={errors.newPassword?.message} register={register} />
-            <PasswordField id="newPasswordConfirm" label="Confirm new password" autoComplete="new-password" error={errors.newPasswordConfirm?.message} register={register} />
+            <PasswordField id="currentPassword" label="Current Password" autoComplete="current-password" error={errors.currentPassword?.message} register={register} />
+            <PasswordField id="newPassword" label="New Password" autoComplete="new-password" error={errors.newPassword?.message} register={register} />
+            <PasswordField id="newPasswordConfirm" label="Confirm New Password" autoComplete="new-password" error={errors.newPasswordConfirm?.message} register={register} />
 
             {apiError ? (
               <p role="alert" className="rounded-md bg-danger-surface px-3 py-2 text-sm text-danger-foreground">
@@ -156,7 +156,7 @@ export function ChangePasswordPage() {
                 </Button>
               ) : null}
               <Button type="submit" className="flex-1" disabled={isSubmitting}>
-                {isSubmitting ? "Saving…" : "Save password"}
+                {isSubmitting ? "Saving…" : "Save Password"}
               </Button>
             </div>
           </form>

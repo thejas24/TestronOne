@@ -3,7 +3,7 @@ import { LOST_REASON_LABELS, findCountry, isLostReason } from "@testron/shared";
 import { MutationAuthorizationError } from "./mutationAuthorization.js";
 
 /** SPEC-0017 Rule 016: the only categories this slice manages. Organisation-wide (entityId null). */
-export const COMPANY_MASTER_CATEGORIES = ["industry", "companyClassification"] as const;
+export const COMPANY_MASTER_CATEGORIES = ["industry", "companyClassification", "registrationType"] as const;
 export type CompanyMasterCategory = (typeof COMPANY_MASTER_CATEGORIES)[number];
 
 export function isCompanyMasterCategory(value: string): value is CompanyMasterCategory {
@@ -29,7 +29,7 @@ export async function assertMasterCode(
   const rows = await tx.masterList.findMany({ where: { category, entityId: null }, select: { code: true, active: true } });
   if (rows.length === 0) return;
   if (!rows.some((row) => row.active && row.code === value)) {
-    throw new MutationAuthorizationError(`"${value}" is not an active ${category === "industry" ? "industry" : "classification"} value`, 400, field);
+    throw new MutationAuthorizationError(`"${value}" is not an active ${category === "industry" ? "industry" : category === "registrationType" ? "registration type" : "classification"} value`, 400, field);
   }
 }
 

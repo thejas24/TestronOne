@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, Search, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { LEAD_STATUSES, LEAD_STATUS_LABELS, REQUIREMENT_TYPES, REQUIREMENT_TYPE_LABELS } from "@testron/shared";
+import { LEAD_FORM_FILTERS, LEAD_FORM_FILTER_LABELS, LEAD_STATUSES, LEAD_STATUS_LABELS, REQUIREMENT_TYPES, REQUIREMENT_TYPE_LABELS } from "@testron/shared";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { LEAD_STATUS_TONE } from "@/lib/lead-status-tone";
 import { ApiError } from "@/api/errors";
@@ -29,64 +29,87 @@ function useDebounced<T>(value: T, ms = 300) {
 export function LeadsPage() {
   const { activeEntityId, user } = useSession();
   const navigate = useNavigate();
+  // SPEC-0004-ADD-005: filters live in the address, so dashboard links, back and reload keep the view.
   const [params, setParams] = useSearchParams();
-  const companyId = Number(params.get("companyId")) || undefined;
-  const [search, setSearch] = useState("");
+  const get = (k: string) => params.get(k) ?? "";
+  const update = (patch: Record<string, string | null>) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    for (const [k, v] of Object.entries(patch)) { if (v) next.set(k, v); else next.delete(k); }
+    if (!("page" in patch)) next.delete("page");
+    return next;
+  }, { replace: true });
+  const companyId = Number(get("companyId")) || undefined;
+  const status = get("status");
+  const ownerId = get("ownerId");
+  const requirementType = get("requirementType");
+  const source = get("source");
+  const followUp = get("followUp");
+  const form = get("form");
+  const page = Math.max(Number(get("page")) || 1, 1);
+  const [search, setSearch] = useState(get("q"));
   const narrow = useNarrowScreen();
-  const [status, setStatus] = useState("");
-  const [ownerId, setOwnerId] = useState("");
-  const [requirementType, setRequirementType] = useState("");
-  const [source, setSource] = useState("");
   const sources = useMasterValues("leadSource", true) ?? [];
-  const [page, setPage] = useState(1);
   const term = useDebounced(search);
+  useEffect(() => { if (term.trim() !== get("q")) update({ q: term.trim() || null }); }, [term]); // eslint-disable-line react-hooks/exhaustive-deps
+  const setPage = (p: number) => update({ page: p > 1 ? String(p) : null });
+  const anyFilter = !!(term || status || ownerId || requirementType || source || followUp || form || companyId);
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
   const owners = useQuery({ queryKey: ["lead-owners", activeEntityId], queryFn: ({ signal }) => fetchLeadOwners(activeEntityId!, signal), enabled: activeEntityId !== undefined && isAdmin });
   const list = useQuery({
-    queryKey: ["leads", activeEntityId, term, status, ownerId, requirementType, source, companyId, page],
-    queryFn: ({ signal }) => fetchLeads(activeEntityId!, { search: term, status, ownerId, requirementType, source, companyId, page }, signal),
+    queryKey: ["leads", activeEntityId, term, status, ownerId, requirementType, source, companyId, followUp, form, page],
+    queryFn: ({ signal }) => fetchLeads(activeEntityId!, { search: term, status, ownerId, requirementType, source, companyId, followUp, form, page, timezone: followUp ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined }, signal),
     enabled: activeEntityId !== undefined,
   });
   const pages = list.data ? Math.max(Math.ceil(list.data.total / list.data.perPage), 1) : 1;
-  const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeading
         title="Leads"
         description="Every lead belongs to one company. Company details are changed on the company."
-        actions={<Button onClick={() => navigate(NEW_LEAD_PATH)}><Plus className="h-4 w-4" aria-hidden="true" />New lead</Button>}
+        actions={<Button onClick={() => navigate(NEW_LEAD_PATH)}><Plus className="h-4 w-4" aria-hidden="true" />New Lead</Button>}
       />
       <div className="flex flex-wrap items-end gap-3">
         <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-          <Input aria-label="Search leads" placeholder="Lead, company or contact" className="pl-8" value={search} onChange={(e) => reset(setSearch)(e.target.value)} />
+          <Input aria-label="Search leads" placeholder="Lead, company or contact" className="pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <select aria-label="Status" className={selectClass} value={status} onChange={(e) => reset(setStatus)(e.target.value)}>
-          <option value="">All statuses</option>
+        <select aria-label="Status" className={selectClass} value={status} onChange={(e) => update({ status: e.target.value || null })}>
+          <option value="">All Statuses</option>
           {LEAD_STATUSES.map((s) => <option key={s} value={s}>{LEAD_STATUS_LABELS[s]}</option>)}
         </select>
-        <select aria-label="Requirement type" className={selectClass} value={requirementType} onChange={(e) => reset(setRequirementType)(e.target.value)}>
-          <option value="">All requirements</option>
+        <select aria-label="Requirement type" className={selectClass} value={requirementType} onChange={(e) => update({ requirementType: e.target.value || null })}>
+          <option value="">All Requirements</option>
           {REQUIREMENT_TYPES.map((t) => <option key={t} value={t}>{REQUIREMENT_TYPE_LABELS[t]}</option>)}
         </select>
-        <select aria-label="Lead source" className={selectClass} value={source} onChange={(e) => reset(setSource)(e.target.value)}>
-          <option value="">All sources</option>
+        <select aria-label="Lead source" className={selectClass} value={source} onChange={(e) => update({ source: e.target.value || null })}>
+          <option value="">All Sources</option>
           {sources.map((v) => <option key={v.code} value={v.code}>{v.active ? v.label : `${v.label} (retired)`}</option>)}
         </select>
         {isAdmin ? (
-          <select aria-label="Owner" className={selectClass} value={ownerId} onChange={(e) => reset(setOwnerId)(e.target.value)}>
-            <option value="">All owners</option>
+          <select aria-label="Owner" className={selectClass} value={ownerId} onChange={(e) => update({ ownerId: e.target.value || null })}>
+            <option value="">All Owners</option>
             {(owners.data?.owners ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
         ) : null}
-        {companyId ? <Button variant="secondary" size="sm" onClick={() => { setParams({}); setPage(1); }}>Clear company filter</Button> : null}
+        <select aria-label="Follow-up" className={selectClass} value={followUp} onChange={(e) => update({ followUp: e.target.value || null })}>
+          <option value="">All Follow-Ups</option>
+          <option value="overdue">Overdue</option>
+          <option value="due_today">Due Today</option>
+          <option value="upcoming">Upcoming</option>
+        </select>
+        <select aria-label="Requirement form" className={selectClass} value={form} onChange={(e) => update({ form: e.target.value || null })}>
+          <option value="">All Requirement Forms</option>
+          {LEAD_FORM_FILTERS.map((f) => <option key={f} value={f}>{LEAD_FORM_FILTER_LABELS[f]}</option>)}
+        </select>
+        {companyId ? <Button variant="secondary" size="sm" onClick={() => update({ companyId: null })}>Clear Company Filter</Button> : null}
+        {anyFilter ? <Button variant="ghost" size="sm" onClick={() => { setSearch(""); setParams({}, { replace: true }); }}>Clear Filters</Button> : null}
       </div>
 
       {list.isLoading ? <LoadingState label="Loading leads…" /> : null}
       {list.isError ? <p role="alert" className="text-danger-foreground">Could not load leads. {list.error instanceof ApiError ? list.error.message : ""}</p> : null}
       {list.data && list.data.leads.length === 0 ? (
-        <EmptyState icon={Users} title="No leads found" description={term || status || ownerId || requirementType || source || companyId ? "Nothing matches the filters." : "Create the first lead from a company."} />
+        <EmptyState icon={Users} title="No leads found" description={anyFilter ? "Nothing matches the filters." : "Create the first lead from a company."} />
       ) : null}
       {list.data && list.data.leads.length > 0 ? (
         <>

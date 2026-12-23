@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { REQUIREMENT_TYPES, REQUIREMENT_TYPE_LABELS, type RequirementType } from "@testron/shared";
+import { REQUIREMENT_TYPE_ICONS } from "@/components/requirement-form/type-icons";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ApiError } from "@/api/errors";
 import { fetchEnquiry } from "@/api/enquiries";
@@ -29,6 +31,10 @@ export function NewLeadPage() {
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
   const [f, setF] = useState({ customerName: "", contactPerson: "", contactPersonDesignation: "", email: "", phone: "", reference: "", notes: "", ownerId: "", source: "" });
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // SPEC-0004-ADD-007: requirement types chosen now; required for a manual lead, optional when qualifying an enquiry.
+  const [types, setTypes] = useState<RequirementType[]>([]);
+  const toggleType = (t: RequirementType) => setTypes((now) => (now.includes(t) ? now.filter((x) => x !== t) : REQUIREMENT_TYPES.filter((x) => x === t || now.includes(x))));
+  const typesMissing = !enquiryId && types.length === 0;
   const prefilled = useRef(false);
   useEffect(() => {
     const e = enquiry.data?.enquiry;
@@ -60,6 +66,7 @@ export function NewLeadPage() {
     mutationFn: () => createLead(activeEntityId!, {
       companyId, ...(enquiryId ? { enquiryId } : {}), customerName: f.customerName, contactPerson: f.contactPerson, contactPersonDesignation: f.contactPersonDesignation,
       email: f.email, phone: f.phone, reference: f.reference, notes: f.notes || null, ...(enquiryId ? {} : { source: f.source }), ...(isAdmin ? { ownerId: Number(f.ownerId) } : {}),
+      requirementTypes: types,
     }),
     onSuccess: ({ lead }) => { notify.success("Lead created", lead.leadNumber); void qc.invalidateQueries({ queryKey: ["enquiries"] }); void qc.invalidateQueries({ queryKey: ["enquiry-count"] }); navigate(enquiryId ? `/leads/${lead.id}` : `/companies/${companyId}`); },
     onError: (e) => {
@@ -69,13 +76,14 @@ export function NewLeadPage() {
   });
 
   const c = company.data?.company;
-  const missingAddress = !!c && (!c.address || !c.address.line1 || !c.address.city || !c.address.state || !c.country);
+  // SPEC-0004-ADD-008: the address is checked when a quotation is made, not here; a note only.
+  const missingAddress = !!c && (!c.address || !c.address.line1 || !c.address.city || !c.address.state);
   const pick = (item: { id: number }) => { setCompanyId(item.id); setErrors({}); };
 
   return (
     <div className="flex max-w-3xl flex-col gap-4">
-      <PageHeading title="New lead" description="Every lead belongs to a company. Choose it first; its details are copied into the lead." />
-      {enquiry.data ? <p role="status" className="rounded-md border border-info-border/40 bg-info-surface p-3 text-table text-info-foreground">Qualifying website enquiry from {enquiry.data.enquiry.sourceName} ({enquiry.data.enquiry.sourceCompanyName}). Creating this lead closes the enquiry. <Link className="underline" to={`/enquiries/${enquiryId}`}>View enquiry</Link></p> : null}
+      <PageHeading title="New Lead" description="Every lead belongs to a company. Choose it first; its details are copied into the lead." />
+      {enquiry.data ? <p role="status" className="rounded-md border border-info-border/40 bg-info-surface p-3 text-table text-info-foreground">Qualifying website enquiry from {enquiry.data.enquiry.sourceName} ({enquiry.data.enquiry.sourceCompanyName}). Creating this lead closes the enquiry. <Link className="underline" to={`/enquiries/${enquiryId}`}>View Enquiry</Link></p> : null}
 
       {!companyId ? (
         <Card>
@@ -85,7 +93,7 @@ export function NewLeadPage() {
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
               <Input aria-label="Search companies" placeholder="Search by name or reference" className="pl-8" value={term} onChange={(e) => setTerm(e.target.value)} />
             </div>
-            <Button variant="secondary" onClick={() => setCreatingCompany(true)}><Building2 className="h-4 w-4" aria-hidden="true" />New company</Button>
+            <Button variant="secondary" onClick={() => setCreatingCompany(true)}><Building2 className="h-4 w-4" aria-hidden="true" />New Company</Button>
           </div>
           {search.data ? (
             search.data.items.length ? (
@@ -104,9 +112,9 @@ export function NewLeadPage() {
             <div className="mt-2 text-table">
               <p className="font-medium">{c.legalName} <span className="font-mono text-label text-muted-foreground">{c.reference}</span></p>
               <p className="text-muted-foreground">{c.country}{c.address?.city ? ` · ${c.address.city}` : ""}{c.website ? ` · ${c.website}` : ""}</p>
-              <p className="mt-1 flex gap-3"><Link className="text-primary underline" to={`/companies/${c.id}`}>Open company</Link><button type="button" className="text-primary underline" onClick={() => setCompanyId(null)}>Change company</button></p>
+              <p className="mt-1 flex gap-3"><Link className="text-primary underline" to={`/companies/${c.id}`}>Open Company</Link><button type="button" className="text-primary underline" onClick={() => setCompanyId(null)}>Change Company</button></p>
               {c.archivedAt ? <p role="alert" className="mt-2 text-danger-foreground">This company is archived and cannot receive new leads.</p> : null}
-              {missingAddress && !c.archivedAt ? <p role="alert" className="mt-2 text-warning-foreground">This company has no complete address yet. <Link className="underline" to={`/companies/${c.id}`}>Add the address on the company</Link>, then come back, so it can be copied into the lead.</p> : null}
+              {missingAddress && !c.archivedAt ? <p className="mt-2 text-label text-muted-foreground">No address on this company yet. That is fine for now; the address and tax numbers are checked when a quotation is made.</p> : null}
             </div>
           ) : <p className="mt-2 text-table text-muted-foreground">{company.isError ? "Company not found in this entity." : "Loading…"}</p>}
           {open.data && open.data.openLeadsUnderCompanyTotal > 0 ? (
@@ -122,12 +130,12 @@ export function NewLeadPage() {
         <Card>
           <CardHeading>2. Lead details</CardHeading>
           <form className="mt-2 grid grid-cols-2 gap-3" onSubmit={(e) => { e.preventDefault(); setErrors({}); create.mutate(); }}>
-            <Field label="Customer name" htmlFor="l-customer" error={errors.customerName}><Input id="l-customer" required value={f.customerName} onChange={(e) => set("customerName")(e.target.value)} /></Field>
-            <Field label="Contact person" htmlFor="l-contact" error={errors.contactPerson}><Input id="l-contact" required value={f.contactPerson} onChange={(e) => set("contactPerson")(e.target.value)} /></Field>
+            <Field label="Customer Name" htmlFor="l-customer" error={errors.customerName}><Input id="l-customer" required value={f.customerName} onChange={(e) => set("customerName")(e.target.value)} /></Field>
+            <Field label="Contact Person" htmlFor="l-contact" error={errors.contactPerson}><Input id="l-contact" required value={f.contactPerson} onChange={(e) => set("contactPerson")(e.target.value)} /></Field>
             <Field label="Designation" htmlFor="l-desig"><Input id="l-desig" value={f.contactPersonDesignation} onChange={(e) => set("contactPersonDesignation")(e.target.value)} /></Field>
             <Field label="Email" htmlFor="l-email" error={errors.email}><Input id="l-email" type="email" required value={f.email} onChange={(e) => set("email")(e.target.value)} /></Field>
             <Field label="Phone" htmlFor="l-phone" error={errors.phone}><Input id="l-phone" required value={f.phone} onChange={(e) => set("phone")(e.target.value)} /></Field>
-            {enquiryId ? null : <MasterSelect id="l-source" label="Lead source" category="leadSource" value={f.source} onChange={set("source")} />}
+            {enquiryId ? null : <MasterSelect id="l-source" label="Lead Source" category="leadSource" value={f.source} onChange={set("source")} />}
             <Field label="Reference" htmlFor="l-ref"><Input id="l-ref" value={f.reference} onChange={(e) => set("reference")(e.target.value)} /></Field>
             {isAdmin ? (
               <Field label="Owner" htmlFor="l-owner" error={errors.ownerId}>
@@ -137,11 +145,25 @@ export function NewLeadPage() {
                 </select>
               </Field>
             ) : null}
+            <fieldset className="col-span-2 flex flex-col gap-2" aria-describedby={errors.requirementTypes ? "l-types-error" : undefined}>
+              <legend className="text-label font-medium">Requirements {enquiryId ? <span className="font-normal text-muted-foreground">(optional)</span> : <span className="font-normal text-muted-foreground">(choose at least one)</span>}</legend>
+              <div className="flex flex-wrap gap-2">
+                {REQUIREMENT_TYPES.map((t) => (
+                  <label key={t} className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-table transition-colors ${types.includes(t) ? "border-primary bg-primary/10" : "border-border hover:bg-accent"}`}>
+                    <input type="checkbox" className="size-4 accent-primary" checked={types.includes(t)} onChange={() => { toggleType(t); setErrors((e) => ({ ...e, requirementTypes: "" })); }} />
+                    {(() => { const Icon = REQUIREMENT_TYPE_ICONS[t]; return <Icon className={`size-4 ${types.includes(t) ? "text-primary" : "text-muted-foreground"}`} aria-hidden />; })()}
+                    {REQUIREMENT_TYPE_LABELS[t]}
+                  </label>
+                ))}
+              </div>
+              <p className="text-label text-muted-foreground">The form link, PDF and answers are handled on the lead page after it is created.</p>
+              {errors.requirementTypes ? <p id="l-types-error" role="alert" className="text-label text-danger-foreground">{errors.requirementTypes}</p> : null}
+            </fieldset>
             <div className="col-span-2"><Field label="Notes" htmlFor="l-notes"><textarea id="l-notes" rows={3} className={`${selectClass} h-auto py-2`} value={f.notes} onChange={(e) => set("notes")(e.target.value)} /></Field></div>
             {errors.companyAddress || errors.city || errors.state || errors.country || errors.companyId ? <p role="alert" className="col-span-2 text-danger-foreground">{errors.companyAddress ?? errors.city ?? errors.state ?? errors.country ?? errors.companyId}</p> : null}
             <div className="col-span-2 flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => navigate(-1)}>Cancel</Button>
-              <Button type="submit" disabled={create.isPending || missingAddress}>{create.isPending ? "Creating…" : "Create lead"}</Button>
+              <Button type="submit" disabled={create.isPending || typesMissing}>{create.isPending ? "Creating…" : "Create Lead"}</Button>
             </div>
           </form>
         </Card>

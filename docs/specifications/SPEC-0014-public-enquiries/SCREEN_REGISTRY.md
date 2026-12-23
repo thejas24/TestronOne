@@ -87,6 +87,10 @@ Owner decisions: single "Mark contacted" action (details go to the lead Activity
 - Evidence: security 213/213 (1 new covering scope, assignee eligibility, one-way contacted, activity carry-over, enquiry never in the Leads list before qualifying), web 115/115, typecheck and build clean.
 - Not built: dashboard count of New enquiries, repeat-enquiry link to an existing lead, CSV import with matching, notification email to the assignee.
 
+### SPEC-0014-ADD-003: Enquiries tab kept in the address (APPROVED by owner 2026-12-23 with SPEC-0011-ADD-001; IMPLEMENTED CHG-000039, not committed)
+
+The Enquiries page reads and keeps its status tab in the address (?status=new|open|contacted|closed|all), so the dashboard Enquiries card opens the matching tab. No API change.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -96,6 +100,7 @@ Owner decisions: single "Mark contacted" action (details go to the lead Activity
 |CHG-000003|2026-12-22 / Claude|SPEC-0014 backend, frontend, schema, tests|Enquiry Inbox built: /api/enquiries, enquiryId on lead create, Enquiry handler columns, /enquiries screens and sidebar badge|See implementation note|ADD-001 approved|Unreleased|
 |CHG-000004|2026-12-22 / Claude|SPEC-0014 backend, frontend, schema, tests|Contact step, assignee, overdue, prefilled create-company from enquiry|See ADD-002 note|ADD-002 approved via plan|Unreleased|
 |CHG-000034|2026-12-23 / Claude|Enquiry detail actions|Review fix: the Mark contacted / Qualify / Reject buttons wrap on phones (Reject was cut off).|Security 247/247, web 139/139, API unit 53/53, typechecks, web build and spec check pass; checked in Chrome at 390 px as test Sales and Admin users|Owner review 2026-12-23: "yes fix all with your recommendations"|Committed dc5fa23|
+|CHG-000039|2026-12-23 / Claude|Enquiries list screen; dashboard enquiry counts|Status tab read from and written to `?status=` (default open) so dashboard tiles open the right tab; the 2-day overdue rule moved to shared (ENQUIRY_OVERDUE_DAYS) so the dashboard and Inbox agree|enquiries-page.tsx, api/enquiries.ts, shared index.ts, enquiries-pages.test.tsx; Security 263/263 (4 new), web 156/156, API unit 57/57, typechecks, web build and spec check pass; browser-checked at 1440, 1024 and 390 px as Super Admin and test Sales|ADD-003 approved by owner 2026-12-23 with SPEC-0011-ADD-001|Unreleased|
 
 ## Versions and acceptance
 

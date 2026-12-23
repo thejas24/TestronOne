@@ -35,7 +35,7 @@ export function EnquiryDetailPage() {
   });
   const detail = useQuery({ queryKey: ["enquiry", id], queryFn: ({ signal }) => fetchEnquiry(activeEntityId!, id, signal), enabled: activeEntityId !== undefined && Number.isInteger(id) });
   if (detail.isLoading) return <LoadingState label="Loading enquiry…" />;
-  if (detail.isError || !detail.data) return <EmptyState title="Enquiry not found" description="It may belong to another entity." action={<Link className="text-primary underline" to="/enquiries">Back to enquiries</Link>} />;
+  if (detail.isError || !detail.data) return <EmptyState title="Enquiry not found" description="It may belong to another entity." action={<Link className="text-primary underline" to="/enquiries">Back to Enquiries</Link>} />;
   const { enquiry: e, suggestions } = detail.data;
   const isNew = e.status === "new" || e.status === "contacted";
   const leadLink = (companyId?: number) => `${NEW_LEAD_PATH}?enquiryId=${e.id}${companyId ? `&companyId=${companyId}` : ""}`;
@@ -44,7 +44,7 @@ export function EnquiryDetailPage() {
       <PageHeading
         title={e.sourceName || "Enquiry"}
         description={`Received ${new Date(e.submittedAt).toLocaleString()}`}
-        actions={isNew ? <div className="flex flex-wrap gap-2">{e.status === "new" ? <Button variant="secondary" onClick={() => setContacting(true)}>Mark contacted</Button> : null}<Button asChild><Link to={leadLink()}>Qualify into a lead</Link></Button><Button variant="secondary" onClick={() => setRejecting(true)}>Reject</Button></div> : <StatusBadge tone={e.status === "qualified" ? "success" : "neutral"}>{e.status === "qualified" ? "Qualified" : "Rejected"}</StatusBadge>}
+        actions={isNew ? <div className="flex flex-wrap gap-2">{e.status === "new" ? <Button variant="secondary" onClick={() => setContacting(true)}>Mark Contacted</Button> : null}<Button asChild><Link to={leadLink()}>Qualify into a Lead</Link></Button><Button variant="secondary" onClick={() => setRejecting(true)}>Reject</Button></div> : <StatusBadge tone={e.status === "qualified" ? "success" : "neutral"}>{e.status === "qualified" ? "Qualified" : "Rejected"}</StatusBadge>}
       />
       {isNew ? (
         <div className="flex flex-wrap items-center gap-3 text-table">
@@ -59,30 +59,30 @@ export function EnquiryDetailPage() {
               </select>
             ) : <strong>{e.assignedToName ?? "Unassigned"}</strong>}
           </label>
-          {!isAdmin && e.assignedTo !== user?.id ? <Button size="sm" variant="secondary" disabled={assign.isPending} onClick={() => assign.mutate(user!.id)}>Assign to me</Button> : null}
+          {!isAdmin && e.assignedTo !== user?.id ? <Button size="sm" variant="secondary" disabled={assign.isPending} onClick={() => assign.mutate(user!.id)}>Assign to Me</Button> : null}
         </div>
       ) : null}
       {!isNew ? (
         <p className="text-table text-muted-foreground">
-          {e.status === "qualified" ? <>Qualified by {e.handledByName ?? "someone"} on {e.handledAt ? new Date(e.handledAt).toLocaleString() : ""}. {e.qualifiedLeadId ? <Link className="text-primary underline" to={`/leads/${e.qualifiedLeadId}`}>Open the lead</Link> : null}</> : <>Rejected by {e.handledByName ?? "someone"} on {e.handledAt ? new Date(e.handledAt).toLocaleString() : ""}. Reason: {e.closeReason}</>}
+          {e.status === "qualified" ? <>Qualified by {e.handledByName ?? "someone"} on {e.handledAt ? new Date(e.handledAt).toLocaleString() : ""}. {e.qualifiedLeadId ? <Link className="text-primary underline" to={`/leads/${e.qualifiedLeadId}`}>Open the Lead</Link> : null}</> : <>Rejected by {e.handledByName ?? "someone"} on {e.handledAt ? new Date(e.handledAt).toLocaleString() : ""}. Reason: {e.closeReason}</>}
         </p>
       ) : null}
       <Card>
-        <CardHeading>As submitted</CardHeading>
+        <CardHeading>As Submitted</CardHeading>
         <dl className="mt-2 grid grid-cols-[10rem_1fr] gap-x-4 gap-y-1 text-table">
           {Object.entries(e.rawPayload).map(([k, v]) => (<div key={k} className="contents"><dt className="text-muted-foreground">{k}</dt><dd className="whitespace-pre-wrap break-words">{String(v ?? "")}{k === "country" && String(v ?? "").trim() && !findCountry(String(v)) ? <span className="ml-2"><StatusBadge tone="warning">Not in country list</StatusBadge></span> : null}</dd></div>))}
         </dl>
       </Card>
       {isNew ? (
         <Card>
-          <CardHeading>Possible existing companies</CardHeading>
+          <CardHeading>Possible Existing Companies</CardHeading>
           {suggestions.length === 0 ? <p className="mt-2 text-table text-muted-foreground">No existing company looks like “{e.sourceCompanyName}”. Qualify the enquiry and create a new company in the next step.</p> : (
             <ul className="mt-2 flex flex-col gap-2 text-table">
               {suggestions.map((s) => (
                 <li key={s.id} className="flex flex-wrap items-center gap-3">
                   <Link className="text-primary hover:underline" to={`/companies/${s.id}`} target="_blank">{s.reference} · {s.legalName}</Link>
                   <span className="text-muted-foreground">{s.country} · {s.tier === "strong" ? "Likely the same company" : "Possible match"}: {s.reasons.join(", ")}{s.archived ? " · archived" : ""}</span>
-                  {!s.archived ? <Button asChild size="sm" variant="secondary"><Link to={leadLink(s.id)}>Use this company</Link></Button> : null}
+                  {!s.archived ? <Button asChild size="sm" variant="secondary"><Link to={leadLink(s.id)}>Use This Company</Link></Button> : null}
                 </li>
               ))}
             </ul>
@@ -106,13 +106,13 @@ function ContactedDialog({ id, onClose }: { id: number; onClose: () => void }) {
     onError: (e) => setError(e instanceof Error ? e.message : "Could not save"),
   });
   return (
-    <Dialog open onClose={onClose} title="Mark contacted" description="Record that you have spoken to the client. The details are copied into the lead's Activity when you qualify it.">
+    <Dialog open onClose={onClose} title="Mark Contacted" description="Record that you have spoken to the client. The details are copied into the lead's Activity when you qualify it.">
       <form className="flex flex-col gap-3" onSubmit={(ev) => { ev.preventDefault(); setError(""); mark.mutate(); }}>
         <Field label="Details (optional)" htmlFor="c-note"><textarea id="c-note" rows={4} maxLength={1000} className="rounded-md border border-input bg-background p-2 text-table" value={note} onChange={(ev) => setNote(ev.target.value)} /></Field>
         {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={mark.isPending}>{mark.isPending ? "Saving…" : "Mark contacted"}</Button>
+          <Button type="submit" disabled={mark.isPending}>{mark.isPending ? "Saving…" : "Mark Contacted"}</Button>
         </div>
       </form>
     </Dialog>
@@ -130,7 +130,7 @@ function RejectDialog({ id, onClose, onDone }: { id: number; onClose: () => void
     onError: (e) => setError(e instanceof ApiError || e instanceof Error ? e.message : "Could not close the enquiry"),
   });
   return (
-    <Dialog open onClose={onClose} title="Reject enquiry" description="The enquiry stays on record under Closed.">
+    <Dialog open onClose={onClose} title="Reject Enquiry" description="The enquiry stays on record under Closed.">
       <form className="flex flex-col gap-3" onSubmit={(ev) => { ev.preventDefault(); setError(""); reject.mutate(); }}>
         <Field label="Reason" htmlFor="r-reason">
           <select id="r-reason" className={selectClass} value={reason} onChange={(ev) => setReason(ev.target.value as RejectReason)}>
@@ -141,7 +141,7 @@ function RejectDialog({ id, onClose, onDone }: { id: number; onClose: () => void
         {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={reject.isPending || (reason === "other" && !note.trim())}>{reject.isPending ? "Closing…" : "Reject enquiry"}</Button>
+          <Button type="submit" disabled={reject.isPending || (reason === "other" && !note.trim())}>{reject.isPending ? "Closing…" : "Reject Enquiry"}</Button>
         </div>
       </form>
     </Dialog>

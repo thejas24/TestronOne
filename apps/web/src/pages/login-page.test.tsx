@@ -30,13 +30,13 @@ describe("LoginPage", () => {
     renderLogin();
     expect(screen.getByText(/Engineering excellence\./)).toBeInTheDocument();
     expect(screen.getByText("Welcome")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sign In" })).toBeInTheDocument();
   });
 
   it("shows validation errors for an empty submission without calling the API", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse(401, { error: "Unauthorized" })));
     renderLogin();
-    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign In" }));
     expect(await screen.findByText("Email is required")).toBeInTheDocument();
     expect(screen.getByText("Password is required")).toBeInTheDocument();
   });
@@ -61,7 +61,7 @@ describe("LoginPage", () => {
     renderLogin();
     await userEvent.type(screen.getByLabelText("Email"), "admin@local.test");
     await userEvent.type(screen.getByLabelText("Password"), "wrong-password");
-    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign In" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid email or password");
   });
 
@@ -78,7 +78,7 @@ describe("LoginPage", () => {
     renderLogin();
     await userEvent.type(screen.getByLabelText("Email"), "admin@local.test");
     await userEvent.type(screen.getByLabelText("Password"), "correct-password");
-    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await userEvent.click(screen.getByRole("button", { name: "Sign In" }));
     await waitFor(() => expect(screen.getByText("home-dashboard")).toBeInTheDocument());
   });
 });

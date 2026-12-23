@@ -50,7 +50,7 @@ function buildBreadcrumb(pathname: string, detailLabel?: string): BreadcrumbItem
   if (exact) return [home, { label: exact.label }];
   const base = `/${pathname.split("/")[1] ?? ""}`;
   const section = sections.find((item) => item.path === base && base !== "/");
-  if (!section) return [home, { label: "Page not found" }];
+  if (!section) return [home, { label: "Page Not Found" }];
   const label = pathname === NEW_LEAD_PATH ? "New lead" : (detailLabel || DETAIL_LABELS[base] || "Details");
   return [home, { label: section.label, to: section.path }, { label }];
 }
@@ -278,12 +278,12 @@ export function Shell() {
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => navigate("/change-password", { state: { from: location.pathname } })}>
                 <KeyRound className="h-4 w-4" aria-hidden="true" />
-                Change password
+                Change Password
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={() => setLogoutOpen(true)}>
                 <LogOut className="h-4 w-4" aria-hidden="true" />
-                Log out
+                Log Out
               </DropdownMenuItem>
             </DropdownMenu>
           </div>
@@ -329,7 +329,7 @@ export function Shell() {
       <Dialog
         open={logoutOpen}
         onClose={cancelLogout}
-        title="Log out?"
+        title="Log Out?"
         description="You will need to sign in again to continue."
         restoreFocusRef={userMenuTriggerRef}
       >
@@ -338,7 +338,7 @@ export function Shell() {
             Cancel
           </Button>
           <Button variant="destructive" size="sm" onClick={() => session.logout()}>
-            Log out
+            Log Out
           </Button>
         </div>
       </Dialog>

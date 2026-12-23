@@ -559,10 +559,31 @@ usersRouter.delete("/:id", async (req, res) => {
       if (target.active) throw new DeleteRefused("Deactivate this user before deleting them.");
 
       const leads = await tx.lead.findMany({ where: { ownerId: target.id }, select: { id: true, entityId: true } });
-      for (const entityId of new Set(leads.map((lead) => lead.entityId))) {
+      // SPEC-0002-ADD-005: companies the user owns (archived included) and enquiries assigned to
+      // them move too. Every entity involved must be one the deleting Super Admin can own records in.
+      const companies = await tx.company.findMany({ where: { ownerId: target.id }, select: { id: true, entityId: true } });
+      const enquiries = await tx.enquiry.findMany({ where: { assignedTo: target.id }, select: { id: true, entityId: true } });
+      const entityIds = new Set([...leads, ...companies, ...enquiries].map((row) => row.entityId));
+      for (const entityId of entityIds) {
         if (!(await findOwnerCandidate(freshActor.id, entityId, tx))) {
-          throw new DeleteRefused("This user owns leads in an entity you do not have access to. Ask a Super Admin with that entity to delete them.");
+          throw new DeleteRefused("This user has leads, companies or enquiries in an entity you do not have access to. Ask a Super Admin with that entity to delete them.");
         }
+      }
+      if (companies.length > 0) {
+        await tx.company.updateMany({ where: { ownerId: target.id }, data: { ownerId: freshActor.id, updatedBy: freshActor.id, version: { increment: 1 } } });
+        for (const company of companies) {
+          await tx.companyAuditLog.create({
+            data: {
+              companyId: company.id,
+              editedBy: freshActor.id,
+              editKind: "edit",
+              changes: { ownerId: { from: target.id, to: freshActor.id }, reason: `${target.name}'s account was deleted.` },
+            },
+          });
+        }
+      }
+      if (enquiries.length > 0) {
+        await tx.enquiry.updateMany({ where: { assignedTo: target.id }, data: { assignedTo: freshActor.id } });
       }
       if (leads.length > 0) {
         await tx.lead.updateMany({ where: { ownerId: target.id }, data: { ownerId: freshActor.id } });
@@ -587,13 +608,19 @@ usersRouter.delete("/:id", async (req, res) => {
           action: "revoke",
           subject: "account deleted",
           previousValue: { email: target.email, role: target.role },
-          newValue: { deleted: true, leadsMovedTo: freshActor.name, leadsMoved: leads.length },
+          newValue: {
+            deleted: true,
+            leadsMovedTo: freshActor.name,
+            leadsMoved: leads.length,
+            companiesMoved: companies.length,
+            enquiriesMoved: enquiries.length,
+          },
         },
       });
-      return leads.length;
+      return { leads: leads.length, companies: companies.length, enquiries: enquiries.length };
     });
     await invalidateUserSessions(id);
-    res.json({ deleted: true, leadsMoved: moved });
+    res.json({ deleted: true, leadsMoved: moved.leads, companiesMoved: moved.companies, enquiriesMoved: moved.enquiries });
   } catch (cause) {
     if (cause instanceof DeleteRefused) {
       if (cause.message === "notfound") res.status(404).json({ error: "User not found" });

@@ -47,18 +47,18 @@ describe("Users page", () => {
     const calls: { url: string; method?: string; body?: string }[] = [];
     stub("admin", calls);
     view();
-    await userEvent.click(await screen.findByRole("button", { name: /New user/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /New User/ }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).queryByLabelText(/password/i)).not.toBeInTheDocument();
     // Admin may only pick Sales or Billing (G1).
     expect(within(dialog).getAllByRole("option").map((o) => o.textContent)).toEqual(["Sales", "Billing"]);
     await userEvent.type(within(dialog).getByLabelText("Name"), "New Person");
     await userEvent.type(within(dialog).getByLabelText("Email"), "new@x.test");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Create user" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create User" }));
     expect(await screen.findByTestId("temporary-password")).toHaveTextContent("Abcd-Temp-2345");
     const sent = calls.find((c) => c.url === "/api/users" && c.method === "POST")!;
     expect(JSON.parse(sent.body!)).toEqual({ name: "New Person", email: "new@x.test", role: "sales" });
-    await userEvent.click(screen.getByRole("button", { name: "I have saved it" }));
+    await userEvent.click(screen.getByRole("button", { name: "I Have Saved It" }));
     expect(screen.queryByTestId("temporary-password")).not.toBeInTheDocument();
   });
 
@@ -68,7 +68,7 @@ describe("Users page", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Sally Sales" }));
     expect(await screen.findByText("Access")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox", { name: /Testron UAE/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tab", { name: "Permission history" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Permission History" })).not.toBeInTheDocument();
     // grantable modules: users, masters and quotation_sheets are never tickable for an Admin
     expect(screen.getByRole("checkbox", { name: "Users" })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "Reports" })).toBeEnabled();
@@ -82,13 +82,13 @@ describe("Users page", () => {
     view();
     await userEvent.click(await screen.findByRole("button", { name: "Sally Sales" }));
     await userEvent.click(await screen.findByRole("checkbox", { name: /Testron India/ }));
-    const save = screen.getByRole("button", { name: "Save access" });
+    const save = screen.getByRole("button", { name: "Save Access" });
     expect(save).toBeDisabled();
     await userEvent.type(screen.getByLabelText(/Reason/), "Covers India accounts");
     await userEvent.click(save);
     await vi.waitFor(() => expect(calls.some((c) => c.method === "PUT")).toBe(true));
     expect(JSON.parse(calls.find((c) => c.method === "PUT")!.body!)).toEqual({ entityIds: [1, 2], modules: ["dashboard", "leads"], reason: "Covers India accounts" });
-    expect(screen.getByRole("tab", { name: "Permission history" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Permission History" })).toBeInTheDocument();
   });
 
   // SPEC-0002-ADD-004
@@ -97,7 +97,7 @@ describe("Users page", () => {
     const first = view();
     await userEvent.click(await screen.findByRole("button", { name: "Ina Inactive" }));
     expect(await screen.findByRole("button", { name: "Activate" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete user" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete User" })).not.toBeInTheDocument();
     first.unmount();
     vi.unstubAllGlobals();
 
@@ -106,12 +106,12 @@ describe("Users page", () => {
     view();
     await userEvent.click(await screen.findByRole("button", { name: "Sally Sales" }));
     expect(await screen.findByRole("button", { name: "Deactivate" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete user" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete User" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Ina Inactive" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Delete user" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete User" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/still owns moves to you/)).toBeInTheDocument();
-    await userEvent.click(within(dialog).getByRole("button", { name: "Delete user" }));
+    expect(within(dialog).getByText(/every enquiry assigned to them, moves to you/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Delete User" }));
     await vi.waitFor(() => expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/users/5")).toBe(true));
   });
 });

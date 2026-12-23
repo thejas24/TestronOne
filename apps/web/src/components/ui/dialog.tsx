@@ -17,9 +17,14 @@
  * automatically. When omitted, `aria-describedby` is set to `undefined` explicitly — Radix's own
  * documented way to suppress its "Missing Description" dev-console warning for a dialog that has
  * no supporting text, rather than leaving the warning in place or inventing text that isn't there.
+ *
+ * SPEC-0009-ADD-002: `size` (sm 384 px, the default and unchanged; md 512 px; lg 768 px) and an
+ * optional `footer` that stays pinned at the bottom while the body scrolls. md and lg also get a
+ * close button in the header.
  */
 import type { ReactNode, RefObject } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 export function Dialog({
@@ -30,6 +35,8 @@ export function Dialog({
   children,
   className,
   restoreFocusRef,
+  size = "sm",
+  footer,
 }: {
   open: boolean;
   onClose: () => void;
@@ -44,7 +51,11 @@ export function Dialog({
    *  closed first) by the time the dialog closes, so Radix's own restoration target is gone
    *  and focus would otherwise silently fall back to `<body>`. */
   restoreFocusRef?: RefObject<HTMLElement | null>;
+  size?: "sm" | "md" | "lg";
+  /** Actions pinned below the scrolling body (e.g. Cancel / Save). */
+  footer?: ReactNode;
 }) {
+  const wide = size !== "sm";
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogPrimitive.Portal>
@@ -61,7 +72,8 @@ export function Dialog({
             }
           }}
           className={cn(
-            "fixed left-1/2 top-1/2 z-50 h-fit max-h-[85vh] w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-border bg-card p-5 shadow-floating",
+            "fixed left-1/2 top-1/2 z-50 flex h-fit max-h-[85vh] w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-border bg-card shadow-floating",
+            size === "lg" ? "max-w-3xl" : size === "md" ? "max-w-lg" : "max-w-sm",
             "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:fade-in-0 data-[state=closed]:fade-out-0 data-[state=open]:zoom-in-95 data-[state=closed]:zoom-out-95",
             "focus-visible:outline-none",
             className,
@@ -71,13 +83,23 @@ export function Dialog({
             animationTimingFunction: "var(--motion-ease-decelerate)",
           }}
         >
-          <DialogPrimitive.Title className="text-card-heading font-card-heading">{title}</DialogPrimitive.Title>
-          {description ? (
-            <DialogPrimitive.Description className="mt-1 text-table font-table text-muted-foreground">
-              {description}
-            </DialogPrimitive.Description>
-          ) : null}
-          <div className="mt-3">{children}</div>
+          <div className={cn("flex items-start justify-between gap-3 px-5 pt-5", wide && "border-b border-border pb-4")}>
+            <div className="min-w-0">
+              <DialogPrimitive.Title className={cn("font-card-heading", wide ? "text-base font-semibold text-foreground" : "text-card-heading")}>{title}</DialogPrimitive.Title>
+              {description ? (
+                <DialogPrimitive.Description className="mt-1 text-table font-table text-muted-foreground">
+                  {description}
+                </DialogPrimitive.Description>
+              ) : null}
+            </div>
+            {wide ? (
+              <DialogPrimitive.Close aria-label="Close" className="rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <X className="h-4 w-4" aria-hidden="true" />
+              </DialogPrimitive.Close>
+            ) : null}
+          </div>
+          <div className={cn("min-h-0 flex-1 overflow-y-auto px-5 pb-5", wide ? "pt-4" : "pt-3")}>{children}</div>
+          {footer ? <div className="flex flex-wrap justify-end gap-2 border-t border-border bg-card px-5 py-3">{footer}</div> : null}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

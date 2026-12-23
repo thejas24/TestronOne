@@ -32,7 +32,7 @@ function renderChangePassword(user: ReturnType<typeof sessionUserFixture>, initi
 describe("ChangePasswordPage — voluntary flow", () => {
   it("shows a Cancel option and returns to the originating page without changing anything", async () => {
     renderChangePassword(sessionUserFixture({ mustChangePassword: false }), ["/leads", "/change-password"]);
-    await screen.findByText("Change your password");
+    await screen.findByText("Change Your Password");
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     // Navigation without a "from" state falls back to "/", so exercise the direct case here
     // instead of relying on router history replay in a MemoryRouter test.
@@ -40,8 +40,8 @@ describe("ChangePasswordPage — voluntary flow", () => {
 
   it("validates required fields before calling the API", async () => {
     renderChangePassword(sessionUserFixture({ mustChangePassword: false }));
-    await screen.findByText("Change your password");
-    await userEvent.click(screen.getByRole("button", { name: "Save password" }));
+    await screen.findByText("Change Your Password");
+    await userEvent.click(screen.getByRole("button", { name: "Save Password" }));
     expect(await screen.findByText("Current password is required")).toBeInTheDocument();
     expect(screen.getByText("Password must be at least 8 characters")).toBeInTheDocument();
   });
@@ -66,11 +66,11 @@ describe("ChangePasswordPage — voluntary flow", () => {
       { initialEntries: ["/change-password"] },
     );
     render(tree);
-    await screen.findByText("Change your password");
-    await userEvent.type(screen.getByLabelText("Current password"), "wrong-current");
-    await userEvent.type(screen.getByLabelText("New password"), "brand-new-password");
-    await userEvent.type(screen.getByLabelText("Confirm new password"), "brand-new-password");
-    await userEvent.click(screen.getByRole("button", { name: "Save password" }));
+    await screen.findByText("Change Your Password");
+    await userEvent.type(screen.getByLabelText("Current Password"), "wrong-current");
+    await userEvent.type(screen.getByLabelText("New Password"), "brand-new-password");
+    await userEvent.type(screen.getByLabelText("Confirm New Password"), "brand-new-password");
+    await userEvent.click(screen.getByRole("button", { name: "Save Password" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Current password is incorrect");
   });
 
@@ -92,11 +92,11 @@ describe("ChangePasswordPage — voluntary flow", () => {
       { initialEntries: ["/change-password"] },
     );
     render(tree);
-    await screen.findByText("Change your password");
-    await userEvent.type(screen.getByLabelText("Current password"), "current-password");
-    await userEvent.type(screen.getByLabelText("New password"), "brand-new-password");
-    await userEvent.type(screen.getByLabelText("Confirm new password"), "brand-new-password");
-    await userEvent.click(screen.getByRole("button", { name: "Save password" }));
+    await screen.findByText("Change Your Password");
+    await userEvent.type(screen.getByLabelText("Current Password"), "current-password");
+    await userEvent.type(screen.getByLabelText("New Password"), "brand-new-password");
+    await userEvent.type(screen.getByLabelText("Confirm New Password"), "brand-new-password");
+    await userEvent.click(screen.getByRole("button", { name: "Save Password" }));
     expect(await screen.findByText("Your password has been updated.")).toBeInTheDocument();
     expect(screen.queryByText("home-page")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -105,12 +105,12 @@ describe("ChangePasswordPage — voluntary flow", () => {
 
   it("toggles visibility independently for each password field", async () => {
     renderChangePassword(sessionUserFixture({ mustChangePassword: false }));
-    await screen.findByText("Change your password");
-    const current = screen.getByLabelText("Current password") as HTMLInputElement;
+    await screen.findByText("Change Your Password");
+    const current = screen.getByLabelText("Current Password") as HTMLInputElement;
     expect(current).toHaveAttribute("type", "password");
     await userEvent.click(screen.getByLabelText("Show current password"));
     expect(current).toHaveAttribute("type", "text");
-    const newPassword = screen.getByLabelText("New password") as HTMLInputElement;
+    const newPassword = screen.getByLabelText("New Password") as HTMLInputElement;
     expect(newPassword).toHaveAttribute("type", "password");
   });
 });
@@ -118,7 +118,7 @@ describe("ChangePasswordPage — voluntary flow", () => {
 describe("ChangePasswordPage — mandatory flow", () => {
   it("does not show a Cancel option when the password change is required", async () => {
     renderChangePassword(sessionUserFixture({ mustChangePassword: true }));
-    await screen.findByText("Choose a new password");
+    await screen.findByText("Choose a New Password");
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });
 
@@ -142,11 +142,11 @@ describe("ChangePasswordPage — mandatory flow", () => {
       { initialEntries: ["/change-password"] },
     );
     render(tree);
-    await screen.findByText("Choose a new password");
-    await userEvent.type(screen.getByLabelText("Current password"), "current-password");
-    await userEvent.type(screen.getByLabelText("New password"), "brand-new-password");
-    await userEvent.type(screen.getByLabelText("Confirm new password"), "brand-new-password");
-    await userEvent.click(screen.getByRole("button", { name: "Save password" }));
+    await screen.findByText("Choose a New Password");
+    await userEvent.type(screen.getByLabelText("Current Password"), "current-password");
+    await userEvent.type(screen.getByLabelText("New Password"), "brand-new-password");
+    await userEvent.type(screen.getByLabelText("Confirm New Password"), "brand-new-password");
+    await userEvent.click(screen.getByRole("button", { name: "Save Password" }));
     await waitFor(() => expect(screen.getByText("home-page")).toBeInTheDocument());
   });
 });

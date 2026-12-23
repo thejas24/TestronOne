@@ -1,6 +1,7 @@
 import type { Lead, Prisma } from "@prisma/client";
 import {
   LEAD_STATUS_LABELS,
+  formatDealValue,
   LOST_REASON_LABELS,
   isLeadStatus,
   isLostReason,
@@ -17,6 +18,9 @@ export type LostReasonInput = {
   /** Label for the activity line; defaults to the fixed label for the five built-in codes. */
   label?: string;
 };
+
+/** SPEC-0004-ADD-006: a validated deal value (minor units) and currency; null clears it. */
+export type DealInput = { minor: number; currency: string } | null;
 
 export async function recordActivity(
   options: {
@@ -44,6 +48,8 @@ export async function transitionStatus(
   reason?: string | null,
   lost?: LostReasonInput | null,
   client: typeof prisma | Prisma.TransactionClient = prisma,
+  /** SPEC-0004-ADD-006: undefined keeps the stored value; only applied when moving to won or lost. */
+  deal?: DealInput,
 ) {
   if (lead.status === nextStatus) {
     return lead;
@@ -73,6 +79,9 @@ export async function transitionStatus(
         : nextStatus !== "lost"
           ? { lostReason: null, lostReasonNotes: null }
           : {}),
+      ...(deal !== undefined && (nextStatus === "won" || nextStatus === "lost")
+        ? { dealValueMinor: deal ? BigInt(deal.minor) : null, dealCurrency: deal ? deal.currency : null }
+        : {}),
     },
   });
 
@@ -90,6 +99,9 @@ export async function transitionStatus(
     if (lost.notes?.trim()) {
       noteParts.push(`Notes: ${lost.notes.trim()}`);
     }
+  }
+  if (deal && (nextStatus === "won" || nextStatus === "lost")) {
+    noteParts.push(`${nextStatus === "won" ? "Deal value" : "Estimated deal value"}: ${formatDealValue(deal.minor, deal.currency)}`);
   }
   const note = noteParts.length > 0 ? `. ${noteParts.join(". ")}` : "";
   await recordActivity(

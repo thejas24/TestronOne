@@ -46,7 +46,7 @@ export function ForgotPasswordPage() {
     <AuthLayout>
       <div className="rounded-lg border border-border bg-card p-8">
         <BrandHeader />
-        <h2 className="mt-5 text-section-heading font-section text-foreground">Reset your password</h2>
+        <h2 className="mt-5 text-section-heading font-section text-foreground">Reset Your Password</h2>
         <p className="mt-1 text-table font-table text-muted-foreground">
           Enter your email and we&apos;ll send you reset instructions.
         </p>
@@ -68,13 +68,13 @@ export function ForgotPasswordPage() {
               </p>
             ) : null}
             <Button type="submit" className="w-full" disabled={isSubmitting}>
-              {isSubmitting ? "Submitting…" : "Send reset instructions"}
+              {isSubmitting ? "Submitting…" : "Send Reset Instructions"}
             </Button>
           </form>
         )}
 
         <Link to="/login" className="mt-4 block text-center text-sm text-link-foreground hover:underline">
-          Back to sign in
+          Back to Sign In
         </Link>
       </div>
     </AuthLayout>

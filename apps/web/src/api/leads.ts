@@ -21,7 +21,7 @@ export const createLead = (entityId: number, body: Record<string, unknown>) =>
   apiRequest<{ lead: { id: number; leadNumber: string } }>(`/api/leads?${q(entityId)}`, { method: "POST", body });
 
 /** SPEC-0004-ADD-001 A12-A15: list with company filter, detail with company, contact edit, company move. */
-export type LeadListFilters = { search?: string; status?: string; ownerId?: string; requirementType?: string; source?: string; companyId?: number; page?: number };
+export type LeadListFilters = { search?: string; status?: string; ownerId?: string; requirementType?: string; source?: string; companyId?: number; page?: number; followUp?: string; form?: string; timezone?: string };
 export const fetchLeads = (entityId: number, f: LeadListFilters, signal?: AbortSignal) =>
   apiRequest<{ leads: Lead[]; total: number; page: number; perPage: number }>(`/api/leads?${q(entityId, f)}`, { signal });
 export const fetchLead = (entityId: number, id: number, signal?: AbortSignal) =>
@@ -33,6 +33,9 @@ export const moveLeadCompany = (entityId: number, id: number, body: { companyId:
 
 export const changeLeadStatus = (entityId: number, id: number, body: Record<string, unknown>) =>
   apiRequest<{ lead: LeadWorkspace }>(`/api/leads/${id}/status?${q(entityId)}`, { method: "PATCH", body });
+/** SPEC-0004-ADD-006: correct the deal value of a won or lost lead. */
+export const setLeadDealValue = (entityId: number, id: number, body: { dealValue: string; dealCurrency: string }) =>
+  apiRequest<{ lead: LeadWorkspace }>(`/api/leads/${id}/deal-value?${q(entityId)}`, { method: "PATCH", body });
 export const addLeadActivity = (entityId: number, id: number, body: { type: string; summary: string }) =>
   apiRequest<{ lead: LeadWorkspace }>(`/api/leads/${id}/activities?${q(entityId)}`, { method: "POST", body });
 

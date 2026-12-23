@@ -9,7 +9,7 @@ See [versioning policy](VERSIONING_POLICY.md) and [discovery scope](../03-module
 |[SPEC-0001](SPEC-0001-authentication/SCREEN_REGISTRY.md)|authentication|4|6|1|
 |[SPEC-0002](SPEC-0002-users/SCREEN_REGISTRY.md)|users|2|7|3|
 |[SPEC-0003](SPEC-0003-entities/SCREEN_REGISTRY.md)|entities|0|4|4|
-|[SPEC-0004](SPEC-0004-leads/SCREEN_REGISTRY.md)|leads|1|30|5|
+|[SPEC-0004](SPEC-0004-leads/SCREEN_REGISTRY.md)|leads|1|31|5|
 |[SPEC-0005](SPEC-0005-quotations/SCREEN_REGISTRY.md)|quotations|1|13|3|
 |[SPEC-0006](SPEC-0006-inventory/SCREEN_REGISTRY.md)|inventory|0|0|0|
 |[SPEC-0007](SPEC-0007-procurement/SCREEN_REGISTRY.md)|procurement|0|0|0|
@@ -22,7 +22,7 @@ See [versioning policy](VERSIONING_POLICY.md) and [discovery scope](../03-module
 |[SPEC-0014](SPEC-0014-public-enquiries/SCREEN_REGISTRY.md)|public-enquiries|0|7|1|
 |[SPEC-0015](SPEC-0015-reports/SCREEN_REGISTRY.md)|reports|1|4|0|
 |[SPEC-0016](SPEC-0016-reminders/SCREEN_REGISTRY.md)|reminders|1|1|1|
-|[SPEC-0017](SPEC-0017-companies/SCREEN_REGISTRY.md)|companies|0|12|7|
+|[SPEC-0017](SPEC-0017-companies/SCREEN_REGISTRY.md)|companies|0|16|7|
 |[SPEC-0018](SPEC-0018-numbering/SCREEN_REGISTRY.md)|numbering|0|0|4|
 |[SPEC-0019](SPEC-0019-master-data/SCREEN_REGISTRY.md)|master-data|1|9|5|
 |[SPEC-0020](SPEC-0020-audit/SCREEN_REGISTRY.md)|audit|0|0|1|

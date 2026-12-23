@@ -50,7 +50,7 @@ describe("ProfilePage", () => {
   it("keeps role, account status, entities and module permissions read-only", async () => {
     renderProfile(sessionUserFixture());
     await screen.findByDisplayValue("Admin");
-    expect(screen.getByLabelText("Full name")).not.toBeDisabled();
+    expect(screen.getByLabelText("Full Name")).not.toBeDisabled();
     expect(screen.getByLabelText("Designation")).not.toBeDisabled();
     expect(screen.getByLabelText("Email")).toBeDisabled();
     // Role, status, entities and module permissions have no associated form control at all.
@@ -69,7 +69,7 @@ describe("ProfilePage", () => {
   it("lists each assigned entity individually under Workspace access", async () => {
     renderProfile(sessionUserFixture());
     await screen.findByDisplayValue("Admin");
-    const workspaceHeading = screen.getByText("Workspace access");
+    const workspaceHeading = screen.getByText("Workspace Access");
     const card = workspaceHeading.closest("div");
     expect(card).not.toBeNull();
     const entityItems = within(card as HTMLElement).getAllByRole("listitem");
@@ -103,17 +103,17 @@ describe("ProfilePage", () => {
     );
     render(tree);
     await screen.findByDisplayValue("Admin");
-    const nameInput = screen.getByLabelText("Full name");
+    const nameInput = screen.getByLabelText("Full Name");
     await userEvent.clear(nameInput);
     await userEvent.type(nameInput, "Updated Name");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save Changes" }));
     expect(await screen.findByText("Your profile has been updated.")).toBeInTheDocument();
   });
 
   it("links to the existing Change Password page", async () => {
     renderProfile(sessionUserFixture());
     await screen.findByDisplayValue("Admin");
-    await userEvent.click(screen.getByRole("button", { name: "Change password" }));
+    await userEvent.click(screen.getByRole("button", { name: "Change Password" }));
     await waitFor(() => expect(screen.getByText("change-password-page")).toBeInTheDocument());
   });
 });

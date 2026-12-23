@@ -89,7 +89,7 @@ const FIXTURE: DashboardStats = dashboardFixture({
       summary: "Sent revised quotation with updated Incoterms",
       createdAt: "2026-12-11T06:00:00.000Z",
       creator: { id: 1, name: "Admin" },
-      lead: { id: 103, customerName: "Deccan Polymers Pvt Ltd" },
+      lead: { id: 103, customerName: "Deccan Polymers Pvt Ltd", leadNumber: "TE-IN-LD-000103", companyName: "Deccan Polymers Pvt Ltd" },
     },
   ],
   managerKpis: {

@@ -38,6 +38,27 @@ describe("Leads list and detail", () => {
     expect(calls.some((c) => c.url.startsWith("/api/leads?") && c.url.includes("companyId=5"))).toBe(true);
   });
 
+  it("SPEC-0004-ADD-005: reads follow-up, form and status from the address, sends them, and Clear Filters resets them", async () => {
+    const calls: { url: string }[] = [];
+    stub("admin", calls);
+    view(<LeadsPage />, "/leads", "/leads?followUp=overdue&form=submitted&status=new");
+    await screen.findByText("Alfa Plast LLC");
+    const sent = calls.filter((c) => c.url.startsWith("/api/leads?")).at(-1)!.url;
+    expect(sent).toContain("followUp=overdue");
+    expect(sent).toContain("form=submitted");
+    expect(sent).toContain("status=new");
+    expect(sent).toMatch(/timezone=/);
+    expect(screen.getByLabelText("Follow-up")).toHaveValue("overdue");
+    expect(screen.getByLabelText("Requirement form")).toHaveValue("submitted");
+    expect(screen.getByLabelText("Status")).toHaveValue("new");
+    await userEvent.click(screen.getByRole("button", { name: "Clear Filters" }));
+    expect(screen.getByLabelText("Follow-up")).toHaveValue("");
+    expect(screen.getByLabelText("Status")).toHaveValue("");
+    const last = calls.filter((c) => c.url.startsWith("/api/leads?")).at(-1)!.url;
+    expect(last).not.toContain("followUp");
+    expect(last).not.toContain("form=");
+  });
+
   it("filters the list by lead source, including retired sources (SPEC-0019-ADD-001)", async () => {
     const calls: { url: string }[] = [];
     stub("sales", calls);
@@ -63,19 +84,46 @@ describe("Leads list and detail", () => {
     stub("sales");
     view(<LeadDetailPage />, "/leads/:id", "/leads/7");
     expect(await screen.findByText(/TE-UAE-CMP-000005 · Alfa Plast LLC/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Change company" })).not.toBeInTheDocument();
+    // CHG-000043: the More menu offers Other Leads to everyone, Change Company to admins only.
+    await userEvent.click(screen.getByRole("button", { name: /More/ }));
+    expect(await screen.findByRole("menuitem", { name: "Other Leads of This Company" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Change Company/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/company name/i)).not.toBeInTheDocument();
+    // Sales sees the owner as text, not a select.
+    expect(screen.queryByLabelText("Owner")).not.toBeInTheDocument();
+  });
+
+  it("CHG-000043: header shows lead number / contact person; contact is read first, Edit opens the form; no form codes", async () => {
+    const calls: { url: string; body?: string }[] = [];
+    stub("sales", calls);
+    view(<LeadDetailPage />, "/leads/:id", "/leads/7");
+    expect(await screen.findByRole("heading", { level: 1, name: /^TE-1\s*\/\s*Jo$/ })).toBeInTheDocument();
+    expect(screen.queryByText(/TE-QF-/)).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Service / Maintenance" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Process Development" })).toBeInTheDocument();
+    // Save Forms appears only once the ticks change.
+    expect(screen.queryByRole("button", { name: "Save Forms" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Spares" }));
+    expect(screen.getByRole("button", { name: "Save Forms" })).toBeInTheDocument();
+    // Contact: read-only first.
+    expect(screen.queryByLabelText("Contact Person")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit contact" }));
+    await userEvent.clear(screen.getByLabelText("Contact Person"));
+    await userEvent.type(screen.getByLabelText("Contact Person"), "Joanna");
+    await userEvent.click(screen.getByRole("button", { name: "Save Contact" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7?") && c.body?.includes("Joanna"))).toBe(true));
   });
 
   it("admin moves the lead with a reason", async () => {
     const calls: { url: string; body?: string }[] = [];
     stub("admin", calls);
     view(<LeadDetailPage />, "/leads/:id", "/leads/7");
-    await userEvent.click(await screen.findByRole("button", { name: "Change company" }));
-    await userEvent.type(screen.getByLabelText("Find company"), "beta");
+    await userEvent.click(await screen.findByRole("button", { name: /More/ }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Change Company…" }));
+    await userEvent.type(screen.getByLabelText("Find Company"), "beta");
     await userEvent.click(await screen.findByRole("button", { name: /Beta Co/ }, { timeout: 3000 }));
     await userEvent.type(screen.getByLabelText("Reason"), "Merged account");
-    await userEvent.click(screen.getByRole("button", { name: "Move lead" }));
+    await userEvent.click(screen.getByRole("button", { name: "Move Lead" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7/company") && c.body)).toBe(true));
     expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/leads/7/company"))!.body!)).toEqual({ companyId: 6, reason: "Merged account" });
   });
@@ -84,15 +132,54 @@ describe("Leads list and detail", () => {
     const calls: { url: string; body?: string }[] = [];
     stub("sales", calls);
     view(<LeadDetailPage />, "/leads/:id", "/leads/7");
+    await userEvent.click(await screen.findByRole("button", { name: "Update Status" }));
     await userEvent.selectOptions(await screen.findByLabelText("New status"), "lost");
-    expect(screen.getByRole("button", { name: "Update status" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save Status" })).toBeDisabled();
     await userEvent.selectOptions(screen.getByLabelText("Lost reason"), "budget");
-    await userEvent.click(screen.getByRole("button", { name: "Update status" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save Status" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7/status"))).toBe(true));
-    expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/leads/7/status"))!.body!)).toEqual({ status: "lost", lostReason: "budget" });
+    expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/leads/7/status"))!.body!)).toEqual({ status: "lost", lostReason: "budget", dealValue: "", dealCurrency: "AED" });
     await userEvent.type(screen.getByLabelText("Add note"), "Called");
     await userEvent.click(screen.getByRole("button", { name: "Add" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7/activities"))).toBe(true));
+  });
+
+  it("SPEC-0004-ADD-006: Won needs a deal value; a won lead shows its value and can correct it", async () => {
+    const calls: { url: string; body?: string; method?: string }[] = [];
+    let current: Record<string, unknown> = { ...lead, status: "quotation_released", allowedTransitions: ["won", "lost"], dealValueMinor: null, dealCurrency: null };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body as string | undefined, method: init?.method });
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "admin", activeEntityId: 1 }) });
+      if (url.startsWith("/api/leads/7/status")) { current = { ...current, status: "won", allowedTransitions: [], dealValueMinor: 12_500_050, dealCurrency: "USD" }; return jsonResponse(200, { lead: current }); }
+      if (url.startsWith("/api/leads/7/deal-value")) return jsonResponse(200, { lead: current });
+      if (url.startsWith("/api/leads/7")) return jsonResponse(200, { lead: current });
+      return jsonResponse(200, { values: [], owners: [] });
+    }));
+    view(<LeadDetailPage />, "/leads/:id", "/leads/7");
+    await userEvent.click(await screen.findByRole("button", { name: "Update Status" }));
+    await userEvent.selectOptions(await screen.findByLabelText("New status"), "won");
+    const update = screen.getByRole("button", { name: "Save Status" });
+    expect(update).toBeDisabled();
+    expect(screen.getByLabelText("Currency")).toHaveValue("AED");
+    await userEvent.type(screen.getByLabelText("Deal Value"), "12.345");
+    expect(screen.getByText(/up to 2 decimals/)).toBeInTheDocument();
+    expect(update).toBeDisabled();
+    await userEvent.clear(screen.getByLabelText("Deal Value"));
+    await userEvent.type(screen.getByLabelText("Deal Value"), "125,000.50");
+    await userEvent.selectOptions(screen.getByLabelText("Currency"), "USD");
+    await userEvent.click(update);
+    await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7/status"))).toBe(true));
+    expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/leads/7/status"))!.body!)).toEqual({ status: "won", dealValue: "125,000.50", dealCurrency: "USD" });
+    expect(await screen.findByTestId("deal-value")).toHaveTextContent(/Deal Value:\s*USD 125,000\.50/);
+    await userEvent.click(within(screen.getByTestId("deal-value")).getByRole("button", { name: /edit/i }));
+    const form = screen.getByRole("form", { name: "Edit deal value" });
+    expect(within(form).getByLabelText("Deal Value")).toHaveValue("125000.50");
+    await userEvent.clear(within(form).getByLabelText("Deal Value"));
+    expect(within(form).getByRole("button", { name: "Save Value" })).toBeDisabled();
+    await userEvent.type(within(form).getByLabelText("Deal Value"), "130000");
+    await userEvent.click(within(form).getByRole("button", { name: "Save Value" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7/deal-value"))).toBe(true));
+    expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/leads/7/deal-value"))!.body!)).toEqual({ dealValue: "130000", dealCurrency: "USD" });
   });
 
   it("schedules a follow-up and lists, uploads and deletes documents", async () => {

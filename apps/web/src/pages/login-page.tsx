@@ -93,7 +93,7 @@ export function LoginPage() {
           ) : null}
 
           <Button type="submit" className="w-full" disabled={isSubmitting}>
-            {isSubmitting ? "Signing in…" : "Sign in"}
+            {isSubmitting ? "Signing in…" : "Sign In"}
           </Button>
         </form>
 

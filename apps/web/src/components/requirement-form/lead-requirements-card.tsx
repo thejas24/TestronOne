@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { ArrowUpRight, Ban, Check, CheckCircle2, ClipboardList, Clock, Copy, Eye, FileText, Link2, MailOpen, RotateCcw } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 import {
   REQUIREMENT_FORMS,
   REQUIREMENT_TYPES,
   REQUIREMENT_TYPE_LABELS,
   type LeadWorkspace,
-  type RequirementAnswers,
   type RequirementType,
   type TypeAnswers,
 } from "@testron/shared";
@@ -14,20 +15,21 @@ import {
   createRequirementRequest,
   reopenRequirementRequest,
   revokeRequirementRequest,
-  saveStaffAnswers,
   setRequirementTypes,
 } from "@/api/requirementForms";
+import { CardTitle } from "@/components/company/card-title";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeading } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
-import { StatusBadge, type StatusTone } from "@/components/ui/status-badge";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { useSession } from "@/context/session-context";
+import { cn } from "@/lib/cn";
+import { formatDate, formatDateTime } from "@/lib/format-date";
 import { notify } from "@/lib/notify";
-import { FormRenderer } from "./form-renderer";
+import { ProgressBar, REQUIREMENT_STATUS_TONE } from "./form-layout";
 import { formProgress, percent } from "./progress";
 import { RequirementPdfActions } from "./requirement-pdf";
-
-const TONE: Record<string, StatusTone> = { not_sent: "neutral", sent: "info", in_progress: "warning", submitted: "success", revoked: "danger", expired: "danger" };
+import { REQUIREMENT_TYPE_ICONS } from "./type-icons";
 
 /** The public link for a token. The origin is the page the staff member is on, so it works on any deployment. */
 export const formLink = (token: string) => `${window.location.origin}/form/${token}`;
@@ -39,8 +41,8 @@ function ExpiryText({ expiresAt }: { expiresAt: string }) {
   const days = Math.ceil((new Date(expiresAt).getTime() - Date.now()) / DAY_MS);
   const text = days < 0 ? "Link expired" : days === 0 ? "Link expires today" : days === 1 ? "Link expires tomorrow" : `Link expires in ${days} days`;
   return (
-    <span className={`text-label ${days <= 3 ? "font-medium text-warning-foreground" : "text-muted-foreground"}`} title={new Date(expiresAt).toLocaleString()}>
-      {text}
+    <span className={cn("flex items-center gap-1 text-label", days <= 3 ? "font-medium text-warning-foreground" : "text-muted-foreground")} title={formatDateTime(expiresAt)}>
+      <Clock className="size-3.5" aria-hidden />{text}
     </span>
   );
 }
@@ -49,7 +51,7 @@ function ExpiryText({ expiresAt }: { expiresAt: string }) {
 function emailMessage(lead: Pick<LeadWorkspace, "contactPerson" | "companyName" | "leadNumber" | "requirementTypes">, link: string): string {
   const greeting = lead.contactPerson?.trim() ? `Dear ${lead.contactPerson.trim()},` : "Dear Sir or Madam,";
   const forms = lead.requirementTypes.map((t) => `- ${REQUIREMENT_TYPE_LABELS[t]}`).join("\n");
-  const until = new Date(Date.now() + 30 * DAY_MS).toLocaleDateString();
+  const until = formatDate(new Date(Date.now() + 30 * DAY_MS));
   return `Subject: Requirement details for ${lead.companyName} (${lead.leadNumber})
 
 ${greeting}
@@ -67,7 +69,26 @@ Kind regards,
 Testron Engineering`;
 }
 
-/** SPEC-0004-ADD-002: tick the requirement types, send one customer link, read the answers. */
+/** One numbered step: a circle that turns into a tick when done, a title, and its content. */
+function Step({ n, title, done, disabled, last, children }: { n: number; title: string; done: boolean; disabled?: boolean; last?: boolean; children: ReactNode }) {
+  return (
+    <li className={cn("relative flex gap-3", !last && "pb-5")}>
+      {!last ? <span className="absolute left-[13px] top-8 h-[calc(100%-2rem)] w-px bg-border" aria-hidden /> : null}
+      <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-full border text-label font-semibold", done ? "border-success-border/40 bg-success-surface text-success-foreground" : "border-border bg-background text-muted-foreground")} aria-hidden>
+        {done ? <CheckCircle2 className="size-4" /> : n}
+      </span>
+      <div className={cn("min-w-0 flex-1 pt-0.5", disabled && "opacity-60")}>
+        <h4 className="text-table font-semibold text-foreground">{title}<span className="sr-only">{done ? " (done)" : ""}</span></h4>
+        <div className="mt-2 flex flex-col gap-2">{children}</div>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * SPEC-0004-ADD-002, redesigned under CHG-000043: three steps. 1 choose the forms, 2 send them
+ * (customer link or PDF), 3 see progress per form and open the answers page.
+ */
 export function LeadRequirementsCard({ lead }: { lead: LeadWorkspace }) {
   const { activeEntityId } = useSession();
   const qc = useQueryClient();
@@ -76,19 +97,19 @@ export function LeadRequirementsCard({ lead }: { lead: LeadWorkspace }) {
   const [picked, setPicked] = useState<RequirementType[]>(saved);
   useEffect(() => setPicked(saved), [saved.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
   const [link, setLink] = useState<string | null>(null);
-  const [showAnswers, setShowAnswers] = useState(false);
-  const [tab, setTab] = useState<RequirementType | null>(null);
-  const [draft, setDraft] = useState<RequirementAnswers>({});
   const req = lead.requirement;
   const dirty = picked.join(",") !== saved.join(",");
   const hasRequest = req.status !== "not_sent" && req.status !== "revoked";
   const entityId = activeEntityId!;
+  const answersPath = `/leads/${lead.id}/requirements`;
 
   const withAnswers = REQUIREMENT_TYPES.filter((t) => saved.includes(t) === false && req.answers[t] && Object.keys(req.answers[t]!).length > 0);
+  const progress = saved.map((t) => ({ t, p: formProgress(REQUIREMENT_FORMS[t], (req.answers[t] ?? {}) as TypeAnswers) }));
+  const anyAnswers = progress.some(({ p }) => p.answered > 0);
 
   const saveTypes = useMutation({
     mutationFn: () => setRequirementTypes(entityId, lead.id, picked),
-    onSuccess: () => { notify.success("Requirement types saved"); refresh(); },
+    onSuccess: () => { notify.success("Requirement forms saved"); refresh(); },
     onError: (e) => notify.error("Could not save", e instanceof Error ? e.message : undefined),
   });
   const create = useMutation({
@@ -106,11 +127,6 @@ export function LeadRequirementsCard({ lead }: { lead: LeadWorkspace }) {
     onSuccess: () => { notify.success("Link revoked"); refresh(); },
     onError: (e) => notify.error("Could not revoke", e instanceof Error ? e.message : undefined),
   });
-  const saveAnswers = useMutation({
-    mutationFn: (markSubmitted: boolean) => saveStaffAnswers(entityId, lead.id, draft, markSubmitted),
-    onSuccess: () => { setDraft({}); notify.success("Answers saved"); refresh(); },
-    onError: (e) => notify.error("Could not save answers", e instanceof Error ? e.message : undefined),
-  });
 
   const toggle = (t: RequirementType) => setPicked(picked.includes(t) ? picked.filter((x) => x !== t) : REQUIREMENT_TYPES.filter((x) => x === t || picked.includes(x)));
   const confirmAndSave = () => {
@@ -118,84 +134,103 @@ export function LeadRequirementsCard({ lead }: { lead: LeadWorkspace }) {
     if (removed.length && !window.confirm(`${removed.map((t) => REQUIREMENT_TYPE_LABELS[t]).join(", ")} already has customer answers. They are kept, but the customer will no longer see that form. Continue?`)) return;
     saveTypes.mutate();
   };
-
-  const active = tab && saved.includes(tab) ? tab : saved[0] ?? null;
-  const current: TypeAnswers = active ? ((draft[active] ?? req.answers[active] ?? {}) as TypeAnswers) : {};
+  const sendLocked = saved.length === 0 || dirty;
 
   return (
     <Card>
-      <CardHeading>Requirements</CardHeading>
-      <p className="text-table text-muted-foreground">Tick what this customer needs. One link then shows the customer a tab for each ticked form.</p>
-      <fieldset className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
-        <legend className="sr-only">Requirement types</legend>
-        {REQUIREMENT_TYPES.map((t) => (
-          <label key={t} className="flex items-center gap-2 text-table">
-            <input type="checkbox" checked={picked.includes(t)} onChange={() => toggle(t)} />
-            {REQUIREMENT_TYPE_LABELS[t]} <span className="font-mono text-label text-muted-foreground">{REQUIREMENT_FORMS[t].code}</span>
-          </label>
-        ))}
-      </fieldset>
-      <div className="mt-2 flex flex-wrap items-center gap-3">
-        <Button type="button" variant="secondary" disabled={!dirty || saveTypes.isPending} onClick={confirmAndSave}>Save types</Button>
-        <span className="flex items-center gap-2 text-table">Customer form <StatusBadge tone={TONE[req.status] ?? "neutral"}>{REQUIREMENT_STATUS_LABELS[req.status]}</StatusBadge></span>
-        {req.expiresAt && hasRequest && req.status !== "submitted" ? <ExpiryText expiresAt={req.expiresAt} /> : null}
-        {hasRequest && req.status !== "submitted" ? (
-          <span className="text-label text-muted-foreground">
-            {req.firstOpenedAt ? `Opened by customer ${new Date(req.firstOpenedAt).toLocaleString()}` : "Not opened by the customer yet"}
-          </span>
-        ) : null}
-        {req.submittedAt ? <span className="text-label text-muted-foreground">Submitted {new Date(req.submittedAt).toLocaleString()}</span> : null}
-      </div>
-      {withAnswers.length ? <p className="mt-1 text-label text-muted-foreground">No longer requested, answers kept: {withAnswers.map((t) => REQUIREMENT_TYPE_LABELS[t]).join(", ")}.</p> : null}
+      <CardTitle icon={ClipboardList} action={<StatusBadge tone={REQUIREMENT_STATUS_TONE[req.status] ?? "neutral"}><span className="sr-only">Customer form: </span>{REQUIREMENT_STATUS_LABELS[req.status]}</StatusBadge>}>Requirements</CardTitle>
+      <ol className="mt-4 flex flex-col" aria-label="Requirement steps">
+        <Step n={1} title="Choose the forms" done={saved.length > 0 && !dirty}>
+          <fieldset className="flex flex-wrap gap-2">
+            <legend className="sr-only">Requirement Types</legend>
+            {REQUIREMENT_TYPES.map((t) => {
+              const Icon = REQUIREMENT_TYPE_ICONS[t];
+              const on = picked.includes(t);
+              return (
+                <label key={t} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-table transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", on ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent")}>
+                  <input type="checkbox" className="sr-only" checked={on} onChange={() => toggle(t)} />
+                  <Icon className={cn("size-4", on ? "text-primary" : "text-muted-foreground")} aria-hidden />
+                  {REQUIREMENT_TYPE_LABELS[t]}
+                  {on ? <Check className="size-3.5 text-primary" aria-hidden /> : null}
+                </label>
+              );
+            })}
+          </fieldset>
+          {dirty ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" disabled={saveTypes.isPending} onClick={confirmAndSave}><Check aria-hidden />Save Forms</Button>
+              <Button type="button" size="sm" variant="ghost" disabled={saveTypes.isPending} onClick={() => setPicked(saved)}>Undo</Button>
+            </div>
+          ) : saved.length === 0 ? <p className="text-label text-muted-foreground">Tick what this customer needs, then save.</p> : null}
+        </Step>
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        {!hasRequest ? (
-          <Button type="button" disabled={saved.length === 0 || dirty || create.isPending} onClick={() => create.mutate()}>Create customer link</Button>
-        ) : (
-          <>
-            <Button type="button" variant="secondary" disabled={reopen.isPending} onClick={() => reopen.mutate()}>{req.status === "submitted" || req.status === "expired" ? "Reopen for customer" : "Extend link"}</Button>
-            <Button type="button" variant="secondary" disabled={revoke.isPending} onClick={() => { if (window.confirm("Revoke this link? The customer will no longer be able to open it.")) revoke.mutate(); }}>Revoke link</Button>
-          </>
-        )}
-        {hasRequest || req.status === "revoked" ? (
-          <Button type="button" variant="ghost" onClick={() => setShowAnswers(!showAnswers)}>{showAnswers ? "Hide answers" : "View or enter answers"}</Button>
-        ) : null}
-      </div>
-      <div className="mt-3 border-t border-border pt-3">
-        <p className="text-label text-muted-foreground">Or send it as a PDF: download the fillable form, email it, then upload the returned file to fill in the answers.</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          <RequirementPdfActions lead={lead} entityId={entityId} onApplied={refresh} />
-        </div>
-      </div>
-      {saved.length === 0 ? <p className="mt-2 text-label text-muted-foreground">Tick at least one type and save before creating the link.</p> : null}
-      {hasRequest ? <p className="mt-2 text-label text-muted-foreground">The link is shown only when it is created. If it was lost, revoke it and create a new one.</p> : null}
+        <Step n={2} title="Send to the customer" done={hasRequest || req.status === "submitted" || anyAnswers} disabled={sendLocked}>
+          <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3">
+            <p className="flex items-center gap-1.5 text-label font-semibold text-muted-foreground"><Link2 className="size-3.5" aria-hidden />Online form link</p>
+            <div className="flex flex-wrap items-center gap-2">
+              {!hasRequest ? (
+                <Button type="button" size="sm" variant={anyAnswers ? "secondary" : "primary"} disabled={sendLocked || create.isPending} onClick={() => create.mutate()}><Link2 aria-hidden />Create Customer Link</Button>
+              ) : (
+                <>
+                  <Button type="button" size="sm" variant="secondary" disabled={reopen.isPending} onClick={() => reopen.mutate()}><RotateCcw aria-hidden />{req.status === "submitted" || req.status === "expired" ? "Reopen for Customer" : "Extend Link"}</Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={revoke.isPending} onClick={() => { if (window.confirm("Revoke this link? The customer will no longer be able to open it.")) revoke.mutate(); }}><Ban aria-hidden />Revoke Link</Button>
+                </>
+              )}
+              {req.expiresAt && hasRequest && req.status !== "submitted" ? <ExpiryText expiresAt={req.expiresAt} /> : null}
+              {hasRequest && req.status !== "submitted" ? (
+                <span className="flex items-center gap-1 text-label text-muted-foreground"><MailOpen className="size-3.5" aria-hidden />{req.firstOpenedAt ? `Opened by customer ${formatDateTime(req.firstOpenedAt)}` : "Not opened by the customer yet"}</span>
+              ) : null}
+              {req.submittedAt ? <span className="flex items-center gap-1 text-label text-success-foreground"><CheckCircle2 className="size-3.5" aria-hidden />Submitted {formatDateTime(req.submittedAt)}</span> : null}
+            </div>
+            {hasRequest ? <p className="text-label text-muted-foreground">The link is shown only once, when it is created. If it was lost, revoke it and create a new one.</p> : null}
+          </div>
+          <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3">
+            <p className="flex items-center gap-1.5 text-label font-semibold text-muted-foreground"><FileText className="size-3.5" aria-hidden />Or a fillable PDF by email</p>
+            <div className="flex flex-wrap gap-2">
+              <RequirementPdfActions lead={lead} entityId={entityId} onApplied={refresh} />
+            </div>
+          </div>
+        </Step>
 
-      {showAnswers && active ? (
-        <div className="mt-4 flex flex-col gap-3">
-          <div role="tablist" aria-label="Forms" className="flex flex-wrap gap-2">
-            {saved.map((t) => (
-              <button key={t} type="button" role="tab" aria-selected={t === active} onClick={() => setTab(t)} className={`rounded-md border px-3 py-1.5 text-table ${t === active ? "border-primary bg-primary/10 font-semibold" : "border-border"}`}>
-                {REQUIREMENT_TYPE_LABELS[t]}
-                <span className="ml-2 text-label font-normal text-muted-foreground">{percent(formProgress(REQUIREMENT_FORMS[t], (draft[t] ?? req.answers[t] ?? {}) as TypeAnswers))}%</span>
-              </button>
-            ))}
-          </div>
-          <FormRenderer key={active} def={REQUIREMENT_FORMS[active]} answers={current} onChange={(next) => setDraft({ ...draft, [active]: next })} />
-          <div className="flex gap-2">
-            <Button type="button" disabled={Object.keys(draft).length === 0 || saveAnswers.isPending} onClick={() => saveAnswers.mutate(false)}>Save answers</Button>
-            <Button type="button" variant="secondary" disabled={saveAnswers.isPending || req.status === "revoked"} onClick={() => saveAnswers.mutate(true)}>Save and mark submitted</Button>
-          </div>
-        </div>
-      ) : null}
+        <Step n={3} title="Review the answers" done={req.status === "submitted"} disabled={saved.length === 0} last>
+          {saved.length === 0 ? <p className="text-label text-muted-foreground">Answers show here once forms are chosen.</p> : (
+            <>
+              <ul className="flex flex-col gap-2" aria-label="Answers per form">
+                {progress.map(({ t, p }) => {
+                  const Icon = REQUIREMENT_TYPE_ICONS[t];
+                  return (
+                    <li key={t} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[12rem_minmax(0,1fr)_auto]">
+                      <span className="flex min-w-0 items-center gap-2 text-table font-medium"><Icon className="size-4 shrink-0 text-primary" aria-hidden /><span className="truncate">{REQUIREMENT_TYPE_LABELS[t]}</span></span>
+                      <span className="col-span-2 row-start-2 flex items-center gap-2 sm:col-span-1 sm:row-start-auto">
+                        <ProgressBar label={`${REQUIREMENT_TYPE_LABELS[t]} answered`} progress={p} className="h-2" />
+                        <span className="w-10 shrink-0 text-right text-label text-muted-foreground">{percent(p)}%</span>
+                      </span>
+                      <Button asChild size="sm" variant="ghost" className="col-start-2 row-start-1 sm:col-start-auto sm:row-start-auto">
+                        <Link to={`${answersPath}?form=${t}`} aria-label={`Open ${REQUIREMENT_TYPE_LABELS[t]} answers`}>Open<ArrowUpRight aria-hidden /></Link>
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div>
+                <Button asChild size="sm" variant={anyAnswers && !dirty ? "primary" : "secondary"}>
+                  <Link to={answersPath}><Eye aria-hidden />Review All Answers</Link>
+                </Button>
+              </div>
+            </>
+          )}
+          {withAnswers.length ? <p className="text-label text-muted-foreground">No longer requested, answers kept: {withAnswers.map((t) => REQUIREMENT_TYPE_LABELS[t]).join(", ")}.</p> : null}
+        </Step>
+      </ol>
 
       {link ? (
-        <Dialog open onClose={() => setLink(null)} title="Customer requirements link" description="Copy this link and send it to the customer from your own email. It is shown only once and is valid for 30 days.">
+        <Dialog open onClose={() => setLink(null)} title="Customer Requirements Link" description="Copy this link and send it to the customer from your own email. It is shown only once and is valid for 30 days.">
           <input readOnly aria-label="Customer link" className="w-full rounded-md border border-border bg-card px-3 py-2 font-mono text-label" value={link} onFocus={(e) => e.currentTarget.select()} />
-          <label className="mt-3 block text-label text-muted-foreground" htmlFor="req-email">Ready-to-send email</label>
+          <label className="mt-3 block text-label text-muted-foreground" htmlFor="req-email">Ready-to-Send Email</label>
           <textarea id="req-email" readOnly rows={9} className="mt-1 w-full rounded-md border border-border bg-card px-3 py-2 text-label" value={emailMessage(lead, link)} />
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button type="button" onClick={() => { void navigator.clipboard?.writeText(link).then(() => notify.success("Link copied")); }}>Copy link</Button>
-            <Button type="button" variant="secondary" onClick={() => { void navigator.clipboard?.writeText(emailMessage(lead, link)).then(() => notify.success("Email copied")); }}>Copy email</Button>
+            <Button type="button" onClick={() => { void navigator.clipboard?.writeText(link).then(() => notify.success("Link copied")); }}><Copy aria-hidden />Copy Link</Button>
+            <Button type="button" variant="secondary" onClick={() => { void navigator.clipboard?.writeText(emailMessage(lead, link)).then(() => notify.success("Email copied")); }}><Copy aria-hidden />Copy Email</Button>
             <Button type="button" variant="secondary" onClick={() => setLink(null)}>Done</Button>
           </div>
         </Dialog>

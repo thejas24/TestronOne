@@ -43,7 +43,7 @@ export const fetchCountryMismatches = (signal?: AbortSignal) =>
 /** `all` also returns retired values, so a stored code keeps its label. */
 export const fetchListValues = (category: MasterListCategory, all = false, signal?: AbortSignal) =>
   apiRequest<{ values: MasterListValue[] }>(`/api/master-lists/${category}${all ? "?all=true" : ""}`, { signal });
-export const createListValue = (category: MasterListCategory, body: { code: string; label: string; sortOrder?: number }) =>
+export const createListValue = (category: MasterListCategory, body: { code: string; label: string; sortOrder?: number; country?: string }) =>
   apiRequest<{ value: MasterListValue }>(`/api/master-lists/${category}`, { method: "POST", body });
-export const patchListValue = (category: MasterListCategory, code: string, body: { label?: string; sortOrder?: number; active?: boolean }) =>
+export const patchListValue = (category: MasterListCategory, code: string, body: { label?: string; sortOrder?: number; active?: boolean; country?: string }) =>
   apiRequest<{ value: MasterListValue }>(`/api/master-lists/${category}/${encodeURIComponent(code)}`, { method: "PATCH", body });

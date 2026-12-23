@@ -271,6 +271,18 @@ export const DOCUMENT_UPLOAD_SUMMARY_PREFIX = "Document uploaded:";
 export const DOCUMENT_DELETE_SUMMARY_PREFIX = "Document deleted:";
 export const WELCOME_EMAIL_SUMMARY_PREFIX = "Welcome email";
 export const WEBSITE_ENQUIRY_SUMMARY_PREFIX = "Created from website contact form.";
+/**
+ * SPEC-0004-ADD-004: written when the customer submits the form through their link. The row is
+ * stored under the link creator (an activity always names a user), but it is shown as the
+ * customer and staff cannot edit it.
+ */
+export const CUSTOMER_FORM_SUMMARY_PREFIX = "Customer submitted the requirements form";
+export const CUSTOMER_ACTOR_NAME = "Customer (form link)";
+
+/** The name shown for who did an activity: the customer for their own form submission. */
+export function activityActorName(summary: string, creatorName: string): string {
+  return summary.startsWith(CUSTOMER_FORM_SUMMARY_PREFIX) ? CUSTOMER_ACTOR_NAME : creatorName;
+}
 
 export function isUserActivityType(value: string): value is UserActivityType {
   return (USER_ACTIVITY_TYPES as readonly string[]).includes(value);
@@ -373,6 +385,9 @@ export type Lead = {
   /** SPEC-0019-ADD-001 R3: a code from the `lostReason` master list (the fixed five when the list is empty). */
   lostReason: string | null;
   lostReasonNotes: string | null;
+  /** SPEC-0004-ADD-006: deal value in minor units, asked at Won (required) and Lost (optional); null when not recorded. */
+  dealValueMinor: number | null;
+  dealCurrency: string | null;
   /** SPEC-0019-ADD-001 R2: a code from the `leadSource` master list, "" when not set. */
   source: string;
   createdAt: string;
@@ -573,7 +588,8 @@ export type DashboardActivity = {
   summary: string;
   createdAt: string;
   creator: ActivityActor;
-  lead: { id: number; customerName: string };
+  /** SPEC-0011-ADD-001 R5: the lead number and company identify the lead. */
+  lead: { id: number; customerName: string; leadNumber: string; companyName: string };
 };
 
 export type StatusCount = {
@@ -607,7 +623,24 @@ export type DashboardStats = {
   managerKpis: DashboardManagerKpis;
   /** SPEC-0004-ADD-002 follow-up: customer requirement forms on the leads this user can see. */
   requirementForms: DashboardRequirementForms;
+  /** SPEC-0011-ADD-001 R3: enquiries of the active entity; null without the Leads module. */
+  enquiries: DashboardEnquiries | null;
 };
+
+export type DashboardEnquiries = { new: number; overdue: number; contacted: number; handledThisMonth: number };
+
+/** SPEC-0014-ADD-002: a New enquiry older than this many days is overdue (one rule for the inbox and the dashboard). */
+export const ENQUIRY_OVERDUE_DAYS = 2;
+
+/** SPEC-0004-ADD-005: Leads list filter by customer requirement form state, same rule as the dashboard counts. */
+export const LEAD_FORM_FILTERS = ["awaiting_link", "sent", "in_progress", "submitted", "expired"] as const;
+export type LeadFormFilter = (typeof LEAD_FORM_FILTERS)[number];
+export const LEAD_FORM_FILTER_LABELS: Record<LeadFormFilter, string> = {
+  awaiting_link: "Awaiting Link", sent: "Sent", in_progress: "In Progress", submitted: "Submitted", expired: "Expired",
+};
+export function isLeadFormFilter(value: string): value is LeadFormFilter {
+  return (LEAD_FORM_FILTERS as readonly string[]).includes(value);
+}
 
 /** Counts of customer requirement links. `awaitingLink` = open leads with requirement types
  *  ticked but no live link yet. `expired` = sent or in progress links past their expiry. */
@@ -1176,3 +1209,5 @@ export * from "./requirementForms.js";
 
 export * from "./countries.js";
 export * from "./masters.js";
+export * from "./registrations.js";
+export * from "./deals.js";

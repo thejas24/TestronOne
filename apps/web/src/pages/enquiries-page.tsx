@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Inbox, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { ApiError } from "@/api/errors";
 import { ageLabel, fetchEnquiries, isOverdue } from "@/api/enquiries";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,11 @@ const TABS = [["open", "Open"], ["new", "New"], ["contacted", "Contacted"], ["cl
 /** SPEC-0014-SCR-001: website enquiries waiting to be qualified into leads, or closed. */
 export function EnquiriesPage() {
   const { activeEntityId } = useSession();
-  const [status, setStatus] = useState<string>("open");
+  // SPEC-0014-ADD-003: the tab is kept in the address, so the dashboard can open it.
+  const [params, setParams] = useSearchParams();
+  const raw = params.get("status") ?? "";
+  const status: string = TABS.some(([v]) => v === raw) ? raw : "open";
+  const setStatus = (v: string) => setParams((prev) => { const n = new URLSearchParams(prev); if (v === "open") n.delete("status"); else n.set("status", v); return n; }, { replace: true });
   const [mine, setMine] = useState(false);
   const [search, setSearch] = useState("");
   const narrow = useNarrowScreen();
@@ -40,7 +44,7 @@ export function EnquiriesPage() {
             <Button key={value} role="tab" aria-selected={status === value} variant={status === value ? "primary" : "secondary"} size="sm" onClick={() => { setStatus(value); setPage(1); }}>{label}</Button>
           ))}
         </div>
-        <label className="flex items-center gap-2 text-table"><input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); setPage(1); }} />Assigned to me</label>
+        <label className="flex items-center gap-2 text-table"><input type="checkbox" checked={mine} onChange={(e) => { setMine(e.target.checked); setPage(1); }} />Assigned to Me</label>
         <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
           <Input aria-label="Search enquiries" placeholder="Name, company or email" className="pl-8" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />

@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Download, FileUp, Mail } from "lucide-react";
+import { Check, Copy, FileDown, FileUp, Mail } from "lucide-react";
 import { useState } from "react";
 import {
   REQUIREMENT_PDF_MAX_BYTES,
@@ -11,6 +11,7 @@ import {
 import { applyRequirementPdf, previewRequirementPdf, requirementPdfUrl } from "@/api/requirementForms";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { formatDate } from "@/lib/format-date";
 import { notify } from "@/lib/notify";
 
 /**
@@ -51,27 +52,27 @@ export function RequirementPdfActions({ lead, entityId, onApplied }: { lead: Lea
   return (
     <>
       {disabled ? (
-        <Button type="button" variant="secondary" disabled>
-          <Download className="size-4" aria-hidden /> Download PDF form
+        <Button type="button" size="sm" variant="secondary" disabled>
+          <FileDown className="size-4" aria-hidden /> Download PDF form
         </Button>
       ) : (
-        <Button asChild variant="secondary">
+        <Button asChild size="sm" variant="secondary">
           <a href={requirementPdfUrl(entityId, lead.id)} download>
-            <Download className="size-4" aria-hidden /> Download PDF form
+            <FileDown className="size-4" aria-hidden /> Download PDF form
           </a>
         </Button>
       )}
-      <Button type="button" variant="ghost" disabled={disabled} onClick={() => setEmailOpen(true)}>
+      <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => setEmailOpen(true)}>
         <Mail className="size-4" aria-hidden /> PDF email text
       </Button>
-      <Button type="button" variant="secondary" disabled={disabled} onClick={() => setUploadOpen(true)}>
-        <FileUp className="size-4" aria-hidden /> Upload filled PDF
+      <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => setUploadOpen(true)}>
+        <FileUp className="size-4" aria-hidden /> Upload Filled PDF
       </Button>
       {emailOpen ? (
-        <Dialog open onClose={() => setEmailOpen(false)} title="Email for the PDF form" description="Paste this into your own email and attach the downloaded PDF form.">
+        <Dialog open onClose={() => setEmailOpen(false)} title="Email for the PDF Form" description="Paste this into your own email and attach the downloaded PDF form.">
           <textarea aria-label="PDF email" readOnly rows={12} className="w-full rounded-md border border-border bg-card px-3 py-2 text-label" value={pdfEmailMessage(lead)} />
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button type="button" onClick={() => { void navigator.clipboard?.writeText(pdfEmailMessage(lead)).then(() => notify.success("Email copied")); }}>Copy email</Button>
+            <Button type="button" onClick={() => { void navigator.clipboard?.writeText(pdfEmailMessage(lead)).then(() => notify.success("Email copied")); }}><Copy aria-hidden />Copy Email</Button>
             <Button type="button" variant="secondary" onClick={() => setEmailOpen(false)}>Done</Button>
           </div>
         </Dialog>
@@ -126,11 +127,11 @@ function UploadDialog({ lead, entityId, onClose, onApplied }: { lead: LeadWorksp
       open
       onClose={onClose}
       className="max-w-4xl"
-      title="Upload filled PDF"
+      title="Upload Filled PDF"
       description="Choose the requirements PDF the customer returned. Nothing changes until you apply. Only the PDF downloaded from this lead can be read automatically."
     >
       <label className="block text-label text-muted-foreground" htmlFor="req-pdf-file">Filled PDF</label>
-      <input id="req-pdf-file" type="file" accept="application/pdf,.pdf" className="mt-1 block w-full text-table" onChange={(e) => pick(e.currentTarget.files?.[0] ?? null)} />
+      <input id="req-pdf-file" type="file" accept="application/pdf,.pdf" className="mt-1 block w-full text-table file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:text-table file:font-medium file:text-secondary-foreground hover:file:bg-secondary/80" onChange={(e) => pick(e.currentTarget.files?.[0] ?? null)} />
       {read.isPending ? <p className="mt-3 text-table text-muted-foreground" role="status">Reading the PDF...</p> : null}
       {fileError ? (
         <p className="mt-3 rounded-md border border-danger-border/30 bg-danger-surface text-danger-foreground px-3 py-2 text-table" role="alert">{fileError}</p>
@@ -140,7 +141,7 @@ function UploadDialog({ lead, entityId, onClose, onApplied }: { lead: LeadWorksp
         <div className="mt-4 flex flex-col gap-3">
           {preview.alreadyUploaded ? (
             <p className="rounded-md border border-warning-border/30 bg-warning-surface px-3 py-2 text-table" role="status">
-              This exact file is already in Documents (&quot;{preview.alreadyUploaded.fileName}&quot;, uploaded {new Date(preview.alreadyUploaded.uploadedAt).toLocaleDateString()}). Applying it again updates the answers only; no second copy is saved.
+              This exact file is already in Documents (&quot;{preview.alreadyUploaded.fileName}&quot;, uploaded {formatDate(preview.alreadyUploaded.uploadedAt)}). Applying it again updates the answers only; no second copy is saved.
             </p>
           ) : null}
           {preview.warnings.map((w) => (
@@ -208,7 +209,7 @@ function UploadDialog({ lead, entityId, onClose, onApplied }: { lead: LeadWorksp
 
       <div className="mt-4 flex flex-wrap gap-2">
         <Button type="button" disabled={!preview || !file || apply.isPending} onClick={() => apply.mutate()}>
-          {preview ? `Apply ${willChange} answer${willChange === 1 ? "" : "s"}` : "Apply answers"}
+          <Check aria-hidden />{preview ? `Apply ${willChange} answer${willChange === 1 ? "" : "s"}` : "Apply answers"}
         </Button>
         <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
       </div>

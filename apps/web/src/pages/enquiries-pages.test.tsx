@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { renderWithProviders, jsonResponse } from "@/test/render-with-providers";
@@ -33,12 +33,20 @@ describe("Enquiry inbox", () => {
     expect(calls.some((c) => c.url.includes("status=open"))).toBe(true);
   });
 
+  it("SPEC-0014-ADD-003: opens the tab named in the address (dashboard links)", async () => {
+    const calls: { url: string }[] = [];
+    stub(calls);
+    view(<EnquiriesPage />, "/enquiries", "/enquiries?status=contacted");
+    expect(await screen.findByRole("tab", { name: "Contacted" })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/enquiries?") && c.url.includes("status=contacted"))).toBe(true));
+  });
+
   it("detail shows what was submitted, suggests a company and qualifies through the lead form", async () => {
     stub();
     view(<EnquiryDetailPage />, "/enquiries/:id", "/enquiries/4");
     expect(await screen.findByText("Need an extruder")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Use this company" })).toHaveAttribute("href", "/leads/new?enquiryId=4&companyId=9");
-    expect(screen.getByRole("link", { name: "Qualify into a lead" })).toHaveAttribute("href", "/leads/new?enquiryId=4");
+    expect(screen.getByRole("link", { name: "Use This Company" })).toHaveAttribute("href", "/leads/new?enquiryId=4&companyId=9");
+    expect(screen.getByRole("link", { name: "Qualify into a Lead" })).toHaveAttribute("href", "/leads/new?enquiryId=4");
   });
 
   it("rejecting needs a note for Other and sends the reason", async () => {
@@ -47,9 +55,9 @@ describe("Enquiry inbox", () => {
     view(<EnquiryDetailPage />, "/enquiries/:id", "/enquiries/4");
     await userEvent.click(await screen.findByRole("button", { name: "Reject" }));
     await userEvent.selectOptions(screen.getByLabelText("Reason"), "other");
-    expect(screen.getByRole("button", { name: "Reject enquiry" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject Enquiry" })).toBeDisabled();
     await userEvent.type(screen.getByLabelText(/Note/), "Wrong region");
-    await userEvent.click(screen.getByRole("button", { name: "Reject enquiry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Reject Enquiry" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/enquiries/4/reject"))).toBe(true));
     expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/enquiries/4/reject"))!.body!)).toEqual({ reason: "other", note: "Wrong region" });
     expect(await screen.findByText("inbox")).toBeInTheDocument();
@@ -60,9 +68,9 @@ describe("Enquiry inbox", () => {
     stub(calls);
     view(<EnquiryDetailPage />, "/enquiries/:id", "/enquiries/4");
     expect(await screen.findByText("Overdue")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Mark contacted" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark Contacted" }));
     await userEvent.type(screen.getByLabelText("Details (optional)"), "Called, wants a quote");
-    await userEvent.click(screen.getByRole("button", { name: "Mark contacted" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark Contacted" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/enquiries/4/contacted"))).toBe(true));
     expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/enquiries/4/contacted"))!.body!)).toEqual({ note: "Called, wants a quote" });
     await userEvent.selectOptions(await screen.findByLabelText("Assigned to"), "1");

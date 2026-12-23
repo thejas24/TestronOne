@@ -101,9 +101,9 @@ export function ProfilePage() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Card>
           <form className="space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
-            <CardHeading>Personal information</CardHeading>
+            <CardHeading>Personal Information</CardHeading>
             <div className="space-y-1">
-              <Label htmlFor="name">Full name</Label>
+              <Label htmlFor="name">Full Name</Label>
               <Input id="name" aria-invalid={Boolean(errors.name)} {...register("name")} />
               {errors.name ? <p className="text-label font-label text-danger-foreground">{errors.name.message}</p> : null}
             </div>
@@ -129,15 +129,15 @@ export function ProfilePage() {
             ) : null}
 
             <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "Saving…" : "Save changes"}
+              {isSubmitting ? "Saving…" : "Save Changes"}
             </Button>
           </form>
         </Card>
 
         <div className="space-y-6">
           <Card>
-            <CardHeading>Workspace access</CardHeading>
-            <p className="mt-1 text-supporting font-supporting text-muted-foreground">Assigned entities</p>
+            <CardHeading>Workspace Access</CardHeading>
+            <p className="mt-1 text-supporting font-supporting text-muted-foreground">Assigned Entities</p>
             <ul className="mt-2 space-y-1.5">
               {session.entities.length > 0 ? (
                 session.entities.map((entity) => (
@@ -151,7 +151,7 @@ export function ProfilePage() {
               )}
             </ul>
 
-            <p className="mt-4 text-supporting font-supporting text-muted-foreground">Module permissions</p>
+            <p className="mt-4 text-supporting font-supporting text-muted-foreground">Module Permissions</p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {modulePermissions.length > 0 ? (
                 modulePermissions.map((label) => (
@@ -166,7 +166,7 @@ export function ProfilePage() {
           </Card>
 
           <Card>
-            <CardHeading>Account security</CardHeading>
+            <CardHeading>Account Security</CardHeading>
             <p className="mt-1 text-table font-table text-muted-foreground">Update the password used to sign in.</p>
             <Button
               type="button"
@@ -174,7 +174,7 @@ export function ProfilePage() {
               className="mt-3"
               onClick={() => navigate("/change-password", { state: { from: "/profile" } })}
             >
-              Change password
+              Change Password
             </Button>
           </Card>
         </div>

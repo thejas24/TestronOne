@@ -2,8 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CalendarClock,
-  CircleDollarSign,
   ClipboardList,
+  Inbox,
   Mail,
   MessageSquare,
   Percent,
@@ -18,8 +18,9 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 import { Cell, Pie, PieChart } from "recharts";
-import type { ActivityType, DashboardRequirementForms, Lead, LeadStatus } from "@testron/shared";
-import { LEAD_STATUSES } from "@testron/shared";
+import type { ActivityType, DashboardEnquiries, DashboardRequirementForms, Lead, LeadFormFilter, LeadStatus } from "@testron/shared";
+import { ENQUIRY_OVERDUE_DAYS, LEAD_FORM_FILTER_LABELS, LEAD_STATUSES } from "@testron/shared";
+import { formatDate, formatDateTime, formatLongDate } from "@/lib/format-date";
 import { fetchDashboard } from "@/api/dashboard";
 import { ApiError } from "@/api/errors";
 import { Link } from "react-router";
@@ -98,15 +99,21 @@ function KpiCard({
   tone,
   label,
   value,
+  caption,
   delta,
   favorableDirection,
+  to,
 }: {
   icon: typeof Users;
   tone: "neutral" | "danger" | "warning" | "success" | "info";
   label: string;
   value: React.ReactNode;
+  /** A short line under the figure, used when the figure alone would mislead (e.g. no closed deals). */
+  caption?: string;
   delta?: number;
   favorableDirection?: "increase" | "decrease";
+  /** SPEC-0011-ADD-001 R2: the filtered list this figure comes from. */
+  to?: string;
 }) {
   const toneClass: Record<typeof tone, string> = {
     neutral: "bg-muted text-muted-foreground",
@@ -115,15 +122,16 @@ function KpiCard({
     success: "bg-success-surface text-success-foreground",
     info: "bg-info-surface text-info-foreground",
   };
-  return (
-    <Card className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-[var(--motion-duration-dialog)]">
-      <div className="flex items-start justify-between">
+  const card = (
+    <Card className={`h-full motion-safe:animate-in motion-safe:fade-in motion-safe:duration-[var(--motion-duration-dialog)] ${to ? "transition-colors group-hover:border-primary/40 group-hover:bg-accent/40" : ""}`}>
+      <div className="flex items-start justify-between gap-2">
         <CardHeading>{label}</CardHeading>
-        <span className={`rounded-md p-1.5 ${toneClass[tone]}`}>
+        <span className={`shrink-0 rounded-md p-1.5 ${toneClass[tone]}`}>
           <Icon aria-hidden="true" className="h-4 w-4" />
         </span>
       </div>
       <p className="mt-2 text-kpi font-heading tabular-nums text-foreground">{value}</p>
+      {caption ? <p className="mt-1 text-label font-label text-muted-foreground">{caption}</p> : null}
       {delta !== undefined && favorableDirection && (
         <p className="mt-1 text-label font-label">
           <DeltaIndicator delta={delta} favorableDirection={favorableDirection} />
@@ -131,34 +139,73 @@ function KpiCard({
       )}
     </Card>
   );
+  return to ? (
+    <Link to={to} className="group block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">{card}</Link>
+  ) : card;
+}
+
+/** A figure inside a card (requirement forms, enquiries); a link when `to` is given. */
+function CountTile({ label, value, hint, tone, to }: { label: string; value: number; hint: string; tone: string; to?: string }) {
+  const body = (
+    <>
+      <dt className="text-label text-muted-foreground">{label}</dt>
+      <dd className={`mt-1 text-2xl font-semibold tabular-nums ${value > 0 ? tone : "text-muted-foreground"}`}>{value}</dd>
+      <dd className="mt-0.5 text-label text-muted-foreground">{hint}</dd>
+    </>
+  );
+  const frame = "block h-full rounded-md border border-border p-3";
+  return to ? (
+    <div><Link to={to} title={hint} className={`${frame} transition-colors hover:border-primary/40 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}><dl>{body}</dl></Link></div>
+  ) : (
+    <div title={hint} className={frame}><dl>{body}</dl></div>
+  );
 }
 
 /** Customer requirement links on the leads this user can see (SPEC-0004-ADD-002 follow-up). */
-function RequirementFormsCard({ counts }: { counts: DashboardRequirementForms }) {
-  const items: { label: string; value: number; hint: string; tone: string }[] = [
-    { label: "Awaiting link", value: counts.awaitingLink, hint: "Types ticked, no link created yet", tone: "text-muted-foreground" },
-    { label: "Sent", value: counts.sent, hint: "Link sent, nothing filled in yet", tone: "text-info-foreground" },
-    { label: "In progress", value: counts.inProgress, hint: "Customer has started filling in", tone: "text-warning-foreground" },
-    { label: "Submitted", value: counts.submitted, hint: "Answers received", tone: "text-success-foreground" },
-    { label: "Expired", value: counts.expired, hint: "Link expired before submission", tone: "text-danger-foreground" },
+function RequirementFormsCard({ counts, linkable }: { counts: DashboardRequirementForms; linkable: boolean }) {
+  const items: { key: LeadFormFilter; value: number; hint: string; tone: string }[] = [
+    { key: "awaiting_link", value: counts.awaitingLink, hint: "Types ticked, no link created yet", tone: "text-muted-foreground" },
+    { key: "sent", value: counts.sent, hint: "Link sent, nothing filled in yet", tone: "text-info-foreground" },
+    { key: "in_progress", value: counts.inProgress, hint: "Customer has started filling in", tone: "text-warning-foreground" },
+    { key: "submitted", value: counts.submitted, hint: "Answers received", tone: "text-success-foreground" },
+    { key: "expired", value: counts.expired, hint: "Link expired before submission", tone: "text-danger-foreground" },
   ];
   return (
     <Card>
-      <CardHeading>Customer requirement forms</CardHeading>
-      <dl className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <CardHeading>Customer Requirement Forms</CardHeading>
+      <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {items.map((item) => (
-          <div key={item.label} className="rounded-md border border-border p-3" title={item.hint}>
-            <dt className="text-label text-muted-foreground">{item.label}</dt>
-            <dd className={`mt-1 text-2xl font-semibold tabular-nums ${item.value > 0 ? item.tone : "text-muted-foreground"}`}>{item.value}</dd>
-            <dd className="mt-0.5 text-label text-muted-foreground">{item.hint}</dd>
-          </div>
+          <CountTile key={item.key} label={LEAD_FORM_FILTER_LABELS[item.key]} value={item.value} hint={item.hint} tone={item.tone} to={linkable ? `/leads?form=${item.key}` : undefined} />
         ))}
-      </dl>
+      </div>
     </Card>
   );
 }
 
-function OpenLeadsPreview({ leads, linkable }: { leads: Lead[]; linkable: boolean }) {
+/** SPEC-0011-ADD-001 R3: website enquiries of the active entity (in place of Pipeline Value until Quotations exist). */
+function EnquiriesCard({ counts }: { counts: DashboardEnquiries }) {
+  return (
+    <Card>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Inbox aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
+          <CardHeading>Enquiries</CardHeading>
+        </div>
+        <Link to="/enquiries" className="text-table text-link-foreground hover:underline">Open Inbox →</Link>
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-3">
+        <CountTile label="New" value={counts.new} hint="Waiting to be contacted" tone="text-info-foreground" to="/enquiries?status=new" />
+        <CountTile label="Overdue" value={counts.overdue} hint={`New for more than ${ENQUIRY_OVERDUE_DAYS} days`} tone="text-danger-foreground" to="/enquiries?status=new" />
+        <CountTile label="Contacted" value={counts.contacted} hint="Contacted, not yet qualified" tone="text-warning-foreground" to="/enquiries?status=contacted" />
+        <CountTile label="Handled This Month" value={counts.handledThisMonth} hint="Qualified into a lead or closed" tone="text-success-foreground" to="/enquiries?status=closed" />
+      </div>
+    </Card>
+  );
+}
+
+const leadCompany = (lead: Lead) => lead.company?.legalName ?? lead.companyName;
+
+function OpenLeadsPreview({ leads, linkable, showOwner, now }: { leads: Lead[]; linkable: boolean; showOwner: boolean; now: Date }) {
   if (leads.length === 0) {
     return (
       <div className="mt-2">
@@ -171,38 +218,55 @@ function OpenLeadsPreview({ leads, linkable }: { leads: Lead[]; linkable: boolea
       <table className="w-full text-table font-table">
         <thead>
           <tr className="border-b border-border text-left text-muted-foreground">
+            <th scope="col" className="py-1.5 pr-3 font-normal">Lead</th>
             <th scope="col" className="py-1.5 pr-3 font-normal">Company</th>
             <th scope="col" className="py-1.5 pr-3 font-normal">Contact</th>
             <th scope="col" className="py-1.5 pr-3 font-normal">Status</th>
-            <th scope="col" className="py-1.5 pr-3 font-normal">Owner</th>
-            <th scope="col" className="py-1.5 font-normal">Next follow-up</th>
+            {showOwner ? <th scope="col" className="py-1.5 pr-3 font-normal">Owner</th> : null}
+            <th scope="col" className="py-1.5 font-normal">Next Follow-Up</th>
           </tr>
         </thead>
         <tbody>
-          {/* Server already excludes won/lost from this list (dashboardStats.ts: `status: {
-              notIn: ["won", "lost"] }`) — no re-filtering needed here. Rows link to the lead
-              when the user holds the leads module. */}
-          {leads.map((lead) => (
-            <tr key={lead.id} className="border-b border-border last:border-0">
-              <td className="py-1.5 pr-3 text-foreground">
-                {linkable ? <Link to={`/leads/${lead.id}`} className="hover:underline">{lead.companyName}</Link> : lead.companyName}
-              </td>
-              <td className="py-1.5 pr-3 text-muted-foreground">{lead.contactPerson || "—"}</td>
-              <td className="py-1.5 pr-3">
-                <StatusBadge tone={LEAD_STATUS_TONE[lead.status]}>
-                  {LEAD_STATUS_CHART_CONFIG[leadStatusChartKey(lead.status)]?.label ?? lead.status}
-                </StatusBadge>
-              </td>
-              <td className="py-1.5 pr-3 text-muted-foreground">{lead.owner.name}</td>
-              <td className="py-1.5 text-muted-foreground">
-                {lead.nextFollowUpAt ? new Date(lead.nextFollowUpAt).toLocaleDateString() : "—"}
-              </td>
-            </tr>
-          ))}
+          {/* Server already excludes won/lost from this list (dashboardStats.ts). */}
+          {leads.map((lead) => {
+            const overdue = followUpBucket(lead.nextFollowUpAt, now) === "overdue";
+            return (
+              <tr key={lead.id} className="border-b border-border last:border-0">
+                <td className="whitespace-nowrap py-1.5 pr-3 font-mono text-label">
+                  {linkable ? <Link to={`/leads/${lead.id}`} className="text-link-foreground hover:underline">{lead.leadNumber}</Link> : lead.leadNumber}
+                </td>
+                <td className="py-1.5 pr-3 text-foreground">{leadCompany(lead)}</td>
+                <td className="py-1.5 pr-3 text-muted-foreground">{lead.contactPerson || "—"}</td>
+                <td className="py-1.5 pr-3">
+                  <StatusBadge tone={LEAD_STATUS_TONE[lead.status]}>
+                    {LEAD_STATUS_CHART_CONFIG[leadStatusChartKey(lead.status)]?.label ?? lead.status}
+                  </StatusBadge>
+                </td>
+                {showOwner ? <td className="py-1.5 pr-3 text-muted-foreground">{lead.owner.name}</td> : null}
+                <td className={`whitespace-nowrap py-1.5 ${overdue ? "text-danger-foreground" : "text-muted-foreground"}`}>
+                  {lead.nextFollowUpAt ? formatDate(lead.nextFollowUpAt) : "—"}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
   );
+}
+
+/** SPEC-0011-ADD-001 R1: greeting by the time of day, with the user's first name. */
+function greeting(now: Date, name: string | undefined) {
+  const hour = now.getHours();
+  const part = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+  const raw = name?.trim().split(/\s+/)[0];
+  // Names are shown with a capital first letter even when stored in lower case ("thejas").
+  const first = raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : undefined;
+  return first ? `${part}, ${first}` : part;
+}
+
+function plural(n: number, one: string, many = `${one}s`) {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
 function LeadDistributionChart({ leadsByStatus }: { leadsByStatus: { status: LeadStatus; label: string; count: number }[] }) {
@@ -232,7 +296,7 @@ function LeadDistributionChart({ leadsByStatus }: { leadsByStatus: { status: Lea
     // see chart.tsx's doc comment for the scoping bug this fixes.
     <ChartColorScope
       config={LEAD_STATUS_CHART_CONFIG}
-      className="mt-2 flex flex-col items-center gap-5 lg:flex-row lg:items-center"
+      className="mt-2 flex flex-col items-center gap-5 xl:flex-row xl:items-center"
     >
       <div className="relative w-full max-w-[280px] shrink-0">
         <ChartContainer>
@@ -362,84 +426,62 @@ export function DashboardPage() {
   const leadsByStatus = LEAD_STATUSES.map(
     (status) => dashboard.leadsByStatus.find((row) => row.status === status) ?? { status, label: status, count: 0 },
   );
+  const link = (to: string) => (canOpenLeads ? to : undefined);
+  const isSales = session.user?.role === "sales";
+  const entityName = session.entities.find((e) => e.id === session.activeEntityId)?.name;
+  const summary = [
+    dashboard.overdueFollowUpsCount ? plural(dashboard.overdueFollowUpsCount, "follow-up") + " overdue" : "",
+    dashboard.dueTodayFollowUpsCount ? `${dashboard.dueTodayFollowUpsCount} due today` : "",
+    dashboard.enquiries?.new ? plural(dashboard.enquiries.new, "new enquiry", "new enquiries") : "",
+  ].filter(Boolean);
 
   return (
     <div className="space-y-6">
-      <PageHeading title="Dashboard" description={session.entities.find((e) => e.id === session.activeEntityId)?.name} />
+      <div>
+        <PageHeading title={greeting(now, session.user?.name)} description={[entityName, formatLongDate(now)].filter(Boolean).join(" · ")} />
+        <p className="mt-1 text-table text-foreground" data-testid="dashboard-summary">{summary.length ? summary.join(" · ") : "Nothing due today."}</p>
+      </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <KpiCard icon={Users} tone="info" label="Open leads" value={dashboard.openLeadsCount} />
-        <KpiCard icon={AlertTriangle} tone="danger" label="Overdue follow-ups" value={dashboard.overdueFollowUpsCount} />
-        <KpiCard icon={CalendarClock} tone="warning" label="Due today" value={dashboard.dueTodayFollowUpsCount} />
+        <KpiCard icon={Users} tone="info" label="Open Leads" value={dashboard.openLeadsCount} to={link("/leads")} />
+        <KpiCard icon={AlertTriangle} tone="danger" label="Overdue Follow-Ups" value={dashboard.overdueFollowUpsCount} to={link("/leads?followUp=overdue")} />
+        <KpiCard icon={CalendarClock} tone="warning" label="Due Today" value={dashboard.dueTodayFollowUpsCount} to={link("/leads?followUp=due_today")} />
         <KpiCard
           icon={ThumbsUp}
           tone="success"
-          label="Won this month"
+          label="Won This Month"
           value={managerKpis.wonThisMonth.current}
           delta={managerKpis.wonThisMonth.delta}
           favorableDirection="increase"
+          to={link("/leads?status=won")}
         />
         <KpiCard
           icon={ThumbsDown}
           tone="neutral"
-          label="Lost this month"
+          label="Lost This Month"
           value={managerKpis.lostThisMonth.current}
           delta={managerKpis.lostThisMonth.delta}
           favorableDirection="decrease"
+          to={link("/leads?status=lost")}
         />
         <KpiCard
           icon={Percent}
           tone="info"
-          label="Win rate this month"
-          /* Zero closed deals is not the same fact as a 0% win rate — distinguished explicitly
-             rather than letting `null` fall through arithmetic into a fabricated "0%" (the
-             backend already encodes this: dashboardStats.ts only computes a rate when
-             `closedThisMonth > 0`, otherwise returning `null`). */
-          value={managerKpis.winRatePercent === null ? "No closed deals yet" : `${managerKpis.winRatePercent}%`}
+          label="Win Rate This Month"
+          /* Zero closed deals is not a 0% win rate: the backend returns null then (dashboardStats.ts). */
+          value={managerKpis.winRatePercent === null ? "—" : `${managerKpis.winRatePercent}%`}
+          caption={managerKpis.winRatePercent === null ? "No closed deals this month" : undefined}
         />
       </div>
 
+      {/* SPEC-0011-ADD-001 R4: Pipeline Value is not shown until Quotations are built (its totals
+          could not be given in one currency). Enquiries take its place for Leads module holders. */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card>
-          <div className="flex items-center gap-2">
-            <CircleDollarSign aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
-            <CardHeading>Pipeline value</CardHeading>
-          </div>
-          {/* The numeric totals are WITHHELD, not shown as an "approximate" figure:
-              Quotation.currency is a free-text field per quotation (schema.prisma) with no
-              entity-level default enforced — quotationDefaults.ts itself sets different
-              defaults per entity ("USD" / "INR"), so "UAE" cannot be assumed to mean AED.
-              pipelineValueReport.ts sums `grandTotal` across quotations without checking they
-              share one currency, and the API response carries no currency field at all for this
-              total. A sum of amounts in different currencies is not a meaningful monetary figure
-              — calling it "approximate" implied it was still a real number in some single unit,
-              which it is not. Each labeled row below shows an unavailable-value indicator
-              instead of a number, rather than one combined block replacing both labels — so
-              "Open pipeline value" and "Weighted forecast" both stay visible as the figures they
-              are, just not computable yet. Flagged as a known limitation (see
-              SESSION_HANDOVER.md) rather than fixed, since fixing it needs a backend change
-              outside this sprint's scope. */}
-          <dl className="mt-2 space-y-1.5">
-            <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-label font-label text-muted-foreground">Open pipeline value</dt>
-              <dd className="text-table font-table text-muted-foreground">Unavailable</dd>
-            </div>
-            <div className="flex items-baseline justify-between gap-3">
-              <dt className="text-label font-label text-muted-foreground">Weighted forecast</dt>
-              <dd className="text-table font-table text-muted-foreground">Unavailable</dd>
-            </div>
-          </dl>
-          <p className="mt-2.5 flex items-start gap-1.5 text-label font-label text-warning-foreground">
-            <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Currency not verified — the underlying quotations may use different currencies, so
-            no total is shown.
-          </p>
-        </Card>
-
-        <Card>
+        {dashboard.enquiries ? <EnquiriesCard counts={dashboard.enquiries} /> : null}
+        <Card className={dashboard.enquiries ? undefined : "lg:col-span-2"}>
           <div className="flex items-center gap-2">
             <ClipboardList aria-hidden="true" className="h-4 w-4 text-muted-foreground" />
-            <CardHeading>Lead distribution</CardHeading>
+            <CardHeading>Lead Distribution</CardHeading>
           </div>
           <LeadDistributionChart leadsByStatus={leadsByStatus} />
         </Card>
@@ -447,37 +489,47 @@ export function DashboardPage() {
 
       <Card>
         <div className="flex items-center justify-between gap-3">
-          <CardHeading>Open leads</CardHeading>
+          <CardHeading>Open Leads</CardHeading>
           {canOpenLeads ? (
             <Link to="/leads" className="text-table text-link-foreground hover:underline">
-              View all{dashboard.openLeadsCount > dashboard.openLeads.length ? ` ${dashboard.openLeadsCount}` : ""} →
+              View All{dashboard.openLeadsCount > dashboard.openLeads.length ? ` ${dashboard.openLeadsCount}` : ""} →
             </Link>
           ) : null}
         </div>
-        <OpenLeadsPreview leads={dashboard.openLeads} linkable={canOpenLeads} />
+        <OpenLeadsPreview leads={dashboard.openLeads} linkable={canOpenLeads} showOwner={!isSales} now={now} />
       </Card>
 
-      {dashboard.requirementForms ? <RequirementFormsCard counts={dashboard.requirementForms} /> : null}
+      {dashboard.requirementForms ? <RequirementFormsCard counts={dashboard.requirementForms} linkable={canOpenLeads} /> : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeading>Follow-ups due</CardHeading>
+          <div className="flex items-center justify-between gap-3">
+            <CardHeading>Follow-Ups Due</CardHeading>
+            {canOpenLeads && dashboard.overdueFollowUpsCount > 0 ? (
+              <Link to="/leads?followUp=overdue" className="text-table text-link-foreground hover:underline">View Overdue →</Link>
+            ) : null}
+          </div>
           {dashboard.dueFollowUps.length === 0 ? (
             <div className="mt-2">
               <EmptyState title="No follow-ups due" illustration="no-follow-ups" />
             </div>
           ) : (
-            <ul className="mt-2 divide-y divide-border">
+            <ul className="mt-2 divide-y divide-border" aria-label="Follow-ups due">
               {dashboard.dueFollowUps.map((lead) => {
                 const bucket = followUpBucket(lead.nextFollowUpAt, now);
                 return (
                   <li key={lead.id} className="flex items-center justify-between gap-3 py-1.5 text-table font-table">
-                    <span className="min-w-0 truncate text-foreground">{lead.companyName}</span>
+                    <span className="flex min-w-0 items-baseline gap-2">
+                      {canOpenLeads ? (
+                        <Link to={`/leads/${lead.id}`} className="shrink-0 font-mono text-label text-link-foreground hover:underline">{lead.leadNumber}</Link>
+                      ) : <span className="shrink-0 font-mono text-label">{lead.leadNumber}</span>}
+                      <span className="min-w-0 truncate text-foreground">{leadCompany(lead)}</span>
+                    </span>
                     <span className="flex shrink-0 items-center gap-1.5">
                       {bucket === "overdue" && <StatusBadge tone="danger">Overdue</StatusBadge>}
-                      {bucket === "due_today" && <StatusBadge tone="warning">Due today</StatusBadge>}
-                      <span className="text-muted-foreground">
-                        {lead.nextFollowUpAt ? new Date(lead.nextFollowUpAt).toLocaleDateString() : "—"}
+                      {bucket === "due_today" && <StatusBadge tone="warning">Due Today</StatusBadge>}
+                      <span className="whitespace-nowrap text-muted-foreground">
+                        {lead.nextFollowUpAt ? formatDate(lead.nextFollowUpAt) : "—"}
                       </span>
                     </span>
                   </li>
@@ -488,15 +540,14 @@ export function DashboardPage() {
         </Card>
 
         <Card>
-          <CardHeading>Recent activity</CardHeading>
-          {/* Server already orders these most-recent-first (dashboardStats.ts); rendered in the
-              order received, not re-sorted. */}
+          <CardHeading>Recent Activity</CardHeading>
+          {/* Server already orders these most-recent-first (dashboardStats.ts). */}
           {dashboard.recentActivities.length === 0 ? (
             <div className="mt-2">
               <EmptyState title="No recent activity" />
             </div>
           ) : (
-            <ul className="mt-2 divide-y divide-border">
+            <ul className="mt-2 divide-y divide-border" aria-label="Recent activity">
               {dashboard.recentActivities.map((activity) => {
                 const Icon = ACTIVITY_ICON[activity.type];
                 return (
@@ -505,11 +556,10 @@ export function DashboardPage() {
                     <div className="min-w-0">
                       <p className="text-foreground">{activity.summary}</p>
                       <p className="text-muted-foreground">
-                        {activity.lead.customerName} · {activity.creator.name} ·{" "}
-                        {new Date(activity.createdAt).toLocaleString(undefined, {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        })}
+                        {canOpenLeads ? (
+                          <Link to={`/leads/${activity.lead.id}`} className="font-mono text-label text-link-foreground hover:underline">{activity.lead.leadNumber}</Link>
+                        ) : <span className="font-mono text-label">{activity.lead.leadNumber}</span>}
+                        {" · "}{activity.lead.companyName} · {activity.creator.name} · {formatDateTime(activity.createdAt)}
                       </p>
                     </div>
                   </li>

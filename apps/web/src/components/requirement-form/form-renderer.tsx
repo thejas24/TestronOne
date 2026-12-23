@@ -27,8 +27,8 @@ export function FormRenderer({ def, answers, onChange, readOnly = false }: {
   return (
     <div className="flex flex-col gap-3" data-form-renderer="">
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={setAll(true)}>Expand all</Button>
-        <Button type="button" variant="ghost" size="sm" onClick={setAll(false)}>Collapse all</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={setAll(true)}>Expand All</Button>
+        <Button type="button" variant="ghost" size="sm" onClick={setAll(false)}>Collapse All</Button>
       </div>
       {def.sections.map((section) => (
         <SectionView key={section.id} formCode={def.code} section={section} answers={answers} onChange={onChange} readOnly={readOnly} />

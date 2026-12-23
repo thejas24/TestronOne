@@ -700,6 +700,10 @@ model Lead {
   requirementRequests      LeadRequirementRequest[]
   /// SPEC-0019-ADD-001 R2: a code from the `leadSource` master list, "" when not set.
   source                   String                   @default("")
+  /// SPEC-0004-ADD-006: deal value in minor units (fils/paise), asked when the lead is marked Won (required) or Lost (optional).
+  dealValueMinor           BigInt?
+  /// SPEC-0004-ADD-006: ISO currency code of dealValueMinor (DEAL_CURRENCIES); totals are only ever per currency.
+  dealCurrency             String?
 
   @@unique([entityId, id])
   @@index([status])

@@ -1,5 +1,6 @@
 import { Router } from "express";
-import { isMasterListCategory, type MasterListCategory } from "@testron/shared";
+import { COUNTRY_TAGGED_LISTS, findCountry, isMasterListCategory, type MasterListCategory } from "@testron/shared";
+import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { fieldError } from "../lib/http.js";
 import { authorizeGlobalMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
@@ -18,9 +19,22 @@ const adminTier = requireRole("admin", "super_admin");
 
 masterListsRouter.use(requireAuth, requireFreshPassword);
 
-const view = (r: { code: string; label: string; sortOrder: number; active: boolean }) => ({
+type Row = { category: string; code: string; label: string; sortOrder: number; active: boolean; metadata?: Prisma.JsonValue | null };
+/** SPEC-0019-ADD-002: country-tagged lists also return the value's country ("" = any country), kept in metadata. */
+const countryOf = (r: Row) => {
+  const m = r.metadata;
+  return m && typeof m === "object" && !Array.isArray(m) && typeof m.country === "string" ? m.country : "";
+};
+const view = (r: Row) => ({
   code: r.code, label: r.label, sortOrder: r.sortOrder, active: r.active,
+  ...(COUNTRY_TAGGED_LISTS.includes(r.category as MasterListCategory) ? { country: countryOf(r) } : {}),
 });
+/** A known country name (canonical spelling), "" for any country, or null when not in the list. */
+function countryInput(raw: string | undefined): string | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw.trim() === "") return "";
+  return findCountry(raw)?.name ?? null;
+}
 
 function categoryOf(raw: unknown): MasterListCategory | null {
   const category = String(raw);
@@ -46,11 +60,13 @@ const createSchema = z.object({
   code: z.string().trim().toLowerCase().regex(/^[a-z0-9_]{2,40}$/, "Use 2 to 40 lower-case letters, digits or underscores"),
   label: z.string().trim().min(1).max(100),
   sortOrder: z.number().int().min(0).max(100000).optional(),
+  country: z.string().trim().max(100).optional(),
 });
 const patchSchema = z.object({
   label: z.string().trim().min(1).max(100).optional(),
   sortOrder: z.number().int().min(0).max(100000).optional(),
   active: z.boolean().optional(),
+  country: z.string().trim().max(100).optional(),
 });
 
 masterListsRouter.get("/:category/manage", adminTier, async (req, res) => {
@@ -88,12 +104,15 @@ masterListsRouter.post("/:category", adminTier, async (req, res) => {
     fieldError(res, String(parsed.error.issues[0]?.path[0] ?? "code"), parsed.error.issues[0]?.message ?? "Invalid input");
     return;
   }
+  const country = countryInput(parsed.data.country);
+  if (country === null) return void fieldError(res, "country", "Choose a country from the list");
+  if (country && !COUNTRY_TAGGED_LISTS.includes(category)) return void fieldError(res, "country", "This list has no country");
   try {
     const created = await prisma.$transaction(async (tx) => {
       await authorizeGlobalMutation(tx, { actorId: actorId(res), allowedRoles: ["admin", "super_admin"] });
       const dup = await tx.masterList.findFirst({ where: { category, code: parsed.data.code, entityId: null } });
       if (dup) throw new Error("DUPLICATE");
-      const row = await tx.masterList.create({ data: { category, code: parsed.data.code, label: parsed.data.label, sortOrder: parsed.data.sortOrder ?? 0, entityId: null } });
+      const row = await tx.masterList.create({ data: { category, code: parsed.data.code, label: parsed.data.label, sortOrder: parsed.data.sortOrder ?? 0, entityId: null, ...(country ? { metadata: { country } } : {}) } });
       await tx.masterListAuditLog.create({ data: { masterListId: row.id, actorId: actorId(res), action: "create", after: view(row) } });
       return row;
     });
@@ -115,12 +134,17 @@ masterListsRouter.patch("/:category/:code", adminTier, async (req, res) => {
     fieldError(res, String(parsed.error.issues[0]?.path[0] ?? "label"), parsed.error.issues[0]?.message ?? "Invalid input");
     return;
   }
+  const { country: rawCountry, ...rest } = parsed.data;
+  const country = countryInput(rawCountry);
+  if (country === null) return void fieldError(res, "country", "Choose a country from the list");
+  if (country && !COUNTRY_TAGGED_LISTS.includes(category)) return void fieldError(res, "country", "This list has no country");
   try {
     const updated = await prisma.$transaction(async (tx) => {
       await authorizeGlobalMutation(tx, { actorId: actorId(res), allowedRoles: ["admin", "super_admin"] });
       const existing = await tx.masterList.findFirst({ where: { category, code: String(req.params.code), entityId: null } });
       if (!existing) throw new MutationAuthorizationError("Value not found", 404);
-      const row = await tx.masterList.update({ where: { id: existing.id }, data: parsed.data });
+      const metadata = country === undefined ? undefined : { ...(existing.metadata && typeof existing.metadata === "object" && !Array.isArray(existing.metadata) ? existing.metadata : {}), country };
+      const row = await tx.masterList.update({ where: { id: existing.id }, data: { ...rest, ...(metadata ? { metadata } : {}) } });
       const action = parsed.data.active === false && existing.active ? "deactivate" : parsed.data.active === true && !existing.active ? "reactivate" : "update";
       await tx.masterListAuditLog.create({ data: { masterListId: row.id, actorId: actorId(res), action, before: view(existing), after: view(row) } });
       return row;

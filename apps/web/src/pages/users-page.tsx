@@ -65,7 +65,7 @@ export function UsersPage() {
       <div className="flex flex-wrap items-end gap-3">
         <div role="tablist" aria-label="Users sections" className="flex flex-wrap gap-1">
           <Button role="tab" aria-selected={tab === "users"} variant={tab === "users" ? "primary" : "secondary"} size="sm" onClick={() => setTab("users")}>Users</Button>
-          {isSuper ? <Button role="tab" aria-selected={tab === "history"} variant={tab === "history" ? "primary" : "secondary"} size="sm" onClick={() => setTab("history")}>Permission history</Button> : null}
+          {isSuper ? <Button role="tab" aria-selected={tab === "history"} variant={tab === "history" ? "primary" : "secondary"} size="sm" onClick={() => setTab("history")}>Permission History</Button> : null}
         </div>
         {tab === "users" ? (
           <>
@@ -74,13 +74,13 @@ export function UsersPage() {
               <Input aria-label="Search users" placeholder="Name or email" className="pl-8" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <select aria-label="Filter by role" className={selectClass} value={role} onChange={(e) => setRole(e.target.value)}>
-              <option value="">All roles</option>
+              <option value="">All Roles</option>
               {(Object.keys(ROLE_LABELS) as Role[]).map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
             </select>
             <select aria-label="Filter by status" className={selectClass} value={state} onChange={(e) => setState(e.target.value)}>
-              <option value="">Active and inactive</option><option value="active">Active</option><option value="inactive">Inactive</option>
+              <option value="">Active and Inactive</option><option value="active">Active</option><option value="inactive">Inactive</option>
             </select>
-            <Button className="sm:ml-auto" onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden="true" />New user</Button>
+            <Button className="sm:ml-auto" onClick={() => setCreating(true)}><Plus className="h-4 w-4" aria-hidden="true" />New User</Button>
           </>
         ) : null}
       </div>
@@ -162,7 +162,7 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
     onError: (e) => setError(message(e, "Could not create the user")),
   });
   return (
-    <Dialog open onClose={onClose} title="New user" description="A temporary password is generated and shown once. The user must change it at first sign-in.">
+    <Dialog open onClose={onClose} title="New User" description="A temporary password is generated and shown once. The user must change it at first sign-in.">
       <form className="flex flex-col gap-3" onSubmit={(ev) => { ev.preventDefault(); setError(""); create.mutate(); }}>
         <Field label="Name" htmlFor="nu-name"><Input id="nu-name" required maxLength={255} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Email" htmlFor="nu-email"><Input id="nu-email" type="email" required maxLength={255} value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
@@ -174,7 +174,7 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
         {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="submit" disabled={create.isPending || !name.trim() || !email.trim()}>{create.isPending ? "Creating…" : "Create user"}</Button>
+          <Button type="submit" disabled={create.isPending || !name.trim() || !email.trim()}>{create.isPending ? "Creating…" : "Create User"}</Button>
         </div>
       </form>
     </Dialog>
@@ -184,13 +184,13 @@ function CreateUserDialog({ onClose, onCreated }: { onClose: () => void; onCreat
 function PasswordDialog({ name, password, onClose }: { name: string; password: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
   return (
-    <Dialog open onClose={onClose} title="Temporary password" description={`Give this to ${name}. It is shown only once and cannot be retrieved later.`}>
+    <Dialog open onClose={onClose} title="Temporary Password" description={`Give this to ${name}. It is shown only once and cannot be retrieved later.`}>
       <div className="flex flex-col gap-3">
         <p data-testid="temporary-password" className="select-all rounded-md border border-border bg-muted p-3 font-mono text-base tracking-wide">{password}</p>
         <p className="text-table text-muted-foreground">{name} must choose a new password when signing in.</p>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={() => { void navigator.clipboard?.writeText(password).then(() => setCopied(true)); }}><Copy className="h-4 w-4" aria-hidden="true" />{copied ? "Copied" : "Copy"}</Button>
-          <Button type="button" onClick={onClose}>I have saved it</Button>
+          <Button type="button" onClick={onClose}>I Have Saved It</Button>
         </div>
       </div>
     </Dialog>
@@ -246,12 +246,12 @@ function UserPanel({ user, perm, allUsers, entities, onPassword }: {
           {canManage ? (
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={save.isPending}>{save.isPending ? "Saving…" : "Save"}</Button>
-              <Button type="button" variant="secondary" disabled={reset.isPending} onClick={() => { setError(""); reset.mutate(); }}>Reset password</Button>
+              <Button type="button" variant="secondary" disabled={reset.isPending} onClick={() => { setError(""); reset.mutate(); }}>Reset Password</Button>
               {!isSelf ? (user.active
                 ? <Button type="button" variant="destructive" onClick={() => setDeactivating(true)}>Deactivate</Button>
                 : <Button type="button" variant="secondary" disabled={activate.isPending} onClick={() => { setError(""); activate.mutate(); }}>Activate</Button>) : null}
               {isSuper && !isSelf && !user.active
-                ? <Button type="button" variant="destructive" onClick={() => setDeleting(true)}>Delete user</Button> : null}
+                ? <Button type="button" variant="destructive" onClick={() => setDeleting(true)}>Delete User</Button> : null}
             </div>
           ) : null}
         </form>
@@ -309,7 +309,7 @@ function AccessCard({ user, perm, canManage, entities }: { user: UserRow; perm: 
             <Field label="Reason (required for this change)" htmlFor="a-reason"><Input id="a-reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
           ) : null}
           {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
-          {canManage && !superTarget ? <div><Button type="submit" disabled={!dirty || save.isPending || (needsReason && !reason.trim())}>{save.isPending ? "Saving…" : "Save access"}</Button></div> : null}
+          {canManage && !superTarget ? <div><Button type="submit" disabled={!dirty || save.isPending || (needsReason && !reason.trim())}>{save.isPending ? "Saving…" : "Save Access"}</Button></div> : null}
         </form>
       )}
     </Card>
@@ -356,7 +356,12 @@ function DeleteDialog({ user, onClose }: { user: UserRow; onClose: () => void })
   const remove = useMutation({
     mutationFn: () => deleteUser(user.id),
     onSuccess: (res) => {
-      notify.success("User deleted", res.leadsMoved ? `${res.leadsMoved} lead(s) moved to you.` : undefined);
+      const moved = [
+        res.leadsMoved ? `${res.leadsMoved} lead(s)` : "",
+        res.companiesMoved ? `${res.companiesMoved} company(ies)` : "",
+        res.enquiriesMoved ? `${res.enquiriesMoved} enquiry(ies)` : "",
+      ].filter(Boolean);
+      notify.success("User deleted", moved.length ? `${moved.join(", ")} moved to you.` : undefined);
       invalidateUsers(qc);
       onClose();
     },
@@ -366,14 +371,14 @@ function DeleteDialog({ user, onClose }: { user: UserRow; onClose: () => void })
     <Dialog open onClose={onClose} title={`Delete ${user.name}`} description="This cannot be undone. The user disappears from this list and can never sign in or be activated again.">
       <div className="flex flex-col gap-3">
         <ul className="list-disc pl-5 text-table text-muted-foreground">
-          <li>Every lead {user.name} still owns moves to you. You can reassign them later from each lead.</li>
+          <li>Every lead and company {user.name} owns, and every enquiry assigned to them, moves to you. You can reassign them later.</li>
           <li>Past activity, notes and history keep {user.name}'s name.</li>
           <li>The email address {user.email} can be used for a new account.</li>
         </ul>
         {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => { setError(""); remove.mutate(); }}>{remove.isPending ? "Deleting…" : "Delete user"}</Button>
+          <Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => { setError(""); remove.mutate(); }}>{remove.isPending ? "Deleting…" : "Delete User"}</Button>
         </div>
       </div>
     </Dialog>

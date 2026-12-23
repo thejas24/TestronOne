@@ -48,6 +48,8 @@ export type PublicForm = {
   readOnly: boolean;
   types: RequirementType[];
   answers: Partial<Record<RequirementType, TypeAnswers>>;
+  /** SPEC-0004-ADD-004: types whose answers are pre-filled, not stored yet. */
+  prefilled?: RequirementType[];
   expiresAt: string;
   submittedAt: string | null;
 };

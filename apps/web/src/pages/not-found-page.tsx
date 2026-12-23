@@ -15,7 +15,7 @@ export function NotFoundPage() {
       />
       <div className="mt-4 flex justify-center">
         <Button asChild>
-          <Link to="/">Back to dashboard</Link>
+          <Link to="/">Back to Dashboard</Link>
         </Button>
       </div>
     </div>

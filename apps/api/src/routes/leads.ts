@@ -3,10 +3,14 @@ import {
   LEAD_STATUSES,
   isAdminRole,
   isLeadFollowUpFilter,
+  isLeadFormFilter,
   type PublicUser,
   isRequirementType,
+  REQUIREMENT_TYPES,
+  REQUIREMENT_TYPE_LABELS,
   WEBSITE_LEAD_SOURCE,
 } from "@testron/shared";
+import { parseRequirementTypes, serializeRequirementTypes } from "../lib/requirementRequests.js";
 import multer from "multer";
 import { assertLeadSource } from "../lib/companyMasterLists.js";
 import { z } from "zod";
@@ -36,6 +40,7 @@ import {
   processTimezone,
 } from "../lib/reminderBuckets.js";
 import { toLead, toWorkspace } from "../lib/toLead.js";
+import { andWhere, requirementFormWhere } from "../lib/requirementFormFilter.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireEntity } from "../middleware/requireEntity.js";
 import { requireModule } from "../middleware/requireModule.js";
@@ -52,6 +57,7 @@ import {
 } from "../lib/mutationAuthorization.js";
 import { registerLeadRequirements } from "./leadWorkspaceRequirements.js";
 import { registerLeadRequirementPdf } from "./requirementPdf.js";
+import { registerLeadDealValue } from "./leadDealValue.js";
 import { registerLeadWorkspace } from "./leadWorkspace.js";
 
 export const leadsRouter = Router();
@@ -124,6 +130,8 @@ const createSchema = z
     companyId: z.number().int().positive(),
     /** SPEC-0019-ADD-001 R2: a leadSource code; a lead qualified from a website enquiry always gets "website". */
     source: z.string().trim().max(40).optional().default(""),
+    /** SPEC-0004-ADD-007: requirement types chosen on New Lead; required for a manual lead, optional when qualifying an enquiry. */
+    requirementTypes: z.array(z.string().refine(isRequirementType, "Unknown requirement type")).max(REQUIREMENT_TYPES.length).optional(),
   })
   .strict();
 
@@ -392,6 +400,16 @@ leadsRouter.get("/", async (req, res) => {
     where.requirementTypes = { contains: `"${requirementTypeRaw}"` };
   }
 
+  // SPEC-0004-ADD-005: customer requirement form state, the same rule as the dashboard counts.
+  const formRaw = typeof req.query.form === "string" ? req.query.form.trim() : "";
+  if (formRaw) {
+    if (!isLeadFormFilter(formRaw)) {
+      fieldError(res, "form", "Invalid requirement form filter");
+      return;
+    }
+    Object.assign(where, andWhere(where, requirementFormWhere(formRaw, new Date())));
+  }
+
   const sourceRaw = typeof req.query.source === "string" ? req.query.source.trim() : "";
   if (sourceRaw) {
     if (!/^[a-z0-9_]{1,40}$/.test(sourceRaw)) {
@@ -487,6 +505,11 @@ leadsRouter.post("/", async (req, res) => {
     fieldError(res, issue.field, issue.message);
     return;
   }
+  const requirementTypes = parseRequirementTypes(JSON.stringify(parsed.data.requirementTypes ?? []));
+  if (!parsed.data.enquiryId && requirementTypes.length === 0) {
+    fieldError(res, "requirementTypes", "Choose at least one requirement.");
+    return;
+  }
 
   const user = actor(res);
   const requestedOwnerId = isAdminRole(user.role) ? parsed.data.ownerId : undefined;
@@ -522,11 +545,11 @@ leadsRouter.post("/", async (req, res) => {
     website: preCompany.website ? normalizeLeadWebsite(preCompany.website) : parsed.data.website,
     industryType: preCompany.industry || parsed.data.industryType,
   };
-  for (const [field, label] of [["companyAddress", "address"], ["city", "city"], ["state", "state"], ["country", "country"]] as const) {
-    if (!input[field].trim()) {
-      fieldError(res, field, `The company has no ${label}. Add it on the company first.`);
-      return;
-    }
+  // SPEC-0004-ADD-008 (owner 2026-12-23): the address is not needed to create a lead; it is checked,
+  // with the tax numbers, when a quotation is made. The country is still needed: it decides the entity.
+  if (!input.country.trim()) {
+    fieldError(res, "country", "The company has no country. Add it on the company first.");
+    return;
   }
 
   const resolvedEntityId = await resolveEntityIdFromCountry(input.country);
@@ -579,6 +602,7 @@ leadsRouter.post("/", async (req, res) => {
           companyId: company.id,
           source,
           ...captureData(input),
+          requirementTypes: serializeRequirementTypes(requirementTypes),
           status: "new",
           ownerId,
           ...followUpDataForCreate(parsed.data),
@@ -592,7 +616,7 @@ leadsRouter.post("/", async (req, res) => {
       // crash between the two statements) would leave a lead with no creation note. Moving the
       // activity write inside the same transaction makes the two atomic together.
       await recordActivity(
-        { leadId: created.id, type: "note", summary: "Lead created.", actorId: user.id },
+        { leadId: created.id, type: "note", summary: requirementTypes.length ? `Lead created. Requirements: ${requirementTypes.map((t) => REQUIREMENT_TYPE_LABELS[t]).join(", ")}.` : "Lead created.", actorId: user.id },
         tx,
       );
 
@@ -641,6 +665,7 @@ leadsRouter.post("/", async (req, res) => {
 registerLeadWorkspace(leadsRouter, moveCompanyHandler);
 registerLeadRequirements(leadsRouter);
 registerLeadRequirementPdf(leadsRouter);
+registerLeadDealValue(leadsRouter);
 
 leadsRouter.get("/:id", async (req, res) => {
   const id = parseLeadId(req.params.id);
@@ -926,10 +951,9 @@ async function moveCompanyHandler(req: import("express").Request, res: import("e
         website: target.website ? normalizeLeadWebsite(target.website) : "",
         industryType: target.industry,
       };
-      for (const [field, label] of [["companyAddress", "address"], ["city", "city"], ["state", "state"], ["country", "country"]] as const) {
-        if (!identity[field].trim()) {
-          throw new MutationAuthorizationError(`The company has no ${label}. Add it on the company first.`, 400, "companyId");
-        }
+      // SPEC-0004-ADD-008: as on create, only the country is required to move a lead.
+      if (!identity.country.trim()) {
+        throw new MutationAuthorizationError("The company has no country. Add it on the company first.", 400, "companyId");
       }
       const identityEntity = identity.country === (target.country || "") ? preEntity : await resolveEntityIdFromCountry(identity.country);
       if (identityEntity !== authorized.entityId) {

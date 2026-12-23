@@ -192,13 +192,28 @@ Using Restrict (not Cascade) means a user with history cannot be hard-deleted; t
 |R4 what delete does|—|The user row is kept and marked deletedAt (new nullable column User.deletedAt). It is hidden from the list and from get, edit, activate and open-leads (404), can never sign in or be reactivated, and its email is replaced by a placeholder so the address can be reused. Every lead the user still owns, open or closed, moves to the deleting Super Admin with an activity line on each lead naming both people. Existing activity, notes and history keep the deleted user's name. A Permission history row (scope user, action revoke, subject "account deleted", old email and role, number of leads moved) is written in the same transaction. Remaining sessions are removed|
 |R5 Users screen|—|"Delete user" shown only to a Super Admin, only on a deactivated user, never on their own row. A confirmation dialog explains the lead move, kept history and released email|
 
-**Not moved by delete (unchanged, review later if wanted):** company ownership and enquiry assignment still name the deleted user.
+**Not moved by delete:** company ownership and enquiry assignment still named the deleted user. Changed by SPEC-0002-ADD-005 (2026-12-23): they now move too.
 
 **Schema and data.** One additive nullable column, User.deletedAt. initial_create.sql regenerated (verify script AGREE). Dev database backed up to backups/local-dev/dev.local.sqlite.pre-userdelete-20261222, User table rebuilt to the new definition, integrity and foreign-key checks clean.
 
 **Tests.** Security suite rewritten where it encoded the old plain-Admin rule (concurrent and sequential removal of the last plain Admins now succeed while a Super Admin remains; the race protection is still covered at the Super Admin tier). New: delete refuses an active user, delete refused for an Admin actor, full delete case (hidden, email released, lead moved with activity, audit row, no reactivation, second delete 404). Web: Delete user visible only to a Super Admin on a deactivated user, confirmation sends DELETE.
 
 **Rollback.** Remove the route and screen button, restore the admin-only count; the deletedAt column can stay (nullable, unused).
+
+### SPEC-0002-ADD-005 · Deleting a user also moves their companies and enquiries (APPROVED and IMPLEMENTED 2026-12-23)
+
+**Request (owner, 2026-12-23, review "Later" list).** "Everything should be moved to the Super Admin." Before this, deleting a user moved their leads only; companies they owned and enquiries assigned to them kept the deleted user's name.
+
+|Item|Before|After|
+|---|---|---|
+|R1 companies|Company.ownerId kept the deleted user|Every company the user owns, archived ones included, moves to the deleting Super Admin in the same transaction as the lead move. Each company's version goes up by one and gets a company history row (edit, owner from and to, reason "<name>'s account was deleted.")|
+|R2 enquiries|Enquiry.assignedTo kept the deleted user|Every enquiry assigned to the user, open or closed, is assigned to the deleting Super Admin. "Handled by" and "Contacted by" are unchanged because they record who did the work|
+|R3 entity check|Refused if a lead was in an entity the Super Admin cannot own records in|The same check now covers the entities of the user's companies and enquiries. If any fails, nothing moves and nothing is deleted|
+|R4 record and response|Permission history row with leadsMoved; response {deleted, leadsMoved}|The row also has companiesMoved and enquiriesMoved; the response adds companiesMoved and enquiriesMoved. The Users screen's confirmation and success message name all three|
+
+No schema change, no new route, no new dependency. Files: apps/api/src/routes/users.ts, apps/web/src/api/users.ts, apps/web/src/pages/users-page.tsx and its test, security-tests/entityIsolation.test.ts (2 new cases: full move with history and audit counts; refusal with nothing moved when an entity is out of reach). Not browser-checked by deleting a review user, so the kept test data stays as it is; covered by the security cases.
+
+**Rollback.** Remove the company and enquiry steps from DELETE /api/users/{id}; moved records keep their new owner.
 
 ## Change history
 
@@ -213,6 +228,7 @@ Using Restrict (not Cascade) means a user with history cannot be hard-deleted; t
 |CHG-000019|2026-12-22 / Claude|SPEC-0002 documentation (no application code, no schema change)|Added ADD-003 proposal: Users and Access screens, three backend tightening gaps (G1-G3), tests and acceptance criteria|This file|Owner chose recommendations; exact revision awaiting approval|Unreleased|
 |CHG-000020|2026-12-22 / Claude|SPEC-0002 backend (users routes, userScope, temporaryPassword), frontend (Users screen), tests|Users placeholder → Users and Access screen; Admin role limits and entity scoping tightened; generated one-time temporary passwords|users.ts, userScope.ts, temporaryPassword.ts, api/users.ts, users-page.tsx, router, nav-config, entityIsolation.test.ts, users-page.test.tsx|Owner approved ADD-003 with G1 and G2 decisions 2026-12-22|Committed 44ad4cb|
 |CHG-000023|2026-12-22 / Claude|SPEC-0002 schema (User.deletedAt), backend (lastAdmin, requireAuth, users routes), frontend (Users screen, session handling), tests|Plain-Admin-only count → Admin and Super Admin count; no delete → Super Admin deletes deactivated users with leads moved to them; open browsers of deactivated users signed out automatically|schema.prisma, initial_create.sql, lastAdmin.ts, requireAuth.ts, routes/users.ts, web api/users.ts, users-page.tsx, query-client.ts, session-context.tsx, entityIsolation.test.ts, users-page.test.tsx|ADD-004 approved by owner 2026-12-22 ("yes to both, go with your recommendations")|Committed 41f02f9|
+|CHG-000035|2026-12-23 / Claude|SPEC-0002 backend (DELETE /api/users/{id}), Users screen, tests|Leads only → leads, companies (archived included) and assigned enquiries move to the deleting Super Admin, with company history, entity check and audit counts|users.ts, api/users.ts, users-page.tsx, users-page.test.tsx, entityIsolation.test.ts; Security 251/251 (4 new), web 141/141 (2 new), API unit 53/53, typechecks, web build and spec check pass|ADD-005 approved by owner 2026-12-23 ("Everything should be moved to the Super Admin"; "yes go ahead with the three changes")|Unreleased|
 
 ## Versions and acceptance
 

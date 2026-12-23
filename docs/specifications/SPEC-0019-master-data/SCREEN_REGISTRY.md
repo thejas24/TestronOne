@@ -125,6 +125,15 @@ No dedicated HTTP operation identified.
 
 **Out of scope.** Products, quotation sheets, quotation numbering, moving countries between entities, currency list management, contact roles and designations.
 
+### SPEC-0019-ADD-002 - Registration Types list (APPROVED by owner 2026-12-23; IMPLEMENTED CHG-000038, not committed)
+
+**Request (owner, 2026-12-23).** Company tax and registration numbers (SPEC-0017-ADD-004) need types that differ by country, managed on the Masters page.
+
+- New list category registrationType ("Registration Types") on the Company tab, admin tier, audited as the other lists.
+- Each value may carry a country, stored in the existing MasterList.metadata JSON as { country }; empty means any country. No schema change. The country must be in the country list.
+- API: list values of this category return country; create and patch accept an optional country (must be in the country list, stored with its list spelling); other lists refuse a country (400). On the Masters page the list shows each value's country ("Any country" when blank), and Add has a Country box; the new code starts with the country (for example oman_vat_no) so the same label can exist for two countries.
+- Starting values (seeded once, missing rows only): United Arab Emirates uae_trn "TRN", uae_trade_licence "Trade Licence No"; India in_gstin "GSTIN (GST No)", in_pan "PAN", in_cin "CIN"; Saudi Arabia sa_vat "VAT No", sa_cr "CR No"; Oman om_vat "VAT No", om_cr "CR No"; Qatar qa_cr "CR No"; any country tax_no "Tax / VAT No", company_reg_no "Company Registration No".
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -132,6 +141,7 @@ No dedicated HTTP operation identified.
 |CHG-000001|2026-12-19 / Codex|SPEC-0019 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
 |CHG-000029|2026-12-23 / Claude|SPEC-0019 documentation (no application code)|Added ADD-001 proposal: Masters page (entities, numbering, company lists, lead lists, countries), proposed starting values, OQ-001..002|This file|Scope and access chosen by owner 2026-12-23; values awaiting approval|Committed a7285fc|
 |CHG-000030|2026-12-23 / Claude|SPEC-0019 SCR-001, API-001..009; SPEC-0004 Lead.source and lost reasons; SPEC-0017 company country; schema, API, web, tests|Before: Masters was a placeholder; lists held only industry and classification and were empty; lost reasons fixed in code; leads had no source; countries free text. After: Masters page with Entities (profile, settings, numbering, countries served), Company lists, Lead lists and Countries tabs; four list categories with audit; Lead.source; country list on company forms; mismatch report; enquiry "not in country list" hint. SPEC-0013-SCR-001 (/masters placeholder) retired in favour of SPEC-0019-SCR-001|packages/shared/src/{countries,masters,index}.ts; apps/api/prisma/schema.prisma, sql/initial_create.sql; apps/api/src/routes/{masters,masterLists,leads,companies,leadWorkspace}.ts; apps/api/src/lib/{companyMasterLists,leadStatus,toLead,entityRouting}.ts; apps/api/scripts/seed-master-lists.ts; apps/web/src/pages/{masters,leads,new-lead,lead-detail,companies,company-detail,enquiry-detail}-page.tsx; apps/web/src/components/company-fields.tsx; apps/web/src/app/{nav-config.ts,shell.tsx,router.tsx}; apps/web/src/context/use-permissions.ts; tests. Security 244/244 (7 new), web 134/134 (6 new or changed), API unit 53/53, shared 5/5, typechecks and build clean, module-specs 107 operations|ADD-001 approved by owner 2026-12-23|Committed a7285fc|
+|CHG-000038|2026-12-23 / Claude|SPEC-0019 API (master-lists) and Masters page Company Lists tab|Four list categories → fifth, registrationType, whose values carry a country in MasterList.metadata (no schema change); 12 starting values seeded into the dev DB with audit rows|packages/shared/src/masters.ts; apps/api/src/routes/masterLists.ts, scripts/seed-master-lists.ts; apps/web/src/api/masters.ts, pages/masters-page.tsx and test; dev DB backup backups/local-dev/dev.local.sqlite.pre-regtypes-20261223 before seeding; Security 259/259 (4 new), web 151/151 (3 new), API unit and shared 57/57 (4 new), typechecks, web build and spec check (110 operations) pass; browser-checked at 1440 and 390 px as Super Admin on the owner's running dev servers: TRN, Trade Licence No (expired) added, a third number removed with confirm, history labels, same-TRN warning on company 20, India company 27 created with a GSTIN, Masters list with countries|ADD-002 approved by owner 2026-12-23|Unreleased|
 
 ## Versions and acceptance
 

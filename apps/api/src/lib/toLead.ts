@@ -11,6 +11,8 @@ import {
   QUOTE_UPLOAD_SUMMARY_PREFIX,
   DOCUMENT_UPLOAD_SUMMARY_PREFIX,
   DOCUMENT_DELETE_SUMMARY_PREFIX,
+  CUSTOMER_FORM_SUMMARY_PREFIX,
+  activityActorName,
   QUOTE_DELETE_SUMMARY_PREFIX,
   WELCOME_EMAIL_SUMMARY_PREFIX,
   WEBSITE_ENQUIRY_SUMMARY_PREFIX,
@@ -107,6 +109,8 @@ export function toLead(lead: LeadWithOwner): Lead {
     followUpTimezone: lead.followUpTimezone,
     lostReason: lead.lostReason || null,
     lostReasonNotes: lead.lostReasonNotes,
+    dealValueMinor: lead.dealValueMinor == null ? null : Number(lead.dealValueMinor),
+    dealCurrency: lead.dealCurrency ?? null,
     source: lead.source,
     createdAt: lead.createdAt.toISOString(),
     updatedAt: lead.updatedAt.toISOString(),
@@ -124,7 +128,8 @@ export function isActivityEditable(type: string, summary: string) {
     !summary.startsWith(DOCUMENT_UPLOAD_SUMMARY_PREFIX) &&
     !summary.startsWith(DOCUMENT_DELETE_SUMMARY_PREFIX) &&
     !summary.startsWith(WELCOME_EMAIL_SUMMARY_PREFIX) &&
-    !summary.startsWith(WEBSITE_ENQUIRY_SUMMARY_PREFIX)
+    !summary.startsWith(WEBSITE_ENQUIRY_SUMMARY_PREFIX) &&
+    !summary.startsWith(CUSTOMER_FORM_SUMMARY_PREFIX)
   );
 }
 
@@ -141,7 +146,7 @@ function toActivity(
     type: activity.type,
     summary: activity.summary,
     createdBy: activity.createdBy,
-    creator: { id: activity.creator.id, name: activity.creator.name },
+    creator: { id: activity.creator.id, name: activityActorName(activity.summary, activity.creator.name) },
     editedAt: activity.editedAt?.toISOString() ?? null,
     editedBy: activity.editedBy,
     editor: activity.editor ? { id: activity.editor.id, name: activity.editor.name } : null,

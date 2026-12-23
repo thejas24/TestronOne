@@ -4,6 +4,7 @@ import {
   REQUIREMENT_TYPES,
   REQUIREMENT_TYPE_LABELS,
   isRequirementType,
+  mergeAnswers,
   validateRequirementAnswers,
   type PublicUser,
   type RequirementAnswers,
@@ -150,7 +151,8 @@ export function registerLeadRequirements(router: Router) {
       if (!checked.ok) {
         throw new MutationAuthorizationError(checked.error, 400, "answers");
       }
-      const merged: RequirementAnswers = { ...answersOf(latest), ...checked.value };
+      // SPEC-0004-ADD-004: question by question, so answers the customer saved meanwhile are kept.
+      const merged: RequirementAnswers = mergeAnswers(answersOf(latest), checked.value);
       const status = parsed.data.markSubmitted ? "submitted" : latest.status === "sent" ? "in_progress" : effectiveRequestStatus(latest) === "expired" ? "in_progress" : latest.status;
       await tx.leadRequirementRequest.update({
         where: { id: latest.id },

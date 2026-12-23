@@ -1,3 +1,4 @@
+import { ENQUIRY_OVERDUE_DAYS } from "@testron/shared";
 import { apiRequest } from "./http";
 
 /** Mirrors apps/api/src/routes/publicEnquiriesInbox.ts (SPEC-0014-ADD-001). */
@@ -29,7 +30,8 @@ export const markEnquiryContacted = (entityId: number, id: number, body: { note?
   apiRequest<{ ok: true }>(`/api/enquiries/${id}/contacted?${q(entityId)}`, { method: "POST", body });
 export const assignEnquiry = (entityId: number, id: number, userId: number | null) =>
   apiRequest<{ ok: true }>(`/api/enquiries/${id}/assign?${q(entityId)}`, { method: "POST", body: { userId } });
-export const OVERDUE_DAYS = 2;
+/** One rule with the dashboard (SPEC-0011-ADD-001 R3). */
+export const OVERDUE_DAYS = ENQUIRY_OVERDUE_DAYS;
 export const isOverdue = (e: { status: string; submittedAt: string }) => e.status === "new" && Date.now() - new Date(e.submittedAt).getTime() > OVERDUE_DAYS * 86_400_000;
 export const ageLabel = (iso: string) => {
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
