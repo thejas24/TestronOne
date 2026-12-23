@@ -38,7 +38,7 @@ const SORTABLE: Record<string, string> = { company: "name", country: "country", 
 export function CompanyMark({ name }: { name: string }) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   const text = ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts[1]![0] ?? "" : "")).toUpperCase();
-  return <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-label font-semibold text-primary">{text}</span>;
+  return <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-label font-semibold text-brand-foreground">{text}</span>;
 }
 
 function contactTitle(c: CompanyRow["mainContact"]) {
@@ -112,7 +112,7 @@ export function CompaniesPage() {
           <CompanyMark name={c.legalName} />
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <Link className="truncate font-medium text-foreground hover:text-primary hover:underline" to={`/companies/${c.id}`} title={c.legalName}>{c.legalName}</Link>
+              <Link className="truncate font-medium text-foreground hover:text-brand-foreground hover:underline" to={`/companies/${c.id}`} title={c.legalName}>{c.legalName}</Link>
               {c.archivedAt ? <StatusBadge tone="neutral">Archived</StatusBadge> : null}
             </div>
             <div className="truncate text-label text-muted-foreground" title={[c.tradingName, ...subline(c)].filter(Boolean).join(" · ")}>

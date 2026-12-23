@@ -29,7 +29,7 @@ export function CompanyDetailPage() {
   });
   if (detail.isLoading) return <LoadingState label="Loading company…" />;
   if (detail.isError || !detail.data) {
-    return <EmptyState title="Company not found" description="It may belong to another entity or no longer exist." action={<Link className="text-primary underline" to="/companies">Back to Companies</Link>} />;
+    return <EmptyState title="Company not found" description="It may belong to another entity or no longer exist." action={<Link className="text-brand-foreground underline" to="/companies">Back to Companies</Link>} />;
   }
   return <CompanyView company={detail.data.company} entityId={activeEntityId!} />;
 }
@@ -120,7 +120,7 @@ function CompanyHeader({ c, entityId, onAction }: { c: CompanyDetail; entityId: 
     <header className="flex flex-col gap-3 border-b border-border pb-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Building2 className="size-6" aria-hidden /></span>
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-brand-foreground"><Building2 className="size-6" aria-hidden /></span>
           <div className="min-w-0">
             <h1 className="break-words text-lg font-semibold text-foreground">{c.legalName}</h1>
             <p className="mt-0.5 flex flex-wrap items-center gap-2 text-label text-muted-foreground">

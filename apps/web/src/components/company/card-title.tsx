@@ -10,7 +10,7 @@ export function CardTitle({ icon: Icon, marker, children, action, id }: { icon?:
   return (
     <div className="flex min-h-8 items-center justify-between gap-2">
       <CardHeading id={id} className="flex items-center gap-2">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">{marker ?? (Icon ? <Icon className="size-4" aria-hidden /> : null)}</span>
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-foreground">{marker ?? (Icon ? <Icon className="size-4" aria-hidden /> : null)}</span>
         {children}
       </CardHeading>
       {action}

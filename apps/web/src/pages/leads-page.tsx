@@ -84,7 +84,7 @@ function LeadCell({ lead }: { lead: Lead }) {
     <div className="min-w-0">
       <div className="flex items-center gap-1.5">
         <UnreadDot lead={lead} />
-        <Link className="font-mono text-label font-semibold text-primary hover:underline" to={`/leads/${lead.id}`}>{lead.leadNumber}</Link>
+        <Link className="font-mono text-label font-semibold text-brand-foreground hover:underline" to={`/leads/${lead.id}`}>{lead.leadNumber}</Link>
       </div>
       <div className="truncate text-label text-muted-foreground">{lead.contactPerson || "No contact"}</div>
     </div>
@@ -97,7 +97,7 @@ function CompanyCell({ lead }: { lead: Lead }) {
     <div className="flex min-w-0 items-center gap-2.5">
       <CompanyMark name={lead.company.legalName} />
       <div className="min-w-0">
-        <Link className="block truncate font-medium text-foreground hover:text-primary hover:underline" to={`/companies/${lead.company.id}`} title={lead.company.legalName}>{lead.company.legalName}</Link>
+        <Link className="block truncate font-medium text-foreground hover:text-brand-foreground hover:underline" to={`/companies/${lead.company.id}`} title={lead.company.legalName}>{lead.company.legalName}</Link>
         <div className="truncate font-mono text-label text-muted-foreground">{lead.company.reference}</div>
       </div>
     </div>
@@ -210,7 +210,7 @@ export function LeadsPage() {
         <div className="flex flex-wrap items-center gap-2 text-label text-muted-foreground">
           {companyId ? (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 py-0.5 pl-2.5 pr-1 text-foreground">
-              <Building2 className="size-3.5 text-primary" aria-hidden />Company: {companyName}
+              <Building2 className="size-3.5 text-brand-foreground" aria-hidden />Company: {companyName}
               <button type="button" aria-label="Clear Company Filter" className="rounded-full p-0.5 hover:bg-primary/20" onClick={() => update({ companyId: null })}><X className="size-3.5" aria-hidden /></button>
             </span>
           ) : null}
@@ -252,7 +252,7 @@ export function LeadsPage() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <UnreadDot lead={l} />
-                        <Link className="font-mono text-label font-semibold text-primary hover:underline" to={`/leads/${l.id}`}>{l.leadNumber}</Link>
+                        <Link className="font-mono text-label font-semibold text-brand-foreground hover:underline" to={`/leads/${l.id}`}>{l.leadNumber}</Link>
                       </div>
                       <div className="truncate text-label font-normal text-muted-foreground">{l.contactPerson}</div>
                     </div>

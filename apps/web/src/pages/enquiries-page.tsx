@@ -40,7 +40,7 @@ export function EnquiryStatus({ enquiry }: { enquiry: EnquiryRow }) {
 function EnquiryCell({ e }: { e: EnquiryRow }) {
   return (
     <div className="min-w-0">
-      <Link className="block truncate font-medium text-primary hover:underline" to={`/enquiries/${e.id}`}>{e.sourceName || "(no name)"}</Link>
+      <Link className="block truncate font-medium text-brand-foreground hover:underline" to={`/enquiries/${e.id}`}>{e.sourceName || "(no name)"}</Link>
       <div className="truncate text-label text-muted-foreground">{e.sourceEmail}</div>
     </div>
   );

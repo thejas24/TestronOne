@@ -213,7 +213,7 @@ export function PublicFormPage() {
 function Step({ icon: Icon, title, children }: { icon: typeof Save; title: string; children: ReactNode }) {
   return (
     <li className="flex items-start gap-3">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Icon className="size-4" aria-hidden /></span>
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-brand-foreground"><Icon className="size-4" aria-hidden /></span>
       <span className="min-w-0">
         <span className="block font-medium text-foreground">{title}</span>
         <span className="block text-label text-muted-foreground">{children}</span>

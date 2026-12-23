@@ -55,7 +55,7 @@ export function EnquiryDetailPage() {
   const [contacting, setContacting] = useState(false);
   const detail = useQuery({ queryKey: ["enquiry", id], queryFn: ({ signal }) => fetchEnquiry(activeEntityId!, id, signal), enabled: activeEntityId !== undefined && Number.isInteger(id) });
   if (detail.isLoading) return <LoadingState label="Loading enquiry…" />;
-  if (detail.isError || !detail.data) return <EmptyState icon={SearchX} title="Enquiry not found" description="It may belong to another entity." action={<Link className="text-primary underline" to="/enquiries">Back to Enquiries</Link>} />;
+  if (detail.isError || !detail.data) return <EmptyState icon={SearchX} title="Enquiry not found" description="It may belong to another entity." action={<Link className="text-brand-foreground underline" to="/enquiries">Back to Enquiries</Link>} />;
   const { enquiry: e, suggestions } = detail.data;
   const isOpen = e.status === "new" || e.status === "contacted";
   const leadLink = (companyId?: number) => `${NEW_LEAD_PATH}?enquiryId=${e.id}${companyId ? `&companyId=${companyId}` : ""}`;
@@ -68,7 +68,7 @@ export function EnquiryDetailPage() {
       <header className="flex flex-col gap-3 border-b border-border pb-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Inbox className="size-6" aria-hidden /></span>
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-brand-foreground"><Inbox className="size-6" aria-hidden /></span>
             <div className="min-w-0">
               <h1 className="break-words text-lg font-semibold text-foreground">{e.sourceName || "Enquiry"}</h1>
               <p className="mt-1 flex flex-wrap items-center gap-2 text-label text-muted-foreground">
@@ -159,7 +159,7 @@ function SuggestionsCard({ enquiry, suggestions, leadLink }: { enquiry: EnquiryR
               <CompanyMark name={s.legalName} />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <Link className="font-medium text-foreground hover:text-primary hover:underline" to={`/companies/${s.id}`} target="_blank">{s.legalName}</Link>
+                  <Link className="font-medium text-foreground hover:text-brand-foreground hover:underline" to={`/companies/${s.id}`} target="_blank">{s.legalName}</Link>
                   <span className="whitespace-nowrap"><StatusBadge tone={s.tier === "strong" ? "success" : "warning"}>{s.tier === "strong" ? "Likely the same company" : "Possible match"}</StatusBadge></span>
                   {s.archived ? <StatusBadge tone="neutral">Archived</StatusBadge> : null}
                 </div>
@@ -234,7 +234,7 @@ function ProgressCard({ enquiry: e }: { enquiry: EnquiryRow }) {
         {steps.map((s, i) => (
           <li key={s.key} className="relative flex gap-3 pb-4 last:pb-0">
             {i < steps.length - 1 ? <span className="absolute left-3.5 top-8 h-[calc(100%-2rem)] w-px bg-border" aria-hidden /> : null}
-            <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-full", s.done ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
+            <span className={cn("flex size-7 shrink-0 items-center justify-center rounded-full", s.done ? "bg-primary/10 text-brand-foreground" : "bg-muted text-muted-foreground")}>
               {s.done ? <s.icon className="size-3.5" aria-hidden /> : <Circle className="size-3.5" aria-hidden />}
             </span>
             <div className="min-w-0 pt-0.5">

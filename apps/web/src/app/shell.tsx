@@ -104,7 +104,7 @@ function NavList({ groups, collapsed, pathname, enquiryNew, onNavigate, label = 
                     "flex items-center gap-2 rounded-md border-l-2 px-[calc(0.5rem-2px)] py-1.5 text-nav font-nav transition-colors duration-[var(--motion-duration-hover)]",
                     collapsed ? "justify-center" : null,
                     isActive
-                      ? "border-primary bg-accent text-primary"
+                      ? "border-primary bg-accent text-brand-foreground"
                       : "border-transparent text-foreground hover:bg-accent/60",
                   )}
                 >

@@ -62,7 +62,7 @@ function SectionSummary({ formCode, section, answers }: { formCode: string; sect
   const missing = p.total - p.answered;
   const complete = p.total > 0 && missing === 0;
   const Icon = complete ? CheckCircle2 : p.answered > 0 ? CircleDashed : Circle;
-  const tone = complete ? "text-success-foreground" : p.answered > 0 ? "text-primary" : "text-muted-foreground";
+  const tone = complete ? "text-success-foreground" : p.answered > 0 ? "text-brand-foreground" : "text-muted-foreground";
   const blocks = section.repeatable ? ((answers[`@${section.id}`] as Block[] | undefined) ?? []) : [answers as Block];
   const perBlock = blocks.map((b) => rowsOf(section.fields, b));
   const header = (

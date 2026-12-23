@@ -400,7 +400,7 @@ function ListsTab({ selected, onSelect }: { selected: string; onSelect: (c: Mast
                         className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-table transition-colors hover:bg-accent/50", c === current && "bg-primary/10 font-medium text-foreground")}
                         onClick={() => onSelect(c)}
                       >
-                        <Icon className={cn("size-4 shrink-0", c === current ? "text-primary" : "text-muted-foreground")} aria-hidden />
+                        <Icon className={cn("size-4 shrink-0", c === current ? "text-brand-foreground" : "text-muted-foreground")} aria-hidden />
                         <span className="min-w-0 flex-1 truncate">{MASTER_LIST_LABELS[c]}</span>
                         <ListCount category={c} />
                       </button>
@@ -596,7 +596,7 @@ function CountriesTab({ office, onOffice }: { office: string; onOffice: (code: s
               <table className="w-full text-left text-table">
                 <thead className="sticky top-0 bg-muted text-label text-muted-foreground"><tr><th className="px-3 py-2">Country</th><th className="px-3">Office</th></tr></thead>
                 <tbody>
-                  {shown.map((c) => <tr key={c.name} className="border-t border-border"><td className="px-3 py-1.5">{c.name}</td><td className="px-3">{c.entityCode ? <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-mono text-label uppercase text-primary">{c.entityCode}</span> : <span className="text-muted-foreground">—</span>}</td></tr>)}
+                  {shown.map((c) => <tr key={c.name} className="border-t border-border"><td className="px-3 py-1.5">{c.name}</td><td className="px-3">{c.entityCode ? <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-mono text-label uppercase text-brand-foreground">{c.entityCode}</span> : <span className="text-muted-foreground">—</span>}</td></tr>)}
                   {shown.length === 0 ? <tr><td colSpan={2} className="px-3 py-3 text-muted-foreground">No country matches.</td></tr> : null}
                 </tbody>
               </table>

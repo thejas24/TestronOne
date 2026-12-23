@@ -46,7 +46,7 @@ export function FormTabs({ types, active, progress, onSelect }: {
               selected ? "border-primary bg-primary/10 font-semibold text-foreground" : "border-border bg-card hover:bg-muted",
             )}
           >
-            <Icon className={cn("size-4", selected ? "text-primary" : "text-muted-foreground")} aria-hidden />
+            <Icon className={cn("size-4", selected ? "text-brand-foreground" : "text-muted-foreground")} aria-hidden />
             {REQUIREMENT_TYPE_LABELS[t]}
             <span className="text-label font-normal text-muted-foreground">{percent(progress[t] ?? { answered: 0, total: 0 })}%</span>
           </button>
@@ -61,7 +61,7 @@ export function FormTitle({ type }: { type: RequirementType }) {
   const Icon = REQUIREMENT_TYPE_ICONS[type];
   return (
     <h2 className="flex items-center gap-2 text-body font-semibold">
-      <span className="flex size-8 items-center justify-center rounded-md bg-primary/10 text-primary"><Icon className="size-4" aria-hidden /></span>
+      <span className="flex size-8 items-center justify-center rounded-md bg-primary/10 text-brand-foreground"><Icon className="size-4" aria-hidden /></span>
       {REQUIREMENT_FORMS[type].title}
     </h2>
   );
@@ -97,7 +97,7 @@ export function SectionNav({ def, answers }: { def: RequirementFormDef; answers:
             return (
               <li key={section.id}>
                 <button type="button" onClick={() => jump(section.id)} className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-label hover:bg-muted">
-                  <Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${complete ? "text-success-foreground" : started ? "text-primary" : "text-muted-foreground"}`} />
+                  <Icon aria-hidden="true" className={`mt-0.5 h-4 w-4 shrink-0 ${complete ? "text-success-foreground" : started ? "text-brand-foreground" : "text-muted-foreground"}`} />
                   <span className="flex-1">
                     {section.title}
                     {section.optional ? <span className="block text-muted-foreground">Optional</span> : null}

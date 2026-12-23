@@ -149,9 +149,9 @@ export function LeadRequirementsCard({ lead }: { lead: LeadWorkspace }) {
               return (
                 <label key={t} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-table transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", on ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent")}>
                   <input type="checkbox" className="sr-only" checked={on} onChange={() => toggle(t)} />
-                  <Icon className={cn("size-4", on ? "text-primary" : "text-muted-foreground")} aria-hidden />
+                  <Icon className={cn("size-4", on ? "text-brand-foreground" : "text-muted-foreground")} aria-hidden />
                   {REQUIREMENT_TYPE_LABELS[t]}
-                  {on ? <Check className="size-3.5 text-primary" aria-hidden /> : null}
+                  {on ? <Check className="size-3.5 text-brand-foreground" aria-hidden /> : null}
                 </label>
               );
             })}
@@ -200,7 +200,7 @@ export function LeadRequirementsCard({ lead }: { lead: LeadWorkspace }) {
                   const Icon = REQUIREMENT_TYPE_ICONS[t];
                   return (
                     <li key={t} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[12rem_minmax(0,1fr)_auto]">
-                      <span className="flex min-w-0 items-center gap-2 text-table font-medium"><Icon className="size-4 shrink-0 text-primary" aria-hidden /><span className="truncate">{REQUIREMENT_TYPE_LABELS[t]}</span></span>
+                      <span className="flex min-w-0 items-center gap-2 text-table font-medium"><Icon className="size-4 shrink-0 text-brand-foreground" aria-hidden /><span className="truncate">{REQUIREMENT_TYPE_LABELS[t]}</span></span>
                       <span className="col-span-2 row-start-2 flex items-center gap-2 sm:col-span-1 sm:row-start-auto">
                         <ProgressBar label={`${REQUIREMENT_TYPE_LABELS[t]} answered`} progress={p} className="h-2" />
                         <span className="w-10 shrink-0 text-right text-label text-muted-foreground">{percent(p)}%</span>

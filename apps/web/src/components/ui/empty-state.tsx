@@ -39,7 +39,7 @@ export function EmptyState({
       {illustration ? <EmptyStateIllustration variant={illustration} className="h-16 w-16 text-muted-foreground" /> : null}
       {Icon ? (
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-accent">
-          <Icon className="h-8 w-8 text-primary" aria-hidden="true" />
+          <Icon className="h-8 w-8 text-brand-foreground" aria-hidden="true" />
         </span>
       ) : null}
       {headingLevel ? (() => { const H = `h${headingLevel}` as "h1" | "h2" | "h3"; return <H className="text-card-heading font-card-heading">{title}</H>; })() : <p className="text-card-heading font-card-heading">{title}</p>}

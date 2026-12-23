@@ -219,7 +219,7 @@ export function ActivityCard({ lead, entityId }: Props) {
             return (
               <li key={a.id} className="relative flex gap-3 pb-4 last:pb-0">
                 {i < lead.activities.length - 1 ? <span className="absolute left-[15px] top-8 h-[calc(100%-2rem)] w-px bg-border" aria-hidden /> : null}
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-background"><Icon className="size-4 text-primary" aria-hidden /></span>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border bg-background"><Icon className="size-4 text-brand-foreground" aria-hidden /></span>
                 <div className="min-w-0 pt-1">
                   <p className="whitespace-pre-wrap break-words text-table">{a.summary}</p>
                   <p className="text-label text-muted-foreground">{a.creator?.name ? `${a.creator.name} · ` : ""}{formatDateTime(a.createdAt)}</p>

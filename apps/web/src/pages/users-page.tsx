@@ -41,7 +41,7 @@ const invalidateUsers = (qc: ReturnType<typeof useQueryClient>) => {
 function Avatar({ name, size = "sm" }: { name: string; size?: "sm" | "lg" }) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   const text = ((parts[0]?.[0] ?? "?") + (parts.length > 1 ? parts[1]![0] ?? "" : "")).toUpperCase();
-  return <span aria-hidden="true" className={cn("flex shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-primary", size === "lg" ? "size-11 text-base" : "size-8 text-label")}>{text}</span>;
+  return <span aria-hidden="true" className={cn("flex shrink-0 items-center justify-center rounded-full bg-primary/10 font-semibold text-brand-foreground", size === "lg" ? "size-11 text-base" : "size-8 text-label")}>{text}</span>;
 }
 
 function RoleBadge({ role }: { role: Role }) {
@@ -60,7 +60,7 @@ function UserCell({ user, onSelect }: { user: UserRow; onSelect: (id: number) =>
     <div className="flex min-w-0 items-center gap-2.5">
       <Avatar name={user.name} />
       <div className="min-w-0">
-        <button type="button" className="block max-w-full truncate text-left font-medium text-primary hover:underline" onClick={() => onSelect(user.id)}>{user.name}</button>
+        <button type="button" className="block max-w-full truncate text-left font-medium text-brand-foreground hover:underline" onClick={() => onSelect(user.id)}>{user.name}</button>
         <span className="block truncate text-label text-muted-foreground">{user.email}</span>
       </div>
     </div>

@@ -226,6 +226,7 @@
   --color-neutral-surface: var(--neutral-surface);
   --color-neutral-border: var(--neutral-border);
   --color-link-foreground: var(--link-foreground);
+  --color-brand-foreground: var(--brand-foreground);
 }
 
 /*
@@ -308,6 +309,9 @@
   --neutral-surface: var(--color-neutral-100);
   --neutral-border: var(--color-neutral-400);
   --link-foreground: var(--color-testron-blue-600);
+  /* Brand-blue text and icons (CHG-000059). `text-primary` reuses the button fill, which is too
+     dark to read as text on the dark card; this token matches it in light mode and lightens in dark. */
+  --brand-foreground: var(--color-testron-blue-600);
 }
 
 /* Dark-mode overrides for semantic tokens whose light-mode value would be wrong if left to
@@ -341,6 +345,7 @@
   --neutral-surface: var(--color-neutral-100);
   --neutral-border: var(--color-neutral-400);
   --link-foreground: var(--color-testron-blue-300);
+  --brand-foreground: var(--color-testron-blue-300);
 }
 
 /* Dark theme: class-based (`.dark` on <html>), not prefers-color-scheme — an explicit

@@ -89,7 +89,7 @@ export function LeadRequirementsPage() {
         </Link>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><ClipboardList className="size-6" aria-hidden /></span>
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-brand-foreground"><ClipboardList className="size-6" aria-hidden /></span>
             <div className="min-w-0">
               <h1 className="text-lg font-semibold text-foreground">Requirements</h1>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-label text-muted-foreground">

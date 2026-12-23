@@ -82,7 +82,7 @@ function LeadHeader({ lead, isAdmin, onStatus, onMove }: { lead: LeadWorkspace; 
     <header className="flex flex-col gap-3 border-b border-border pb-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Target className="size-6" aria-hidden /></span>
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-brand-foreground"><Target className="size-6" aria-hidden /></span>
           <div className="min-w-0">
             <h1 className="break-words text-lg font-semibold text-foreground">
               <span className="font-mono">{lead.leadNumber}</span>
@@ -181,7 +181,7 @@ function DocumentsCard({ lead, entityId }: { lead: LeadWorkspace; entityId: numb
       ) : null}
       {pending ? (
         <form className="mt-3 flex flex-col gap-3 rounded-lg border border-border bg-muted/30 p-3" onSubmit={(e) => { e.preventDefault(); upload.mutate(pending); }}>
-          <p className="flex items-center gap-2 text-table"><Upload className="size-4 text-primary" aria-hidden /><span className="min-w-0 truncate font-medium">{pending.file.name}</span><span className="shrink-0 text-muted-foreground">{formatSize(pending.file.size)}</span></p>
+          <p className="flex items-center gap-2 text-table"><Upload className="size-4 text-brand-foreground" aria-hidden /><span className="min-w-0 truncate font-medium">{pending.file.name}</span><span className="shrink-0 text-muted-foreground">{formatSize(pending.file.size)}</span></p>
           <Field label="Name" htmlFor="d-name"><Input id="d-name" maxLength={255} disabled={upload.isPending} value={pending.name} onChange={(e) => setPending({ ...pending, name: e.target.value })} /></Field>
           <Field label="Details" htmlFor="d-details"><textarea id="d-details" rows={3} maxLength={2000} disabled={upload.isPending} placeholder="What is this file? (optional, saved in the activity log)" className="rounded-md border border-input bg-background p-2 text-table" value={pending.details} onChange={(e) => setPending({ ...pending, details: e.target.value })} /></Field>
           <div className="flex gap-2">

@@ -630,7 +630,7 @@ export function DashboardPage() {
                 const Icon = ACTIVITY_ICON[activity.type];
                 return (
                   <li key={activity.id} className="flex items-start gap-3 py-2 text-table font-table">
-                    <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-brand-foreground">
                       <Icon aria-hidden="true" className="size-3.5" />
                     </span>
                     <div className="min-w-0">

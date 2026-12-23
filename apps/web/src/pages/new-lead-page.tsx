@@ -112,7 +112,7 @@ export function NewLeadPage() {
     <div className="flex max-w-4xl flex-col gap-4">
       <header className="flex flex-col gap-3 border-b border-border pb-4">
         <div className="flex min-w-0 items-start gap-3">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"><Target className="size-6" aria-hidden /></span>
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-brand-foreground"><Target className="size-6" aria-hidden /></span>
           <div className="min-w-0">
             <h1 className="text-lg font-semibold text-foreground">New Lead</h1>
             <p className="mt-0.5 text-table text-muted-foreground">Every lead belongs to a company. Choose it first; its details are copied into the lead.</p>
@@ -159,7 +159,7 @@ export function NewLeadPage() {
         ) : c ? (
           <div className="mt-3 flex flex-col gap-3">
             <div className="flex flex-wrap items-start gap-3 rounded-lg border border-border bg-muted/30 p-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"><Building2 className="size-5" aria-hidden /></span>
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-foreground"><Building2 className="size-5" aria-hidden /></span>
               <div className="min-w-0 flex-1">
                 <p className="break-words text-table font-semibold">{c.legalName} <span className="font-mono text-label font-normal text-muted-foreground">{c.reference}</span></p>
                 <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-label text-muted-foreground" aria-label="Company summary">
@@ -238,9 +238,9 @@ export function NewLeadPage() {
                     return (
                       <label key={t} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-table transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", on ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent")}>
                         <input type="checkbox" className="sr-only" checked={on} onChange={() => { toggleType(t); setErrors((e) => ({ ...e, requirementTypes: "" })); }} />
-                        <Icon className={cn("size-4", on ? "text-primary" : "text-muted-foreground")} aria-hidden />
+                        <Icon className={cn("size-4", on ? "text-brand-foreground" : "text-muted-foreground")} aria-hidden />
                         {REQUIREMENT_TYPE_LABELS[t]}
-                        {on ? <Check className="size-3.5 text-primary" aria-hidden /> : null}
+                        {on ? <Check className="size-3.5 text-brand-foreground" aria-hidden /> : null}
                       </label>
                     );
                   })}

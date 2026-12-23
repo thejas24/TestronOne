@@ -218,7 +218,7 @@ export function ChangePasswordPage() {
               </button>
             ) : null}
             <div className="mt-4 flex items-start gap-3">
-              <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg", forced ? "bg-warning-surface text-warning-foreground" : "bg-primary/10 text-primary")}>
+              <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-lg", forced ? "bg-warning-surface text-warning-foreground" : "bg-primary/10 text-brand-foreground")}>
                 {forced ? <ShieldAlert className="size-5" aria-hidden /> : <KeyRound className="size-5" aria-hidden />}
               </span>
               <div className="min-w-0">
