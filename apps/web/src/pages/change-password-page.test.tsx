@@ -42,7 +42,7 @@ describe("ChangePasswordPage — voluntary flow", () => {
     renderChangePassword(sessionUserFixture({ mustChangePassword: false }));
     await screen.findByText("Change Your Password");
     await userEvent.click(screen.getByRole("button", { name: "Save Password" }));
-    expect(await screen.findByText("Current password is required")).toBeInTheDocument();
+    expect(await screen.findByText("Enter your current password")).toBeInTheDocument();
     expect(screen.getByText("Password must be at least 8 characters")).toBeInTheDocument();
   });
 
@@ -71,7 +71,10 @@ describe("ChangePasswordPage — voluntary flow", () => {
     await userEvent.type(screen.getByLabelText("New Password"), "brand-new-password");
     await userEvent.type(screen.getByLabelText("Confirm New Password"), "brand-new-password");
     await userEvent.click(screen.getByRole("button", { name: "Save Password" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Current password is incorrect");
+    expect(await screen.findByText("Current password is incorrect")).toBeInTheDocument();
+    // The server's field error sits on its field, which gets focus.
+    expect(screen.getByLabelText("Current Password")).toHaveFocus();
+    expect(screen.getByLabelText("Current Password")).toHaveAttribute("aria-invalid", "true");
   });
 
   it("shows a success message and a Continue button on a successful voluntary change, without redirecting automatically", async () => {
@@ -113,6 +116,41 @@ describe("ChangePasswordPage — voluntary flow", () => {
     const newPassword = screen.getByLabelText("New Password") as HTMLInputElement;
     expect(newPassword).toHaveAttribute("type", "password");
   });
+
+  it("shows who is signed in, live requirements, strength and match, with Back but no Sign Out", async () => {
+    renderChangePassword(sessionUserFixture({ mustChangePassword: false, email: "me@local.test" }));
+    await screen.findByText("Change Your Password");
+    expect(await screen.findByText("me@local.test")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Sign Out/ })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Current Password")).toHaveFocus();
+    expect(screen.getByText("At least 8 characters")).toHaveTextContent("(not yet)");
+    await userEvent.type(screen.getByLabelText("New Password"), "short");
+    expect(screen.getByText("Weak")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("New Password"), "-Phrase-2026");
+    expect(screen.getByText("At least 8 characters")).toHaveTextContent("(done)");
+    expect(screen.getByText("Strong")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Confirm New Password"), "short");
+    expect(screen.getByText("Not matching yet")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Confirm New Password"), "-Phrase-2026");
+    expect(screen.getByText("Passwords match")).toBeInTheDocument();
+  });
+
+  it("refuses a new password with a space at the start or end, without calling the API", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ mustChangePassword: false }) });
+      return jsonResponse(500, { error: "should not be called" });
+    });
+    renderChangePassword(sessionUserFixture({ mustChangePassword: false }));
+    vi.stubGlobal("fetch", fetchMock);
+    await screen.findByText("Change Your Password");
+    await userEvent.type(screen.getByLabelText("Current Password"), "current-password");
+    await userEvent.type(screen.getByLabelText("New Password"), "        ");
+    await userEvent.type(screen.getByLabelText("Confirm New Password"), "        ");
+    await userEvent.click(screen.getByRole("button", { name: "Save Password" }));
+    expect(await screen.findByText("Remove the space at the start or end")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => url === "/api/auth/profile")).toBe(false);
+  });
 });
 
 describe("ChangePasswordPage — mandatory flow", () => {
@@ -120,6 +158,10 @@ describe("ChangePasswordPage — mandatory flow", () => {
     renderChangePassword(sessionUserFixture({ mustChangePassword: true }));
     await screen.findByText("Choose a New Password");
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    // A way out for someone on the wrong account.
+    expect(screen.getByRole("button", { name: "Not you? Sign Out" })).toBeInTheDocument();
+    expect(screen.getByText(/temporary password you were given/)).toBeInTheDocument();
   });
 
   it("navigates to the dashboard automatically after a required password change succeeds", async () => {

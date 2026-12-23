@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BarChart3, Bell, Building, Check, ChevronDown, Copy, MinusCircle, MoreHorizontal, Pencil, PlusCircle, FileSpreadsheet, FileText, History, KeyRound, LayoutDashboard, MousePointerClick, Package, Plus, Receipt,
-  Search, ShieldCheck, ShieldHalf, Trash2, UserCheck, UserCog, UserRound, Users, UserX, X, type LucideIcon,
+  Building, Check, ChevronDown, Copy, MinusCircle, MoreHorizontal, Pencil, PlusCircle, History, KeyRound, MousePointerClick, Plus,
+  Search, ShieldCheck, Trash2, UserCheck, UserCog, UserRound, Users, UserX, X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { APP_MODULES, MODULE_LABELS, type AppModule, type Role } from "@testron/shared";
@@ -24,6 +24,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { RecordCard, RecordCardList } from "@/components/ui/record-card";
 import { useNarrowScreen } from "@/hooks/use-narrow-screen";
 import { useSession } from "@/context/session-context";
+import { MODULE_ICONS, ROLE_ICONS } from "@/components/user-icons";
 import { cn } from "@/lib/cn";
 import { formatDateTime } from "@/lib/format-date";
 import { notify } from "@/lib/notify";
@@ -35,10 +36,6 @@ const invalidateUsers = (qc: ReturnType<typeof useQueryClient>) => {
   void qc.invalidateQueries({ queryKey: ["permission-audit"] });
 };
 
-const ROLE_ICONS: Record<Role, LucideIcon> = { super_admin: ShieldCheck, admin: ShieldHalf, sales: UserRound, billing: Receipt };
-const MODULE_ICONS: Record<AppModule, LucideIcon> = {
-  dashboard: LayoutDashboard, leads: Users, reminders: Bell, reports: BarChart3, quotations: FileText, users: UserCog, quotation_sheets: FileSpreadsheet, masters: Package,
-};
 
 /** Initials in a round mark. */
 function Avatar({ name, size = "sm" }: { name: string; size?: "sm" | "lg" }) {
