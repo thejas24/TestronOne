@@ -350,29 +350,36 @@ leadsRouter.post("/import", (req, res, next) => {
 const LEAD_LIST_SORTS = new Set(
   ["lead", "company", "status", "followUp", "owner", "updated"].flatMap((k) => [k, `-${k}`]),
 );
-type LeadSortRow = { id: number; status: string; updatedAt: Date };
+// Sorted in memory: status by pipeline order, company and owner by name ignoring case (SQLite
+// orders text by byte value, which puts every capital before every small letter).
+const IN_MEMORY_SORTS = new Set(["status", "company", "owner"]);
+const LEAD_SORT_SELECT = {
+  id: true, status: true, updatedAt: true, company: { select: { legalName: true } }, owner: { select: { name: true } },
+} as const;
+type LeadSortRow = { id: number; status: string; updatedAt: Date; company: { legalName: string }; owner: { name: string } };
+const nameCollator = new Intl.Collator("en", { sensitivity: "base", numeric: true });
 
-/** Database order for every sort key except status, which goes by pipeline order in memory. */
+/** Database order for the keys not in IN_MEMORY_SORTS. */
 function leadListOrderBy(key: string, dir: "asc" | "desc"): Prisma.LeadOrderByWithRelationInput[] {
   switch (key) {
     case "lead":
       return [{ leadNumber: dir }];
-    case "company":
-      return [{ company: { legalName: dir } }, { updatedAt: "desc" }, { id: "desc" }];
     case "followUp":
       return [{ nextFollowUpAt: { sort: dir, nulls: "last" } }, { updatedAt: "desc" }, { id: "desc" }];
-    case "owner":
-      return [{ owner: { name: dir } }, { updatedAt: "desc" }, { id: "desc" }];
     default:
       return [{ updatedAt: dir }, { id: dir }];
   }
 }
 
-/** Pipeline order (New first … Lost last); ties go latest updated first. */
-function sortByStatus<T extends LeadSortRow>(rows: T[], dir: "asc" | "desc"): T[] {
+/** Status by pipeline order (New first … Lost last), company and owner by name ignoring case; ties go latest updated first. */
+function sortInMemory<T extends LeadSortRow>(rows: T[], key: string, dir: "asc" | "desc"): T[] {
   const rank = (s: string) => (LEAD_STATUSES as readonly string[]).indexOf(s);
+  const compare = (a: T, b: T) =>
+    key === "company" ? nameCollator.compare(a.company.legalName, b.company.legalName)
+    : key === "owner" ? nameCollator.compare(a.owner.name, b.owner.name)
+    : rank(a.status) - rank(b.status);
   return rows.sort((a, b) => {
-    const d = rank(a.status) - rank(b.status);
+    const d = compare(a, b);
     if (d !== 0) return dir === "asc" ? d : -d;
     return b.updatedAt.getTime() - a.updatedAt.getTime() || b.id - a.id;
   });
@@ -489,10 +496,10 @@ leadsRouter.get("/", async (req, res) => {
     const now = new Date();
     const rows = await prisma.lead.findMany({
       where: followUpWhere,
-      select: { id: true, nextFollowUpAt: true, status: true, updatedAt: true },
-      orderBy: sortKey && sortKey !== "status" ? leadListOrderBy(sortKey, sortDir) : { nextFollowUpAt: "asc" },
+      select: { ...LEAD_SORT_SELECT, nextFollowUpAt: true },
+      orderBy: sortKey && !IN_MEMORY_SORTS.has(sortKey) ? leadListOrderBy(sortKey, sortDir) : { nextFollowUpAt: "asc" },
     });
-    if (sortKey === "status") sortByStatus(rows, sortDir);
+    if (IN_MEMORY_SORTS.has(sortKey)) sortInMemory(rows, sortKey, sortDir);
     const matchingIds: number[] = [];
     for (const row of rows) {
       if (!row.nextFollowUpAt) {
@@ -524,11 +531,8 @@ leadsRouter.get("/", async (req, res) => {
     return;
   }
 
-  if (sortKey === "status") {
-    const rows = sortByStatus(
-      await prisma.lead.findMany({ where, select: { id: true, status: true, updatedAt: true } }),
-      sortDir,
-    );
+  if (IN_MEMORY_SORTS.has(sortKey)) {
+    const rows = sortInMemory(await prisma.lead.findMany({ where, select: LEAD_SORT_SELECT }), sortKey, sortDir);
     const pageIds = rows.slice(skip, skip + LIST_CAP).map((r) => r.id);
     const leads =
       pageIds.length > 0

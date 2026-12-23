@@ -6028,6 +6028,29 @@ describe("SPEC-0004-ADD-013 leads list sort", () => {
     expect(await order("adminUae", "-followUp", { followUp: "upcoming", timezone: "UTC" })).toEqual(["C", "B"]);
   });
 
+  it("sorts company names ignoring case (CHG-000048)", async () => {
+    const lower = await prisma.company.create({
+      data: {
+        entityId: ctx.entityIds.uae, reference: `${tag}-lower`, legalName: `${tag} aardvark`, normalizedName: `${tag} aardvark`,
+        country: "", classification: "prospect", ownerId: ctx.userIds.adminUae, createdBy: ctx.userIds.adminUae,
+      },
+    });
+    companyIds.push(lower.id);
+    const e = await prisma.lead.create({
+      data: {
+        entityId: ctx.entityIds.uae, companyId: lower.id, leadNumber: `${tag}-E`, customerName: "Sort Contact", companyName: "Sort Co",
+        companyAddress: "1 Sort Street", city: "Dubai", state: "Dubai", country: "united arab emirates", contactPerson: "Sort Contact",
+        contactPersonDesignation: "Buyer", email: `${tag}-E@security-test.invalid`, phone: "+971500000003", website: "",
+        industryType: "", reference: "", status: "new", ownerId: ctx.userIds.adminUae,
+      },
+    });
+    leadIds.E = e.id;
+    expect(await order("adminUae", "company")).toEqual(["E", "C", "B", "A"]);
+    expect(await order("adminUae", "-company")).toEqual(["A", "C", "B", "E"]);
+    await prisma.lead.delete({ where: { id: e.id } });
+    delete leadIds.E;
+  });
+
   it("refuses an unknown sort", async () => {
     expect((await list("adminUae", "uae", { sort: "dealValue" })).status).toBe(400);
     expect((await list("adminUae", "uae", { sort: "updatedAt; drop" })).status).toBe(400);
