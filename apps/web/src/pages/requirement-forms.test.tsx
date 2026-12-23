@@ -245,14 +245,24 @@ describe("public customer form", () => {
 
   it("saves a draft and submits after confirmation, then locks the form", async () => {
     const calls = stubPublic();
-    vi.stubGlobal("confirm", () => true);
     open();
     const user = userEvent.setup();
     await screen.findByRole("tab", { name: /^Machinery/ });
+    // CHG-000055: a welcome card with the link expiry, and progress in numbers.
+    expect(screen.getByText("Open until 20 Jan 2027")).toBeInTheDocument();
+    expect(screen.getByText(/^1 of \d+ answered · \d+%$/)).toBeInTheDocument();
     await user.type(screen.getAllByLabelText("Project location")[0]!, "Dubai");
     await user.click(screen.getByRole("button", { name: "Save Now" }));
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.body?.includes("Dubai"))).toBe(true));
+    expect(await screen.findByText(/^Saved at /)).toBeInTheDocument();
+    // A dialog, not the browser pop-up: Keep Editing sends nothing.
     await user.click(screen.getByRole("button", { name: "Submit Requirements" }));
+    const dialog = await screen.findByRole("dialog", { name: "Submit your requirements?" });
+    expect(within(dialog).getByText(/Machinery/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Keep Editing" }));
+    expect(calls.some((c) => c.url.endsWith("/submit"))).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Submit Requirements" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Submit" }));
     expect(await screen.findByText(/Your requirements have been submitted/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Submit Requirements" })).not.toBeInTheDocument();
   }, 30_000);
@@ -281,5 +291,7 @@ describe("public customer form", () => {
     stubPublic(404);
     open();
     expect(await screen.findByRole("alert")).toHaveTextContent("This link is no longer available.");
+    expect(screen.getByRole("heading", { name: "This form cannot be opened" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Submit Requirements" })).not.toBeInTheDocument();
   });
 });

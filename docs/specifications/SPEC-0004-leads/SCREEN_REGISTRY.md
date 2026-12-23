@@ -388,6 +388,16 @@ The filled-PDF apply already merged question by question and is unchanged. The l
 - Names sort ignoring case (CHG-000048, owner request): company and owner, like status, are sorted in memory with a base-sensitivity collator, because SQLite orders text by byte value (every capital before every small letter). The Companies list does the same since CHG-000049 (SPEC-0017).
 - No schema, route, permission or dependency change.
 
+### SPEC-0004-ADD-014 - Customer requirements form refresh (APPROVED by owner 2026-12-23; IMPLEMENTED CHG-000055, not committed)
+
+- Owner: redesign the requirements pages. The staff Requirements page (/leads/{id}/requirements, CHG-000043) already follows the current layout and is unchanged; this addendum covers the public customer form (/form/{token}), the one page customers see.
+- Header with the Testron logo. A welcome card: which forms the link holds, that answers save as the customer types, the date the link is open until (from expiresAt, already in the response), and that submitting locks the answers.
+- Overall progress shows "n of N answered · p%". The save status shows an icon and "Saved at hh:mm", "Saving…" or "Not saved"; errors with an icon.
+- Submit opens a dialog (no browser pop-up) listing each form's answered count, with Keep Editing and Submit; nothing is sent until Submit.
+- Answers are also saved when the customer switches tab or app, and the browser warns before closing with unsaved answers.
+- Submitted: a success panel (animated check right after submitting), answers read only. Unavailable link: a card with an icon, the server's message and a note that saved answers stay with Testron.
+- Same API calls, payloads (changed questions only, SPEC-0004-ADD-004), credentials omitted and token handling. No API, schema or dependency change.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -418,6 +428,7 @@ The filled-PDF apply already merged question by question and is unchanged. The l
 |CHG-000046|2026-12-23 / Claude|Leads list (SCR-001)|Plain table and loose filters → shared list table in a card with toolbar filters, company chip, icon columns (requirements, overdue follow-up), deal value, updated time and new-activity dot; phone cards with a Filters dialog|leads-page.tsx, companies-page.tsx (CompanyMark exported), leads-pages.test.tsx (1 new); web 171/171, typechecks, web build, spec check pass; lint 13 (at HEAD); browser-checked at 1440, 1024 and 390 px as Super Admin and Review Sales, no data changed|ADD-012 owner request 2026-12-23|Unreleased|
 |CHG-000047|2026-12-23 / Claude|Leads list (GET /api/leads new `sort` param; /leads screen)|Fixed order (latest updated) → server sort by lead, company, status (pipeline order), follow-up, owner and updated, ascending or descending; unknown sort 400; no sort unchanged|routes/leads.ts, web api/leads.ts, leads-page.tsx, leads-pages.test.tsx (1 new), entityIsolation.test.ts (3 new: every key within the entity, Sales own leads with sort and the follow-up filter, unknown sort refused); Security 274/274, web 172/172, API unit 61/61, typechecks, web build and spec check pass; lint 13 (at HEAD); browser-checked as Super Admin and Review Sales, no data changed|ADD-013 owner request 2026-12-23|Unreleased|
 |CHG-000048|2026-12-23 / Claude|Leads list sort (GET /api/leads)|Company and owner sorted by byte value (capitals first) → sorted ignoring case, in memory like status; ties latest updated first|routes/leads.ts, entityIsolation.test.ts (1 new, a lowercase company name); Security 275/275, API typecheck pass; browser-checked as Super Admin and Review Sales, no data changed|ADD-013 owner request 2026-12-23|Unreleased|
+|CHG-000055|2026-12-23 / Claude|Public customer form (/form/{token}, web)|Plain text header and status, browser confirm, bare error line → branded header, welcome card with expiry, progress numbers, save status with time, submit dialog, save on tab hide and leave warning, success and unavailable screens|public-form-page.tsx; requirement-forms.test.tsx (expiry, progress, save time, dialog Keep Editing sends nothing, unavailable heading); web 181/181, typecheck, web build and spec check pass; lint 13 (at HEAD); browser-checked at 1440 and 390 px with faked API responses (open, dialog, submitted, expired), no real link used and no data changed|ADD-014 owner request 2026-12-23 ("yes go ahead with the requirements pages")|Unreleased|
 
 ## Versions and acceptance
 
