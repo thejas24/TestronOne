@@ -90,10 +90,10 @@ export function UsersPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const narrow = useNarrowScreen();
   const panelRef = useRef<HTMLDivElement>(null);
-  // On a phone the user panel sits under the list, so bring it into view after choosing a user.
+  // On a phone or tablet the user panel sits under the list, so bring it into view after choosing a user.
   const selectUser = (id: number) => {
     setSelectedId(id);
-    if (narrow) requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    if (narrow || stacked()) requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
   const [creating, setCreating] = useState(false);
   const [shownPassword, setShownPassword] = useState<{ name: string; password: string } | null>(null);
@@ -178,7 +178,7 @@ export function UsersPage() {
       {tab === "history" && isSuper ? <HistoryTable names={new Map((users.data?.users ?? []).map((u) => [u.id, u.name]))} /> : null}
 
       {tab === "users" ? (
-        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_26rem]">
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
           <div className="flex min-w-0 flex-col gap-3">
             {users.isError ? <p role="alert" className="text-danger-foreground">Could not load users. {message(users.error, "")}</p> : null}
             {narrow ? (
@@ -213,11 +213,11 @@ export function UsersPage() {
               />
             )}
           </div>
-          <div ref={panelRef} className="scroll-mt-16 lg:sticky lg:top-4">
+          <div ref={panelRef} className="scroll-mt-16 xl:sticky xl:top-4">
             {selected ? (
               <UserPanel key={selected.id} user={selected} perm={permById.get(selected.id)} allUsers={users.data?.users ?? []} entities={permissions.data?.entities ?? []} onPassword={setShownPassword} />
             ) : (
-              <Card className="flex flex-col items-center gap-2 py-10 text-center">
+              <Card className="hidden flex-col items-center gap-2 py-10 text-center xl:flex">
                 <span className="flex size-10 items-center justify-center rounded-full bg-muted text-muted-foreground"><MousePointerClick className="size-5" aria-hidden /></span>
                 <p className="text-table text-muted-foreground">Select a user to edit details and access.</p>
               </Card>
@@ -597,4 +597,9 @@ function HistoryTable({ names }: { names: Map<number, string> }) {
       empty={<EmptyState icon={History} title="No permission changes yet" description="Every grant and revoke is recorded here." />}
     />
   );
+}
+
+/** True when the user panel is laid out under the list rather than beside it (below Tailwind `xl`). */
+function stacked(): boolean {
+  return typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width: 1279px)").matches;
 }

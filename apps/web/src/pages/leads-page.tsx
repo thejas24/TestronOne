@@ -166,9 +166,9 @@ export function LeadsPage() {
 
   const columns = useMemo<Array<DataTableColumn<Lead>>>(() => [
     { id: "lead", header: "Lead", sortable: true, className: "min-w-[9rem]", cell: (l) => <LeadCell lead={l} /> },
-    { id: "company", header: "Company", sortable: true, className: "min-w-[12rem] max-w-[14rem] xl:max-w-[22rem]", cell: (l) => <CompanyCell lead={l} /> },
+    { id: "company", header: "Company", sortable: true, className: "min-w-[10rem] max-w-[12rem] xl:min-w-[12rem] xl:max-w-[22rem]", cell: (l) => <CompanyCell lead={l} /> },
     { id: "status", header: "Status", sortable: true, className: "whitespace-nowrap", cell: (l) => <StatusBadge tone={LEAD_STATUS_TONE[l.status]}>{LEAD_STATUS_LABELS[l.status]}</StatusBadge> },
-    { id: "requirements", header: "Requirements", cell: (l) => <RequirementChips lead={l} /> },
+    { id: "requirements", header: "Requirements", className: "hidden xl:table-cell", cell: (l) => <RequirementChips lead={l} /> },
     { id: "followUp", header: "Follow-up", sortable: true, cell: (l) => <FollowUpCell lead={l} /> },
     {
       // Below 1280 px the deal value is left out so the table fits; phones show it on the cards.
@@ -176,7 +176,7 @@ export function LeadsPage() {
       cell: (l) => dealText(l) || <span className="text-muted-foreground">—</span>,
     },
     { id: "owner", header: "Owner", sortable: true, className: "whitespace-nowrap", cell: (l) => l.owner.name },
-    { id: "updated", header: "Updated", sortable: true, className: "whitespace-nowrap", cell: (l) => <span title={formatDateTime(updatedOf(l))}>{formatRelative(updatedOf(l))}</span> },
+    { id: "updated", header: "Updated", sortable: true, className: "hidden whitespace-nowrap xl:table-cell", cell: (l) => <span title={formatDateTime(updatedOf(l))}>{formatRelative(updatedOf(l))}</span> },
   ], []);
 
   const filterSelects = (

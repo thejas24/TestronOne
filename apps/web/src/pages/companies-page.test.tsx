@@ -386,3 +386,53 @@ describe("Company page layout and Business With Us (SPEC-0017-ADD-006, ADD-005)"
     expect(screen.queryByRole("link", { name: /open\s*1/i })).not.toBeInTheDocument();
   });
 });
+
+describe("Company owner change (CHG-000058)", () => {
+  type Call = { url: string; method: string; body: unknown };
+  function stubOwner(company: unknown, calls: Call[]) {
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "admin", activeEntityId: 1 }) });
+      if (method !== "GET") { calls.push({ url, method, body: init?.body ? JSON.parse(String(init.body)) : undefined }); return jsonResponse(200, { company }); }
+      if (url.startsWith("/api/leads/owners")) return jsonResponse(200, { owners: [{ id: 1, name: "Owner One" }, { id: 2, name: "Owner Two" }] });
+      if (url.startsWith("/api/companies/5/business")) return jsonResponse(200, business);
+      if (url.startsWith("/api/companies/5")) return jsonResponse(200, { company });
+      return jsonResponse(200, { values: [] });
+    }));
+  }
+  const open = () => render(renderWithProviders(<Routes><Route path="/companies/:id" element={<CompanyDetailPage />} /></Routes>, { initialEntries: ["/companies/5"] }).tree);
+
+  it("shows the owner as text; Change opens a dialog that saves only on Save, with a note", async () => {
+    const calls: Call[] = [];
+    stubOwner(detail({ canEdit: true, canChangeOwner: true }).company, calls);
+    open();
+    const summary = await screen.findByRole("list", { name: "Company summary" });
+    expect(within(summary).getByText("Owner One")).toBeInTheDocument();
+    expect(within(summary).queryByRole("combobox")).not.toBeInTheDocument();
+    await userEvent.click(within(summary).getByRole("button", { name: "Change company owner" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change Owner" });
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await within(dialog).findByRole("option", { name: "Owner Two" });
+    await userEvent.selectOptions(within(dialog).getByLabelText("Owner"), "2");
+    expect(within(dialog).getByText(/Owner Two becomes the owner and can edit this company/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls).toHaveLength(0);
+    await userEvent.click(within(summary).getByRole("button", { name: "Change company owner" }));
+    const again = await screen.findByRole("dialog", { name: "Change Owner" });
+    await within(again).findByRole("option", { name: "Owner Two" });
+    await userEvent.selectOptions(within(again).getByLabelText("Owner"), "2");
+    await userEvent.click(within(again).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(calls[0]).toMatchObject({ method: "PATCH", body: { expectedVersion: 3, ownerId: 2 } });
+  });
+
+  it("has no Change button without the owner permission", async () => {
+    stubOwner(detail({ canEdit: true }).company, []);
+    open();
+    const summary = await screen.findByRole("list", { name: "Company summary" });
+    expect(within(summary).getByText("Owner One")).toBeInTheDocument();
+    expect(within(summary).queryByRole("button", { name: "Change company owner" })).not.toBeInTheDocument();
+  });
+});

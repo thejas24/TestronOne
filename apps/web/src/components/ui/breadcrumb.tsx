@@ -14,8 +14,11 @@ export function Breadcrumb({ items }: { items: BreadcrumbItem[] }) {
     <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 truncate text-table font-table text-muted-foreground">
       {items.map((item, index) => {
         const isLast = index === items.length - 1;
+        // Tablet fix (CHG-000058): below 1280 px a record's own name is left to the page heading,
+        // so the trail is not cut off beside the entity switcher.
+        const hideOnTablet = isLast && items.length > 2;
         return (
-          <span key={`${item.label}-${index}`} className="flex items-center gap-1">
+          <span key={`${item.label}-${index}`} className={cn("flex items-center gap-1", hideOnTablet && "hidden xl:flex")}>
             {index > 0 ? <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground/60" /> : null}
             {item.to && !isLast ? (
               <Link to={item.to} className="transition-colors duration-[var(--motion-duration-hover)] hover:text-link-foreground hover:underline">

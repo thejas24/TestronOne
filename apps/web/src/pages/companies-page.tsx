@@ -131,7 +131,7 @@ export function CompaniesPage() {
       cell: (c) => c.mainContact ? <span className="block truncate" title={contactTitle(c.mainContact)}>{c.mainContact.name}</span> : <span className="text-muted-foreground">—</span>,
     },
     { id: "leads", header: "Leads", sortable: true, align: "right", cell: leadsCell },
-    { id: "activity", header: "Last Activity", sortable: true, cell: activityCell },
+    { id: "activity", header: "Last Activity", sortable: true, className: "hidden xl:table-cell", cell: activityCell },
     { id: "owner", header: "Owner", cell: (c) => <span className="whitespace-nowrap">{c.ownerName}</span> },
   ], [industryLabel, classificationLabel]); // eslint-disable-line react-hooks/exhaustive-deps
 

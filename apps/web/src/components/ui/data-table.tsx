@@ -1,6 +1,6 @@
 import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { useMemo, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
@@ -70,6 +70,8 @@ export function DataTable<T>({
   };
 
   const showEmpty = !loading && rows.length === 0;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const moreRight = useScrollsRight(scrollRef, rows.length, showEmpty);
 
   return (
     <div data-slot="data-table" className="overflow-hidden rounded-lg border border-border bg-card text-card-foreground shadow-subtle">
@@ -77,7 +79,8 @@ export function DataTable<T>({
       {showEmpty ? (
         <div className="px-4 py-8">{empty}</div>
       ) : (
-        <div className="overflow-x-auto">
+        <div className="relative">
+        <div ref={scrollRef} className="overflow-x-auto">
           <table aria-label={label} aria-busy={loading || undefined} className="w-full text-left text-table font-table">
             <thead className="bg-muted/50 text-label font-label text-muted-foreground">
               {table.getHeaderGroups().map((group) => (
@@ -143,10 +146,30 @@ export function DataTable<T>({
             </tbody>
           </table>
         </div>
+        {/* Tablet widths: a soft fade on the right edge when more columns are off to the side. */}
+        {moreRight ? <div data-testid="table-more-right" aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-card to-transparent" /> : null}
+        </div>
       )}
       {pagination && pagination.total > 0 ? <Pager {...pagination} /> : null}
     </div>
   );
+}
+
+/** True while the scroll box has more content off its right edge. */
+function useScrollsRight(ref: RefObject<HTMLDivElement | null>, rowCount: number, empty: boolean): boolean {
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) { setMore(false); return; }
+    const check = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+    check();
+    el.addEventListener("scroll", check, { passive: true });
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(check) : null;
+    observer?.observe(el);
+    if (el.firstElementChild) observer?.observe(el.firstElementChild);
+    return () => { el.removeEventListener("scroll", check); observer?.disconnect(); };
+  }, [ref, rowCount, empty]);
+  return more;
 }
 
 function Pager({ page, pageSize, total, noun, onPageChange }: DataTablePagination) {

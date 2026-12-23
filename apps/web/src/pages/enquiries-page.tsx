@@ -95,9 +95,9 @@ export function EnquiriesPage() {
   const rows = list.data?.items ?? [];
 
   const columns = useMemo<Array<DataTableColumn<EnquiryRow>>>(() => [
-    { id: "enquiry", header: "Enquiry", className: "min-w-[12rem] max-w-[16rem]", cell: (e) => <EnquiryCell e={e} /> },
-    { id: "company", header: "Company", className: "min-w-[12rem] max-w-[16rem] xl:max-w-[22rem]", cell: (e) => <CompanyCell e={e} /> },
-    { id: "country", header: "Country", className: "whitespace-nowrap", cell: (e) => e.sourceCountry || <span className="text-muted-foreground">—</span> },
+    { id: "enquiry", header: "Enquiry", className: "min-w-[10rem] max-w-[16rem] xl:min-w-[12rem]", cell: (e) => <EnquiryCell e={e} /> },
+    { id: "company", header: "Company", className: "min-w-[10rem] max-w-[16rem] xl:min-w-[12rem] xl:max-w-[22rem]", cell: (e) => <CompanyCell e={e} /> },
+    { id: "country", header: "Country", className: "hidden whitespace-nowrap xl:table-cell", cell: (e) => e.sourceCountry || <span className="text-muted-foreground">—</span> },
     { id: "assigned", header: "Assigned to", className: "whitespace-nowrap", cell: (e) => e.assignedToName ?? <span className="text-muted-foreground">Unassigned</span> },
     { id: "status", header: "Status", className: "whitespace-nowrap", cell: (e) => <EnquiryStatus enquiry={e} /> },
     { id: "received", header: "Received", className: "whitespace-nowrap", cell: (e) => <Received e={e} /> },

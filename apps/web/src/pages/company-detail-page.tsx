@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Archive, Building2, ChevronDown, Factory, GitMerge, Globe, History as HistoryIcon, LayoutGrid, Lock, Mail, MapPin, MoreHorizontal, Phone, Plus, RotateCcw, Tag, UserRound, Users } from "lucide-react";
+import { Archive, Building2, Check, ChevronDown, Factory, GitMerge, Globe, History as HistoryIcon, LayoutGrid, Lock, Mail, MapPin, MoreHorizontal, Pencil, Phone, Plus, RotateCcw, Tag, UserRound, Users, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { companyAction, fetchCompanies, fetchCompany, fetchCompanyBusiness, patchCompany, type CompanyDetail } from "@/api/companies";
@@ -8,7 +8,7 @@ import { NEW_LEAD_PATH } from "@/app/nav-config";
 import { BusinessCard } from "@/components/company/business-card";
 import { AddressCard, ContactsCard, DetailsCard, HistoryPanel, LeadsPanel, RegistrationsCard, websiteHref } from "@/components/company/company-cards";
 import { useCompanyMutation } from "@/components/company/use-company-mutation";
-import { Field, useMasterLabel } from "@/components/company-fields";
+import { Field, selectClass, useMasterLabel } from "@/components/company-fields";
 import { Chip, Notice } from "@/components/page-chips";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -109,8 +109,7 @@ function CompanyHeader({ c, entityId, onAction }: { c: CompanyDetail; entityId: 
   const industry = useMasterLabel("industry");
   const classification = useMasterLabel("companyClassification");
   const canChangeOwner = c.permissions.canChangeOwner && !archived;
-  const owners = useQuery({ queryKey: ["lead-owners", entityId], queryFn: ({ signal }) => fetchLeadOwners(entityId, signal), enabled: canChangeOwner });
-  const changeOwner = useCompanyMutation((ownerId: number) => patchCompany(entityId, c.id, { expectedVersion: c.version, ownerId }), undefined, "Owner changed");
+  const [changingOwner, setChangingOwner] = useState(false);
   const city = c.address?.city;
   const menu = [
     c.permissions.canArchive && !archived ? { key: "archive", label: "Archive", icon: Archive, run: () => onAction("archive") } : null,
@@ -147,18 +146,42 @@ function CompanyHeader({ c, entityId, onAction }: { c: CompanyDetail; entityId: 
         {!c.classification ? <Chip icon={Tag} label="Classification">Not classified</Chip> : null}
         <li className="flex items-center gap-1.5">
           <UserRound className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-          {canChangeOwner ? (
-            <select aria-label="Company owner" className="h-8 rounded-md border border-input bg-background px-2 text-table" value={c.ownerId} disabled={changeOwner.isPending} onChange={(e) => changeOwner.mutate(Number(e.target.value))}>
-              {!(owners.data?.owners ?? []).some((o) => o.id === c.ownerId) ? <option value={c.ownerId}>{c.ownerName}</option> : null}
-              {(owners.data?.owners ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </select>
-          ) : <span><span className="sr-only">Owner: </span>{c.ownerName}</span>}
+          <span><span className="sr-only">Owner: </span>{c.ownerName}</span>
+          {canChangeOwner ? <Button type="button" size="sm" variant="ghost" className="h-7 px-2" aria-label="Change company owner" onClick={() => setChangingOwner(true)}><Pencil aria-hidden />Change</Button> : null}
         </li>
         {c.email ? <Chip icon={Mail} label="Email"><a className="text-link-foreground hover:underline" href={`mailto:${c.email}`}>{c.email}</a></Chip> : null}
         {c.phone ? <Chip icon={Phone} label="Phone"><a className="text-link-foreground hover:underline" href={`tel:${c.phone.replace(/\s+/g, "")}`}>{c.phone}</a></Chip> : null}
         {c.website ? <Chip icon={Globe} label="Website"><a className="text-link-foreground hover:underline" href={websiteHref(c.website)} target="_blank" rel="noreferrer">{c.website}</a></Chip> : null}
       </ul>
+      {changingOwner ? <OwnerDialog c={c} entityId={entityId} onClose={() => setChangingOwner(false)} /> : null}
     </header>
+  );
+}
+
+/** Walk-through fix (CHG-000058): the owner is chosen in a dialog and saved only on Save, instead of on dropdown change. */
+function OwnerDialog({ c, entityId, onClose }: { c: CompanyDetail; entityId: number; onClose: () => void }) {
+  const [ownerId, setOwnerId] = useState(String(c.ownerId));
+  const owners = useQuery({ queryKey: ["lead-owners", entityId], queryFn: ({ signal }) => fetchLeadOwners(entityId, signal) });
+  const save = useCompanyMutation(() => patchCompany(entityId, c.id, { expectedVersion: c.version, ownerId: Number(ownerId) }), onClose, "Owner changed");
+  const list = owners.data?.owners ?? [];
+  const changed = ownerId !== String(c.ownerId);
+  const chosen = list.find((o) => String(o.id) === ownerId)?.name;
+  return (
+    <Dialog open onClose={onClose} title="Change Owner" description={`Choose who owns ${c.legalName}.`}>
+      <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (changed) save.mutate(undefined as never); }}>
+        <Field label="Owner" htmlFor="co-owner">
+          <select id="co-owner" className={selectClass} value={ownerId} disabled={owners.isLoading} onChange={(e) => setOwnerId(e.target.value)}>
+            {!list.some((o) => o.id === c.ownerId) ? <option value={c.ownerId}>{c.ownerName}</option> : null}
+            {list.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        </Field>
+        {changed && chosen ? <Notice icon={UserRound}>{chosen} becomes the owner and can edit this company. Its leads keep their own owners.</Notice> : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}><X aria-hidden />Cancel</Button>
+          <Button type="submit" disabled={!changed || save.isPending}><Check aria-hidden />{save.isPending ? "Saving…" : "Save"}</Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
