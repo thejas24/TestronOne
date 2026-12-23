@@ -1,5 +1,4 @@
 import {
-  allowedTransitions,
   isLeadStatus,
   LEAD_STATUS_LABELS,
   type PublicUser,
@@ -92,9 +91,8 @@ async function finalizeSubmitRelease(options: {
         "status",
       );
     }
-    if (!allowedTransitions(lead.status).includes("quotation_released")) {
-      throw new SubmitQuotationError("This lead cannot move to Quotation Released.", "status");
-    }
+    // CHG-000060: releasing a quotation is the only way to Quotation Released (it is no longer in
+    // Update Status's LEAD_TRANSITIONS), so the Quotation-status check above is the whole rule.
 
     const quotationUpdate = await tx.quotation.updateMany({
       where: {

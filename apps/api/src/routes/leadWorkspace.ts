@@ -132,6 +132,10 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
 
         if (freshLead.status !== nextRaw) {
           const fromStatus = isLeadStatus(freshLead.status) ? freshLead.status : null;
+          // CHG-000060: Won comes only from the Approved quotation outcome (lib/quotationOutcome.ts).
+          if (nextRaw === "won") {
+            throw new MutationAuthorizationError("A lead is won by marking its released quotation Approved.", 400, "status");
+          }
           if (!fromStatus || !allowedTransitions(fromStatus).includes(nextRaw)) {
             throw new MutationAuthorizationError(
               `Cannot change status from ${fromStatus ? LEAD_STATUS_LABELS[fromStatus] : freshLead.status} to ${LEAD_STATUS_LABELS[nextRaw]}.`,
@@ -158,11 +162,8 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
             }
           }
 
-          if (nextRaw === "won" || nextRaw === "lost") {
+          if (nextRaw === "lost") {
             deal = readDealInput(req.body as Record<string, unknown>);
-            if (nextRaw === "won" && !deal) {
-              throw new MutationAuthorizationError("Enter the deal value for a won lead.", 400, "dealValue");
-            }
           }
 
           if (isBackwardTransition(fromStatus, nextRaw) && !reasonRaw) {

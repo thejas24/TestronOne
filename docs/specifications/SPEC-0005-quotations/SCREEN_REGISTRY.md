@@ -45,6 +45,7 @@ Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not 
 
 |Addendum ID|Targets|Before and proposed behaviour|Impact and rollback|Acceptance criteria|Decision and date|
 |---|---|---|---|---|---|
+|SPEC-0005-ADD-001|Quotation outcome (PATCH /api/quotations/{leadId}/outcome, lib/quotationOutcome.ts) and its future screen|Before: API only, no screen; outcomes accepted, rejected, requote and follow_up; accepted sets the lead Won without a deal value; rejected takes one of the fixed five lost reasons. Agreed: on a released quotation the screen offers Re-Quote (new revision, lead back to Quotation), Approved (asks the final deal value, pre-filled from the quote total, and wins the lead in one step) and Declined (reason from the Lost Reason master list, lead Lost). The follow_up outcome is dropped; chasing uses the lead's Follow-up card. Won is reached only through Approved (SPEC-0004-ADD-015)|Built with the quotation module; then the freeze of closed leads (SPEC-0004-ADD-015 PENDING) follows. No schema change expected|Approved requires a valid deal value; Declined requires a master-list reason; the outcome is refused unless the quotation is released; one activity per outcome|PENDING: agreed by owner 2026-12-23, build after the quotation module is worked out|
 
 ## Change history
 

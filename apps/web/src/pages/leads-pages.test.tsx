@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
+import { allowedTransitions } from "@testron/shared";
 import { renderWithProviders, jsonResponse } from "@/test/render-with-providers";
 import { sessionUserFixture } from "@/test/fixtures";
 import { LeadsPage } from "./leads-page";
@@ -241,32 +242,43 @@ describe("Leads list and detail", () => {
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7/activities"))).toBe(true));
   });
 
-  it("SPEC-0004-ADD-006: Won needs a deal value; a won lead shows its value and can correct it", async () => {
+  it("CHG-000060: Update Status never offers Won or Quotation Released; Lost checks its optional estimated value", async () => {
+    expect(allowedTransitions("quotation")).toEqual(["follow_up_scheduled", "lost"]);
+    expect(allowedTransitions("quotation_released")).toEqual(["quotation", "lost"]);
     const calls: { url: string; body?: string; method?: string }[] = [];
-    let current: Record<string, unknown> = { ...lead, status: "quotation_released", allowedTransitions: ["won", "lost"], dealValueMinor: null, dealCurrency: null };
+    const current = { ...lead, status: "quotation_released", allowedTransitions: allowedTransitions("quotation_released"), dealValueMinor: null, dealCurrency: null };
     vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
       calls.push({ url, body: init?.body as string | undefined, method: init?.method });
       if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "admin", activeEntityId: 1 }) });
-      if (url.startsWith("/api/leads/7/status")) { current = { ...current, status: "won", allowedTransitions: [], dealValueMinor: 12_500_050, dealCurrency: "USD" }; return jsonResponse(200, { lead: current }); }
-      if (url.startsWith("/api/leads/7/deal-value")) return jsonResponse(200, { lead: current });
       if (url.startsWith("/api/leads/7")) return jsonResponse(200, { lead: current });
       return jsonResponse(200, { values: [], owners: [] });
     }));
     view(<LeadDetailPage />, "/leads/:id", "/leads/7");
     await userEvent.click(await screen.findByRole("button", { name: "Update Status" }));
-    await userEvent.selectOptions(await screen.findByLabelText("New status"), "won");
+    const select = await screen.findByLabelText("New status");
+    expect(within(select).queryByRole("option", { name: "Won" })).toBeNull();
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Change status to…", "Quotation", "Lost"]);
+    await userEvent.selectOptions(select, "lost");
+    expect(screen.getByLabelText("Lost reason")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Deal Value")).toBeNull();
     const update = screen.getByRole("button", { name: "Save Status" });
-    expect(update).toBeDisabled();
     expect(screen.getByLabelText("Currency")).toHaveValue("AED");
-    await userEvent.type(screen.getByLabelText("Deal Value"), "12.345");
+    await userEvent.type(screen.getByLabelText("Estimated Deal Value (optional)"), "12.345");
     expect(screen.getByText(/up to 2 decimals/)).toBeInTheDocument();
     expect(update).toBeDisabled();
-    await userEvent.clear(screen.getByLabelText("Deal Value"));
-    await userEvent.type(screen.getByLabelText("Deal Value"), "125,000.50");
-    await userEvent.selectOptions(screen.getByLabelText("Currency"), "USD");
-    await userEvent.click(update);
-    await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7/status"))).toBe(true));
-    expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/leads/7/status"))!.body!)).toEqual({ status: "won", dealValue: "125,000.50", dealCurrency: "USD" });
+  });
+
+  it("SPEC-0004-ADD-006: a won lead shows its deal value and can correct it", async () => {
+    const calls: { url: string; body?: string; method?: string }[] = [];
+    const current: Record<string, unknown> = { ...lead, status: "won", allowedTransitions: [], dealValueMinor: 12_500_050, dealCurrency: "USD" };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body as string | undefined, method: init?.method });
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "admin", activeEntityId: 1 }) });
+      if (url.startsWith("/api/leads/7/deal-value")) return jsonResponse(200, { lead: current });
+      if (url.startsWith("/api/leads/7")) return jsonResponse(200, { lead: current });
+      return jsonResponse(200, { values: [], owners: [] });
+    }));
+    view(<LeadDetailPage />, "/leads/:id", "/leads/7");
     expect(await screen.findByTestId("deal-value")).toHaveTextContent(/Deal Value:\s*USD 125,000\.50/);
     await userEvent.click(within(screen.getByTestId("deal-value")).getByRole("button", { name: /edit/i }));
     const form = screen.getByRole("form", { name: "Edit deal value" });

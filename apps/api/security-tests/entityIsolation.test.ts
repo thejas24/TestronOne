@@ -5822,19 +5822,32 @@ describe("SPEC-0017-ADD-005 business with us and SPEC-0004-ADD-006 deal values",
     await prisma.company.deleteMany({ where: { id: { in: [companyId, indiaCompanyId] } } });
   });
 
-  it("marking Won requires a valid deal value and currency, and records it in the activity", async () => {
+  it("CHG-000060: Change Status cannot mark a lead Won, and Quotation cannot jump to Quotation Released", async () => {
     const l = await lead("adminUae", "W1", "quotation_released");
     const path = `/api/leads/${l.id}/status`;
-    expect((await call("adminUae", "patch", path, { status: "won" })).status).toBe(400);
-    expect((await call("adminUae", "patch", path, { status: "won", dealValue: "12.345", dealCurrency: "AED" })).body.field).toBe("dealValue");
-    expect((await call("adminUae", "patch", path, { status: "won", dealValue: "-5", dealCurrency: "AED" })).status).toBe(400);
-    expect((await call("adminUae", "patch", path, { status: "won", dealValue: "100", dealCurrency: "XYZ" })).body.field).toBe("dealCurrency");
+    const refused = await call("adminUae", "patch", path, { status: "won", dealValue: "125,000.50", dealCurrency: "AED" });
+    expect(refused.status).toBe(400);
+    expect(refused.body).toMatchObject({ field: "status", error: "A lead is won by marking its released quotation Approved." });
     expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("quotation_released");
-    const ok = await call("adminUae", "patch", path, { status: "won", dealValue: "125,000.50", dealCurrency: "AED" });
+    const q = await lead("adminUae", "Q1", "quotation");
+    expect((await call("adminUae", "patch", `/api/leads/${q.id}/status`, { status: "quotation_released" })).status).toBe(400);
+    expect((await call("adminUae", "patch", `/api/leads/${q.id}/status`, { status: "won" })).status).toBe(400);
+    const back = await call("adminUae", "patch", path, { status: "quotation", reason: "Customer asked for a new price" });
+    expect(back.status).toBe(200);
+    expect(back.body.lead.allowedTransitions).toEqual(["follow_up_scheduled", "lost"]);
+  }, 60_000);
+
+  it("marking Lost validates the estimated deal value and records it in the activity", async () => {
+    const l = await lead("adminUae", "W5L", "quotation_released");
+    const path = `/api/leads/${l.id}/status`;
+    expect((await call("adminUae", "patch", path, { status: "lost", lostReason, dealValue: "12.345", dealCurrency: "AED" })).body.field).toBe("dealValue");
+    expect((await call("adminUae", "patch", path, { status: "lost", lostReason, dealValue: "100", dealCurrency: "XYZ" })).body.field).toBe("dealCurrency");
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("quotation_released");
+    const ok = await call("adminUae", "patch", path, { status: "lost", lostReason, dealValue: "125,000.50", dealCurrency: "AED" });
     expect(ok.status).toBe(200);
-    expect(ok.body.lead).toMatchObject({ status: "won", dealValueMinor: 12_500_050, dealCurrency: "AED" });
+    expect(ok.body.lead).toMatchObject({ status: "lost", dealValueMinor: 12_500_050, dealCurrency: "AED", allowedTransitions: [] });
     const act = await prisma.activity.findFirst({ where: { leadId: l.id, type: "status_change" }, orderBy: { id: "desc" } });
-    expect(act?.summary).toContain("Deal value: AED 125,000.50");
+    expect(act?.summary).toContain("Estimated deal value: AED 125,000.50");
   }, 60_000);
 
   it("marking Lost takes an optional estimated value", async () => {
@@ -5864,20 +5877,23 @@ describe("SPEC-0017-ADD-005 business with us and SPEC-0004-ADD-006 deal values",
   }, 60_000);
 
   it("business summary: per-currency totals, win rate, only visible leads, entity-scoped", async () => {
-    // Earlier tests in this block left: won AED 125,000.50 (admin), lost none + USD 40,000 (admin),
-    // won AED 125,000 (sales), contacted (sales), won AED 1.00 (admin).
+    // Earlier tests in this block left (CHG-000060): two at Quotation (admin, open), lost AED 125,000.50 (admin),
+    // lost none + USD 40,000 (admin), won AED 125,000 (sales), contacted (sales), won AED 1.00 (admin).
     await lead("adminUae", "W4", "won", { wonAt: new Date(), dealValueMinor: 5_000n, dealCurrency: "INR" });
     await lead("adminUae", "W5", "won", { wonAt: new Date() });
     await lead("adminIndia", "XI", "won", { wonAt: new Date(), dealValueMinor: 999_999n, dealCurrency: "AED" }, "india");
     const admin = await business("adminUae");
     expect(admin.status).toBe(200);
-    expect(admin.body).toMatchObject({ open: 1, won: 5, lost: 2, wonWithoutValue: 1, lostWithoutValue: 1, ownLeadsOnly: false });
-    expect(admin.body.winRate).toBeCloseTo(5 / 7);
+    expect(admin.body).toMatchObject({ open: 3, won: 4, lost: 3, wonWithoutValue: 1, lostWithoutValue: 1, ownLeadsOnly: false });
+    expect(admin.body.winRate).toBeCloseTo(4 / 7);
     expect(admin.body.revenueWon).toEqual([
-      { currency: "AED", amountMinor: 12_500_050 + 12_500_000 + 100, deals: 3 },
+      { currency: "AED", amountMinor: 12_500_000 + 100, deals: 2 },
       { currency: "INR", amountMinor: 5_000, deals: 1 },
     ]);
-    expect(admin.body.valueLost).toEqual([{ currency: "USD", amountMinor: 4_000_000, deals: 1 }]);
+    expect(admin.body.valueLost).toEqual([
+      { currency: "AED", amountMinor: 12_500_050, deals: 1 },
+      { currency: "USD", amountMinor: 4_000_000, deals: 1 },
+    ]);
     const sales = await business("salesUae");
     expect(sales.body).toMatchObject({ open: 1, won: 1, lost: 0, ownLeadsOnly: true, revenueWon: [{ currency: "AED", amountMinor: 12_500_000, deals: 1 }] });
     expect((await business("adminIndia", companyId, "india")).status).toBe(404);

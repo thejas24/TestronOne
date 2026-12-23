@@ -398,6 +398,23 @@ The filled-PDF apply already merged question by question and is unchanged. The l
 - Submitted: a success panel (animated check right after submitting), answers read only. Unavailable link: a card with an icon, the server's message and a note that saved answers stay with Testron.
 - Same API calls, payloads (changed questions only, SPEC-0004-ADD-004), credentials omitted and token handling. No API, schema or dependency change.
 
+### SPEC-0004-ADD-015 - Lead stages: Won only through the quotation outcome; freeze of closed leads PENDING (APPROVED by owner 2026-12-23; stage rules IMPLEMENTED CHG-000060, not committed)
+
+- Owner's pipeline: New → Contacted → Follow-up Scheduled → Quotation (a quotation is created) → Quotation Released → outcome Re-Quote, Approved or Declined (SPEC-0005-ADD-001). Approved wins the lead and Declined loses it; either way the lead is then closed.
+- Built now (stage rules, packages/shared LEAD_TRANSITIONS):
+  - Quotation → Follow-up Scheduled or Lost. Quotation Released is no longer offered in Update Status; it is reached only by releasing a quotation (the server always refused it here).
+  - Quotation Released → Quotation (with a reason) or Lost. Won is no longer offered in Update Status. PATCH /api/leads/{id}/status refuses won with "A lead is won by marking its released quotation Approved." (400, field status).
+  - Every other open stage is unchanged and keeps Lost. Won and Lost have no further moves.
+  - The quotation outcome code (lib/quotationOutcome.ts) and a quotation revision still move the lead directly, so the future quotation screens keep working.
+  - Update Status: the Won deal-value branch is removed; Lost keeps its reason and optional estimated value.
+- Effect accepted by the owner: until the quotation module is built, no lead can become Won in the app. Existing won test lead TE-20261206 is kept as is.
+- PENDING, agreed with the owner, to be built after the quotation module (no code yet):
+  - Freeze of Won and Lost leads. Still allowed: adding a note and uploading a file. Frozen: contact details, source and owner, requirement types and answers, customer form link (an open link is revoked when the lead closes, and the public form refuses saves), follow-ups, company move, delete, editing old notes, renaming or deleting files. Enforced in the server inside each route's transaction, with the screens hiding the controls.
+  - Deal value of a closed lead: corrected by Admin and Super Admin only.
+  - Reopen: Super Admin only, with a reason, back to the stage the lead had before it closed; a reopened Won lead's accepted quotation goes back to released.
+  - New work for the same customer starts from the company page or from an enquiry (no "new lead from this lead" button).
+- No schema, dependency or permission change.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -431,6 +448,7 @@ The filled-PDF apply already merged question by question and is unchanged. The l
 |CHG-000055|2026-12-23 / Claude|Public customer form (/form/{token}, web)|Plain text header and status, browser confirm, bare error line → branded header, welcome card with expiry, progress numbers, save status with time, submit dialog, save on tab hide and leave warning, success and unavailable screens|public-form-page.tsx; requirement-forms.test.tsx (expiry, progress, save time, dialog Keep Editing sends nothing, unavailable heading); web 181/181, typecheck, web build and spec check pass; lint 13 (at HEAD); browser-checked at 1440 and 390 px with faked API responses (open, dialog, submitted, expired), no real link used and no data changed|ADD-014 owner request 2026-12-23 ("yes go ahead with the requirements pages")|Unreleased|
 |CHG-000057|2026-12-23 / Claude|Lead page (SCR-003) Contact card: lead source and owner|Dropdowns that saved on change → "Source and Owner" shown as text with Edit; the form has Lead Source (and Owner for an Admin), a note when the owner changes, Save (only after a change, sending only the changed fields) and Cancel. Same PATCH /api/leads/{id} and permissions. Found in the role walk-through|components/lead/lead-cards.tsx; leads-pages.test.tsx (2 new: Admin edit/cancel/save with only changed fields, Sales has no owner choice); web 185/185; browser-checked as Review Admin (Edit, owner note, Cancel, no request sent)|Owner request 2026-12-23 ("yes fix all three")|Unreleased|
 |CHG-000058|2026-12-23 / Claude|Leads list (SCR-001) at tablet widths|Owner column was half hidden at 1024 px → below 1280 px Requirements and Updated are hidden and the Company column is narrower, so Lead, Company, Status, Follow-up and Owner fit at 1024 and 768 px; desktop and phone unchanged|pages/leads-page.tsx; browser-checked at 1024 and 768 px (and 1440 / 390 px regression, 3 roles × 16 pages × 4 widths: no overflow, errors or failed calls), no data changed|Owner request 2026-12-23 ("yes go ahead with all four tablet fixes")|Unreleased|
+|CHG-000060|2026-12-23 / Claude|Lead stage rules (packages/shared LEAD_TRANSITIONS), PATCH /api/leads/{id}/status (API-008), Update Status dialog|Update Status offered Won at Quotation Released (TE-20261206 was won with no quotation) and a Quotation Released option the server always refused → Won only through the Approved quotation outcome; Quotation Released only by releasing a quotation; Lost unchanged. Freeze of closed leads and reopen recorded as PENDING|packages/shared/src/index.ts, apps/api/src/routes/leadWorkspace.ts, apps/api/src/lib/submitQuotation.ts (its release check read the Update Status list; the existing "lead is in Quotation" check is now the whole rule), apps/web/src/components/lead/status-dialog.tsx, leads-pages.test.tsx (1 rewritten, 1 new), entityIsolation.test.ts (1 rewritten, 1 new, business-summary totals updated for the new fixtures)|ADD-015, owner decisions 2026-12-23|Unreleased|
 
 ## Versions and acceptance
 

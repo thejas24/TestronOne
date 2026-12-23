@@ -203,8 +203,10 @@ export const LEAD_TRANSITIONS: Record<LeadStatus, readonly LeadStatus[]> = {
   new: ["contacted", "lost"],
   contacted: ["follow_up_scheduled", "lost"],
   follow_up_scheduled: ["quotation", "contacted", "lost"],
-  quotation: ["quotation_released", "follow_up_scheduled", "lost"],
-  quotation_released: ["won", "quotation", "lost"],
+  // CHG-000060: Quotation Released is reached only by releasing a quotation, and Won only through
+  // the Approved quotation outcome (lib/quotationOutcome.ts), never from Change Status.
+  quotation: ["follow_up_scheduled", "lost"],
+  quotation_released: ["quotation", "lost"],
   won: [],
   lost: [],
 };

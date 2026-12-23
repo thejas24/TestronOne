@@ -12,7 +12,10 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { LEAD_STATUS_TONE } from "@/lib/lead-status-tone";
 import { notify } from "@/lib/notify";
 
-/** CHG-000043: the lead status change, moved from an inline form into a dialog. Same fields and rules (SPEC-0004, SPEC-0004-ADD-006). */
+/**
+ * CHG-000043: the lead status change, moved from an inline form into a dialog. Same fields and rules (SPEC-0004, SPEC-0004-ADD-006).
+ * CHG-000060: Won is no longer offered here (only the Approved quotation outcome wins a lead), so the only closing choice is Lost.
+ */
 export function StatusDialog({ lead, entityId, onClose }: { lead: LeadWorkspace; entityId: number; onClose: () => void }) {
   const qc = useQueryClient();
   const [nextStatus, setNextStatus] = useState("");
@@ -21,9 +24,9 @@ export function StatusDialog({ lead, entityId, onClose }: { lead: LeadWorkspace;
   const defaultCurrency = useDefaultDealCurrency();
   const [deal, setDeal] = useState<DealDraft | null>(null);
   const lostReasons = useMasterValues("lostReason") ?? LOST_REASONS.map((code) => ({ code, label: LOST_REASON_LABELS[code] }));
-  const closing = nextStatus === "won" || nextStatus === "lost";
+  const closing = nextStatus === "lost";
   const dealNow: DealDraft = deal ?? { value: lead.dealValueMinor != null ? minorToInput(lead.dealValueMinor) : "", currency: lead.dealCurrency ?? defaultCurrency };
-  const dealError = closing ? dealDraftError(dealNow, nextStatus === "won") : null;
+  const dealError = closing ? dealDraftError(dealNow, false) : null;
   const status = useMutation({
     mutationFn: () => changeLeadStatus(entityId, lead.id, { status: nextStatus, ...(reason.trim() ? { reason: reason.trim() } : {}), ...(nextStatus === "lost" ? { lostReason } : {}), ...(closing ? { dealValue: dealNow.value.trim(), dealCurrency: dealNow.currency } : {}) }),
     onSuccess: () => {
@@ -53,7 +56,7 @@ export function StatusDialog({ lead, entityId, onClose }: { lead: LeadWorkspace;
             </select>
           </Field>
         ) : null}
-        {closing ? <DealValueFields idPrefix="status" draft={dealNow} onChange={setDeal} required={nextStatus === "won"} error={dealNow.value ? dealError : null} /> : null}
+        {closing ? <DealValueFields idPrefix="status" draft={dealNow} onChange={setDeal} required={false} error={dealNow.value ? dealError : null} /> : null}
         <Field label="Reason or Note (optional)" htmlFor="st-reason">
           <Input id="st-reason" aria-label="Reason (if asked)" placeholder="Why the status changes, if needed" value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
