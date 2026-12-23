@@ -58,6 +58,16 @@ IDs identify suites. Use the full test title to identify each assertion scenario
 
 **Rollback.** Restore the previous dashboard page; the extra API fields are harmless.
 
+### SPEC-0011-ADD-002 - Dashboard visual refresh (APPROVED by owner 2026-12-23; IMPLEMENTED CHG-000054, not committed)
+
+- Owner: refresh the Dashboard to match the redesigned Companies, Leads, Enquiries, Users and Masters screens.
+- Header: New Lead button (Leads module only). The summary line becomes chips with icons and tone (overdue follow-ups, due today, new enquiries), each a link to the list it counts when the user has the Leads module; "Nothing due today." as a green chip otherwise.
+- KPI cards: tinted icon on top, figure, then label, so long labels no longer squeeze the icon; a small arrow marks the cards that open a list. Six in a row from xl, three from sm, two on phones.
+- Every card has an icon title (Enquiries, Lead Distribution, Open Leads, Customer Requirement Forms, Follow-Ups Due, Recent Activity); "Open Inbox", "View All" and "View Overdue" links with an arrow icon. Enquiry and requirement-form tiles have an icon per tile.
+- Open Leads: table with a header band and row hover; on phones cards (lead number, company, status, contact, owner, follow-up) instead of a squeezed table.
+- Follow-Ups Due when empty: one short green line instead of a large empty illustration. Recent Activity: each type icon in a round tint; same text and day-month-year time (R5).
+- Same API call, figures, links, rules and permissions. No API, schema or dependency change.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -65,6 +75,7 @@ IDs identify suites. Use the full test title to identify each assertion scenario
 |CHG-000001|2026-12-19 / Codex|SPEC-0011 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
 |CHG-000003|2026-12-19 / Codex|SPEC-0011 quality|Register existing test suites|[Checks](../SESSION_HANDOVER.md)|Owner requested quality maintenance|No functional version change|
 |CHG-000039|2026-12-23 / Claude|Dashboard (GET /api/dashboard/stats and the dashboard screen)|Pipeline Value card (always "Unavailable") → Enquiries card (New, Overdue, Contacted, Handled This Month; null without the Leads module); greeting, entity, date and summary line; tiles and rows open filtered lists; lead number and company in Open Leads, Follow-Ups and Recent Activity; Win Rate "—" with a caption (fixes the tile overflow); Title Case form tiles; dates as "31 Jan 2026"; chart legend stacks below xl (overflow at 1024 fixed). Pipeline API fields kept, unused, until Quotations|dashboardStats.ts, requirementFormFilter.ts (new), shared index.ts, dashboard-page.tsx, lib/format-date.ts (new), fixtures; Security 263/263 (4 new), web 156/156, API unit 57/57, typechecks, web build and spec check pass; browser-checked at 1440, 1024 and 390 px as Super Admin and test Sales|ADD-001 approved by owner 2026-12-23 (plan approved: Enquiries card, tiles and rows, My Day greeting)|Unreleased|
+|CHG-000054|2026-12-23 / Claude|Dashboard screen (web)|Plain summary text, crowded KPI headings, untitled-icon cards, squeezed phone table → summary chips that link, icon-first KPI cards, icon card titles, phone cards for open leads, compact empty follow-ups|dashboard-page.tsx and test (summary chips, links and New Lead checks); web 181/181, typecheck, web build and spec check pass; lint 13 (at HEAD); browser-checked at 1440, 1024 and 390 px as Super Admin and Review Sales, no overflow, chart draws, no data changed|ADD-002 owner request 2026-12-23 ("yes go ahead with the Dashboard refresh")|Unreleased|
 
 ## Versions and acceptance
 

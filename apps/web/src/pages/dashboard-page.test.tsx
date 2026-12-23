@@ -145,7 +145,13 @@ describe("DashboardPage", () => {
     vi.stubGlobal("fetch", stub(sessionUserFixture({ name: "Thejas Dharmaraj" }), async () => jsonResponse(200, { dashboard: dashboardFixture({ overdueFollowUpsCount: 2, dueTodayFollowUpsCount: 3 }) })));
     render(renderWithProviders(<DashboardPage />).tree);
     expect(await screen.findByRole("heading", { name: /^Good (morning|afternoon|evening), Thejas$/ })).toBeInTheDocument();
-    expect(screen.getByTestId("dashboard-summary")).toHaveTextContent("2 follow-ups overdue · 3 due today · 2 new enquiries");
+    // CHG-000054: the summary is a list of chips, each opening the list it counts.
+    const summary = screen.getByTestId("dashboard-summary");
+    expect(within(summary).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["2 follow-ups overdue", "3 due today", "2 new enquiries"]);
+    expect(within(summary).getByRole("link", { name: "2 follow-ups overdue" })).toHaveAttribute("href", "/leads?followUp=overdue");
+    expect(within(summary).getByRole("link", { name: "3 due today" })).toHaveAttribute("href", "/leads?followUp=due_today");
+    expect(within(summary).getByRole("link", { name: "2 new enquiries" })).toHaveAttribute("href", "/enquiries?status=new");
+    expect(screen.getByRole("link", { name: "New Lead" })).toHaveAttribute("href", "/leads/new");
     expect(screen.getByRole("link", { name: /Open Leads/ })).toHaveAttribute("href", "/leads");
     expect(screen.getByRole("link", { name: /Overdue Follow-Ups/ })).toHaveAttribute("href", "/leads?followUp=overdue");
     expect(screen.getByRole("link", { name: /Due Today/ })).toHaveAttribute("href", "/leads?followUp=due_today");
@@ -158,6 +164,9 @@ describe("DashboardPage", () => {
     vi.stubGlobal("fetch", stub(sessionUserFixture({ role: "sales", modules: ["dashboard"] }), async () => jsonResponse(200, { dashboard: dashboardFixture({ overdueFollowUpsCount: 0, dueTodayFollowUpsCount: 0, enquiries: null }) })));
     render(renderWithProviders(<DashboardPage />).tree);
     expect(await screen.findByTestId("dashboard-summary")).toHaveTextContent("Nothing due today.");
+    // Without the Leads module: no New Lead button and no links in the summary.
+    expect(screen.queryByRole("link", { name: "New Lead" })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("dashboard-summary")).queryAllByRole("link")).toHaveLength(0);
     expect(screen.queryByRole("link", { name: /Open Leads/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Submitted/ })).not.toBeInTheDocument();
   });
