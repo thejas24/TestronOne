@@ -95,7 +95,7 @@ Owner decisions: single "Mark contacted" action (details go to the lead Activity
 |CHG-000002|2026-12-22 / Claude|SPEC-0014 documentation|Enquiry Inbox proposal ADD-001 drafted (not built)|This registry|Awaiting owner approval|Unreleased|
 |CHG-000003|2026-12-22 / Claude|SPEC-0014 backend, frontend, schema, tests|Enquiry Inbox built: /api/enquiries, enquiryId on lead create, Enquiry handler columns, /enquiries screens and sidebar badge|See implementation note|ADD-001 approved|Unreleased|
 |CHG-000004|2026-12-22 / Claude|SPEC-0014 backend, frontend, schema, tests|Contact step, assignee, overdue, prefilled create-company from enquiry|See ADD-002 note|ADD-002 approved via plan|Unreleased|
-|CHG-000034|2026-12-23 / Claude|Enquiry detail actions|Review fix: the Mark contacted / Qualify / Reject buttons wrap on phones (Reject was cut off).|Security 247/247, web 139/139, API unit 53/53, typechecks, web build and spec check pass; checked in Chrome at 390 px as test Sales and Admin users|Owner review 2026-12-23: "yes fix all with your recommendations"|Unreleased|
+|CHG-000034|2026-12-23 / Claude|Enquiry detail actions|Review fix: the Mark contacted / Qualify / Reject buttons wrap on phones (Reject was cut off).|Security 247/247, web 139/139, API unit 53/53, typechecks, web build and spec check pass; checked in Chrome at 390 px as test Sales and Admin users|Owner review 2026-12-23: "yes fix all with your recommendations"|Committed dc5fa23|
 
 ## Versions and acceptance
 
