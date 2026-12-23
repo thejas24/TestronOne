@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Search } from "lucide-react";
+import { Building2, Globe, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { REQUIREMENT_TYPES, REQUIREMENT_TYPE_LABELS, type RequirementType } from "@testron/shared";
 import { REQUIREMENT_TYPE_ICONS } from "@/components/requirement-form/type-icons";
@@ -114,6 +114,12 @@ export function NewLeadPage() {
               <p className="text-muted-foreground">{c.country}{c.address?.city ? ` · ${c.address.city}` : ""}{c.website ? ` · ${c.website}` : ""}</p>
               <p className="mt-1 flex gap-3"><Link className="text-primary underline" to={`/companies/${c.id}`}>Open Company</Link><button type="button" className="text-primary underline" onClick={() => setCompanyId(null)}>Change Company</button></p>
               {c.archivedAt ? <p role="alert" className="mt-2 text-danger-foreground">This company is archived and cannot receive new leads.</p> : null}
+              {c.leadCountryWarning && !c.archivedAt ? (
+                <div role="alert" className="mt-2 flex items-start gap-2 rounded-md border border-danger-border/30 bg-danger-surface px-3 py-2 text-table text-danger-foreground">
+                  <Globe className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <span>{c.leadCountryWarning} <Link className="font-medium underline" to={`/companies/${c.id}`}>Open the company</Link> to change its country, or switch office at the top.</span>
+                </div>
+              ) : null}
               {missingAddress && !c.archivedAt ? <p className="mt-2 text-label text-muted-foreground">No address on this company yet. That is fine for now; the address and tax numbers are checked when a quotation is made.</p> : null}
             </div>
           ) : <p className="mt-2 text-table text-muted-foreground">{company.isError ? "Company not found in this entity." : "Loading…"}</p>}
@@ -163,7 +169,7 @@ export function NewLeadPage() {
             {errors.companyAddress || errors.city || errors.state || errors.country || errors.companyId ? <p role="alert" className="col-span-2 text-danger-foreground">{errors.companyAddress ?? errors.city ?? errors.state ?? errors.country ?? errors.companyId}</p> : null}
             <div className="col-span-2 flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => navigate(-1)}>Cancel</Button>
-              <Button type="submit" disabled={create.isPending || typesMissing}>{create.isPending ? "Creating…" : "Create Lead"}</Button>
+              <Button type="submit" disabled={create.isPending || typesMissing || !!c?.leadCountryWarning}>{create.isPending ? "Creating…" : "Create Lead"}</Button>
             </div>
           </form>
         </Card>

@@ -1,4 +1,5 @@
 import type { Server } from "node:http";
+import { COUNTRY_ENTITY_MISMATCH_INDIA } from "../src/lib/countryEntityMismatch.js";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import bcrypt from "bcryptjs";
@@ -4389,6 +4390,24 @@ describe("SPEC-0004 lead creation with a company", () => {
     const b = await postLead("adminUae", "uae", leadBody(co.id));
     expect(b.status).toBe(201);
     expect(await prisma.lead.count({ where: { companyId: co.id } })).toBe(2);
+  });
+
+  it("SPEC-0004-ADD-010: company detail says up front when a lead would be refused for its country, with the same message as lead create", async () => {
+    const agent = await loginAs(app, emailOf("adminUae"));
+    const csrf = await refreshCsrfToken(agent);
+    const india = await agent.post("/api/companies").query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", csrf).send({ legalName: "Country Check India Co", country: "India" });
+    expect(india.status).toBe(201);
+    const detail = await agent.get(`/api/companies/${india.body.company.id}`).query({ entityId: ctx.entityIds.uae });
+    expect(detail.status).toBe(200);
+    expect(detail.body.company.leadCountryWarning).toBe(COUNTRY_ENTITY_MISMATCH_INDIA);
+    const before = await prisma.lead.count();
+    const refused = await postLead("adminUae", "uae", leadBody(india.body.company.id));
+    expect(refused.status).toBe(400);
+    expect(refused.body.error).toBe(COUNTRY_ENTITY_MISMATCH_INDIA);
+    expect(await prisma.lead.count()).toBe(before);
+    const fine = await newCompany("Country Check UAE Co");
+    const ok = await agent.get(`/api/companies/${fine.id}`).query({ entityId: ctx.entityIds.uae });
+    expect(ok.body.company.leadCountryWarning).toBeNull();
   });
 
   it("SPEC-0004-ADD-008: a company with no address still gets a lead (address left empty); an archived company and another entity's company are refused", async () => {

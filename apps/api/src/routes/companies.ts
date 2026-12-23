@@ -9,6 +9,8 @@ import { classifyMatch, normalizeCompanyName } from "../lib/companyMatching.js";
 import { assertMasterCode, canonicalCountry } from "../lib/companyMasterLists.js";
 import { prepareRegistration, registrationAudit, registrationSchema, registrationView } from "../lib/companyRegistrations.js";
 import { visibleLeadWhere } from "../lib/leadAccess.js";
+import { resolveEntityIdFromCountry } from "../lib/entityRouting.js";
+import { countryEntityMismatchMessage } from "../lib/countryEntityMismatch.js";
 import {
   authorizeMutation,
   authorizeOwnerCandidate,
@@ -105,6 +107,15 @@ async function loadDetail(tx: Prisma.TransactionClient | typeof prisma, id: numb
     tx.companyAuditLog.findMany({ where: { companyId: id }, orderBy: { id: "desc" }, take: 20 }),
   ]);
   const admin = isAdminRole(user.role);
+  // SPEC-0004-ADD-010: say up front when a lead for this company would be refused because its
+  // country belongs to another office. Same country and same message as POST /api/leads.
+  const leadCountry = company.country || company.addresses[0]?.country || "";
+  let leadCountryWarning: string | null = null;
+  if (!leadCountry.trim()) leadCountryWarning = "The company has no country. Add it on the company first.";
+  else {
+    const officeId = await resolveEntityIdFromCountry(leadCountry);
+    if (officeId !== entityId) leadCountryWarning = countryEntityMismatchMessage(officeId, entityId);
+  }
   return {
     ...listItem(company),
     website: company.website, phone: company.phone, email: company.email,
@@ -112,7 +123,7 @@ async function loadDetail(tx: Prisma.TransactionClient | typeof prisma, id: numb
     address: company.addresses[0] ?? null,
     contacts: company.contacts,
     registrations: company.taxRegistrations.map(registrationView),
-    leadCount, audit,
+    leadCount, audit, leadCountryWarning,
     permissions: { canEdit: admin || company.ownerId === user.id, canChangeOwner: admin, canArchive: admin, canMerge: admin },
   };
 }

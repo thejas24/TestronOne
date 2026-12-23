@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { renderWithProviders, jsonResponse } from "@/test/render-with-providers";
@@ -8,17 +8,17 @@ import { NewLeadPage } from "./new-lead-page";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const company = (address: object | null) => ({
+const company = (address: object | null, leadCountryWarning: string | null = null) => ({
   company: { id: 5, reference: "TE-UAE-CMP-000005", legalName: "Alfa Plast LLC", tradingName: "", country: "United Arab Emirates", industry: "", classification: "prospect", ownerId: 1, ownerName: "O", archivedAt: null, version: 2,
-    website: "", phone: "", email: "", archiveReason: null, createdAt: "", updatedAt: "", address, contacts: [], leadCount: 0, audit: [], permissions: { canEdit: true, canChangeOwner: true, canArchive: true, canMerge: true } },
+    website: "", phone: "", email: "", archiveReason: null, createdAt: "", updatedAt: "", address, contacts: [], leadCount: 0, audit: [], leadCountryWarning, permissions: { canEdit: true, canChangeOwner: true, canArchive: true, canMerge: true } },
 });
 
-function stub(addr: object | null, open = { openLeadsUnderCompany: [] as unknown[], openLeadsUnderCompanyTotal: 0 }, calls: { url: string; body?: string }[] = []) {
+function stub(addr: object | null, open = { openLeadsUnderCompany: [] as unknown[], openLeadsUnderCompanyTotal: 0 }, calls: { url: string; body?: string }[] = [], warning: string | null = null) {
   vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
     calls.push({ url, body: init?.body as string | undefined });
     if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "admin", activeEntityId: 1 }) });
     if (url.startsWith("/api/companies?") && init?.method === "POST") return jsonResponse(201, company({ id: 1, line1: "Plot 9", line2: "", city: "Ajman", state: "Ajman", country: "United Arab Emirates", postalCode: "" }));
-    if (url.startsWith("/api/companies/5")) return jsonResponse(200, company(addr));
+    if (url.startsWith("/api/companies/5")) return jsonResponse(200, company(addr, warning));
     if (url.startsWith("/api/companies?")) return jsonResponse(200, { items: [{ id: 5, reference: "TE-UAE-CMP-000005", legalName: "Alfa Plast LLC", tradingName: "", country: "United Arab Emirates", industry: "", classification: "prospect", ownerId: 1, ownerName: "O", archivedAt: null, version: 2 }], total: 1, page: 1, pageSize: 25 });
     if (url.startsWith("/api/leads/duplicates")) return jsonResponse(200, open);
     if (url.startsWith("/api/enquiries/4")) return jsonResponse(200, { enquiry: { id: 4, sourceName: "Web Visitor", sourceCompanyName: "Alfa Plast LLC", sourceEmail: "web@example.com", sourcePhone: "5", sourceCountry: "United Arab Emirates", rawPayload: {} } });
@@ -74,6 +74,21 @@ describe("New lead with company picker", () => {
     expect(screen.getByRole("button", { name: "Create Lead" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "Create Lead" }));
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads?") && c.body)).toBe(true));
+  });
+
+  it("SPEC-0004-ADD-010: a company whose country belongs to another office is flagged at once and Create Lead stays off", async () => {
+    const calls: { url: string; body?: string }[] = [];
+    stub({ id: 1, line1: "Plot 1", line2: "", city: "Pune", state: "Maharashtra", country: "India", postalCode: "" }, undefined, calls, "India leads belong to the India entity. Switch office or use a country for this office.");
+    view("/leads/new?companyId=5");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/India leads belong to the India entity/);
+    expect(within(alert).getByRole("link", { name: "Open the company" })).toHaveAttribute("href", "/companies/5");
+    await userEvent.type(screen.getByLabelText("Customer Name"), "Acme");
+    await userEvent.type(screen.getByLabelText("Contact Person"), "Jo");
+    await userEvent.selectOptions(await screen.findByLabelText("Owner"), "1");
+    await userEvent.click(screen.getByRole("checkbox", { name: "Spares" }));
+    expect(screen.getByRole("button", { name: "Create Lead" })).toBeDisabled();
+    expect(calls.some((c) => c.url.startsWith("/api/leads?") && c.body)).toBe(false);
   });
 
   it("a company created here needs its address, which is sent with it, so the lead can be created straight away", async () => {

@@ -20,6 +20,8 @@ export type CompanyDetail = CompanyListItem & {
   website: string; phone: string; email: string; archiveReason: string | null; createdAt: string; updatedAt: string;
   address: (CompanyAddress & { id: number }) | null; contacts: CompanyContact[]; registrations: Registration[]; leadCount: number; audit: CompanyAudit[];
   permissions: { canEdit: boolean; canChangeOwner: boolean; canArchive: boolean; canMerge: boolean };
+  /** SPEC-0004-ADD-010: why a new lead for this company would be refused (country of another office, or no country); null when it is fine. */
+  leadCountryWarning?: string | null;
 };
 export type DuplicateMatch = { id: number; reference: string; legalName: string; country: string; archived: boolean; tier: "strong" | "possible"; reasons: string[] };
 export type CompanyLead = { id: number; leadNumber: string; status: string; ownerId: number; ownerName: string; createdAt: string; requirementTypes: RequirementType[] };
