@@ -1,4 +1,3 @@
-import { Navigate } from "react-router";
 import { createBrowserRouter, type RouteObject } from "react-router";
 import type { ReactNode } from "react";
 import { ProtectedRoute } from "./protected-route";
@@ -38,6 +37,7 @@ const EnquiryDetailPage = lazy(() => import("@/pages/enquiry-detail-page").then(
 const NewLeadPage = lazy(() => import("@/pages/new-lead-page").then((m) => ({ default: m.NewLeadPage })));
 const ProfilePage = lazy(() => import("@/pages/profile-page").then((m) => ({ default: m.ProfilePage })));
 const NotFoundPage = lazy(() => import("@/pages/not-found-page").then((m) => ({ default: m.NotFoundPage })));
+const NoAccessPage = lazy(() => import("@/pages/not-found-page").then((m) => ({ default: m.NoAccessPage })));
 const ComingSoonPage = lazy(() => import("@/pages/coming-soon-page").then((m) => ({ default: m.ComingSoonPage })));
 
 function routeElement(label: string, children: ReactNode) {
@@ -58,7 +58,9 @@ function routeElement(label: string, children: ReactNode) {
 export function ModuleRoute({ item, children }: { item: NavItem; children: ReactNode }) {
   const { canSee } = usePermissions();
   if (!canSee(item)) {
-    return <Navigate to="/" replace />;
+    // CHG-000057: say so, rather than jumping to the Dashboard without a word. The page's own
+    // code is never loaded and its API still refuses the request.
+    return routeElement("Loading…", <NoAccessPage />);
   }
   return <>{children}</>;
 }

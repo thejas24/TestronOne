@@ -24,8 +24,11 @@ export function EmptyState({
   illustration,
   icon: Icon,
   action,
+  headingLevel,
 }: {
   title: string;
+  /** CHG-000057: render the title as a heading when the empty state is the whole page. */
+  headingLevel?: 1 | 2 | 3;
   description?: string;
   illustration?: EmptyStateVariant;
   icon?: LucideIcon;
@@ -39,7 +42,7 @@ export function EmptyState({
           <Icon className="h-8 w-8 text-primary" aria-hidden="true" />
         </span>
       ) : null}
-      <p className="text-card-heading font-card-heading">{title}</p>
+      {headingLevel ? (() => { const H = `h${headingLevel}` as "h1" | "h2" | "h3"; return <H className="text-card-heading font-card-heading">{title}</H>; })() : <p className="text-card-heading font-card-heading">{title}</p>}
       {description ? <p className="text-table font-table text-muted-foreground">{description}</p> : null}
       {action ? <div className="mt-1">{action}</div> : null}
     </div>

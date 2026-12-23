@@ -9,7 +9,7 @@ import { DOCUMENT_UPLOAD_SUMMARY_PREFIX, type LeadActivity, type LeadWorkspace }
 import { ApiError } from "@/api/errors";
 import { addLeadActivity, fetchLeadOwners, patchLead, setLeadFollowUp } from "@/api/leads";
 import { CardTitle } from "@/components/company/card-title";
-import { Field, MasterSelect, selectClass } from "@/components/company-fields";
+import { Field, MasterSelect, selectClass, useMasterLabel } from "@/components/company-fields";
 import { DealValueRow } from "@/components/deal-value";
 import { Notice } from "@/components/page-chips";
 import { Button } from "@/components/ui/button";
@@ -50,17 +50,25 @@ export function LeadDetailsCard({ lead, entityId, isAdmin }: Props & { isAdmin: 
     onSuccess: () => { setForm(null); setErrors({}); notify.success("Lead saved"); refresh(); },
     onError: (e) => { if (e instanceof ApiError && e.field) setErrors({ [e.field]: e.message }); else notify.error("Could not save", e instanceof Error ? e.message : undefined); },
   });
-  const changeSource = useMutation({
-    mutationFn: (source: string) => patchLead(entityId, lead.id, { ...contactOf(lead), source }),
-    onSuccess: () => { notify.success("Lead source saved"); refresh(); },
-    onError: (e) => notify.error("Could not save the lead source", e instanceof Error ? e.message : undefined),
+  // CHG-000057: lead source and owner are view first with Edit, Save and Cancel, like the contact
+  // above, instead of saving the moment a dropdown changes. Only the fields that changed are sent.
+  const sourceLabel = useMasterLabel("leadSource");
+  const [assign, setAssign] = useState<{ source: string; ownerId: number } | null>(null);
+  const owners = useQuery({ queryKey: ["lead-owners", entityId], queryFn: ({ signal }) => fetchLeadOwners(entityId, signal), enabled: isAdmin && assign !== null });
+  const saveAssign = useMutation({
+    mutationFn: (next: { source: string; ownerId: number }) => patchLead(entityId, lead.id, {
+      ...contactOf(lead),
+      ...(next.source !== lead.source ? { source: next.source } : {}),
+      ...(isAdmin && next.ownerId !== lead.ownerId ? { ownerId: next.ownerId } : {}),
+    }),
+    onSuccess: (_r, next) => {
+      setAssign(null);
+      notify.success(next.ownerId !== lead.ownerId ? "Lead source and owner saved" : "Lead source saved");
+      refresh();
+    },
+    onError: (e) => notify.error("Could not save", e instanceof Error ? e.message : undefined),
   });
-  const owners = useQuery({ queryKey: ["lead-owners", entityId], queryFn: ({ signal }) => fetchLeadOwners(entityId, signal), enabled: isAdmin });
-  const changeOwner = useMutation({
-    mutationFn: (ownerId: number) => patchLead(entityId, lead.id, { ...contactOf(lead), ownerId }),
-    onSuccess: () => { notify.success("Owner changed"); refresh(); },
-    onError: (e) => notify.error("Could not change owner", e instanceof Error ? e.message : undefined),
-  });
+  const assignChanged = assign !== null && (assign.source !== lead.source || assign.ownerId !== lead.ownerId);
   const set = (k: keyof NonNullable<typeof form>) => (v: string) => setForm({ ...form!, [k]: v });
   const edit = () => { setErrors({}); setForm({ contactPerson: lead.contactPerson, contactPersonDesignation: lead.contactPersonDesignation, email: lead.email, phone: lead.phone }); };
   return (
@@ -85,26 +93,38 @@ export function LeadDetailsCard({ lead, entityId, isAdmin }: Props & { isAdmin: 
           <InfoRow icon={Phone} label="Phone">{lead.phone ? <a className="text-link-foreground hover:underline" href={`tel:${lead.phone.replace(/\s+/g, "")}`}>{lead.phone}</a> : <span className="font-normal text-muted-foreground">Not set</span>}</InfoRow>
         </dl>
       )}
-      <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4">
-        <div className="flex items-start gap-3">
-          <span className="mt-6 flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"><Radar className="size-4" aria-hidden /></span>
-          <div className="min-w-0 flex-1"><MasterSelect id="lead-source" label="Lead Source" category="leadSource" value={lead.source} disabled={changeSource.isPending} onChange={(v) => changeSource.mutate(v)} /></div>
+      <div className="mt-4 border-t border-border pt-4">
+        <div className="flex min-h-8 items-center justify-between gap-2">
+          <h3 className="text-label font-medium text-muted-foreground">Source and Owner</h3>
+          {!assign ? (
+            <Button size="sm" variant="ghost" aria-label="Edit lead source and owner" onClick={() => setAssign({ source: lead.source, ownerId: lead.ownerId })}><Pencil aria-hidden />Edit</Button>
+          ) : null}
         </div>
-        <div className="flex items-start gap-3">
-          <span className="mt-6 flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"><Users className="size-4" aria-hidden /></span>
-          <div className="min-w-0 flex-1">
+        {assign ? (
+          <form className="mt-2 flex flex-col gap-3" aria-label="Lead source and owner" onSubmit={(e) => { e.preventDefault(); saveAssign.mutate(assign); }}>
+            <MasterSelect id="lead-source" label="Lead Source" category="leadSource" value={assign.source} disabled={saveAssign.isPending} onChange={(v) => setAssign({ ...assign, source: v })} />
             {isAdmin ? (
               <Field label="Owner" htmlFor="lead-owner">
-                <select id="lead-owner" aria-label="Owner" className={selectClass} value={lead.ownerId} disabled={changeOwner.isPending} onChange={(e) => changeOwner.mutate(Number(e.target.value))}>
+                <select id="lead-owner" className={selectClass} value={assign.ownerId} disabled={saveAssign.isPending} onChange={(e) => setAssign({ ...assign, ownerId: Number(e.target.value) })}>
                   {!(owners.data?.owners ?? []).some((o) => o.id === lead.ownerId) ? <option value={lead.ownerId}>{lead.owner.name}</option> : null}
                   {(owners.data?.owners ?? []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                 </select>
               </Field>
-            ) : (
-              <dl><dt className="text-label text-muted-foreground">Owner</dt><dd className="text-table font-medium">{lead.owner.name}</dd></dl>
-            )}
-          </div>
-        </div>
+            ) : null}
+            {isAdmin && assign.ownerId !== lead.ownerId ? (
+              <Notice icon={Users}>The lead moves to {(owners.data?.owners ?? []).find((o) => o.id === assign.ownerId)?.name ?? "the new owner"}. They will see it in their leads.</Notice>
+            ) : null}
+            <div className="flex gap-2">
+              <Button type="submit" size="sm" disabled={!assignChanged || saveAssign.isPending}><Check aria-hidden />{saveAssign.isPending ? "Saving…" : "Save"}</Button>
+              <Button type="button" size="sm" variant="secondary" disabled={saveAssign.isPending} onClick={() => setAssign(null)}><X aria-hidden />Cancel</Button>
+            </div>
+          </form>
+        ) : (
+          <dl className="mt-2 flex flex-col gap-3">
+            <InfoRow icon={Radar} label="Lead Source">{lead.source ? sourceLabel(lead.source) : <span className="font-normal text-muted-foreground">Not set</span>}</InfoRow>
+            <InfoRow icon={Users} label="Owner">{lead.owner.name}</InfoRow>
+          </dl>
+        )}
       </div>
     </Card>
   );

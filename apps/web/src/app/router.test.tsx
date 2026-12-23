@@ -53,9 +53,10 @@ describe("ModuleRoute", () => {
     await screen.findByText("leads-coming-soon");
   });
 
-  it("redirects away from a module the user is not granted, even via a direct URL", async () => {
+  it("shows a no-access page for a module the user is not granted, even via a direct URL", async () => {
     renderModuleRoute(sessionUserFixture({ role: "admin", modules: ["dashboard"] }));
-    await screen.findByText("dashboard-content");
+    expect(await screen.findByRole("heading", { level: 1, name: "You do not have access to this page" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Dashboard" })).toHaveAttribute("href", "/");
     expect(screen.queryByText("leads-coming-soon")).not.toBeInTheDocument();
   });
 

@@ -162,6 +162,55 @@ describe("Leads list and detail", () => {
     await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7?") && c.body?.includes("Joanna"))).toBe(true));
   });
 
+  it("CHG-000057: lead source and owner are read first; Edit, then Save sends only what changed; Cancel sends nothing", async () => {
+    const calls: { url: string; body?: string }[] = [];
+    stub("admin", calls);
+    const base = (globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>);
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/api/leads/owners")) return jsonResponse(200, { owners: [{ id: 1, name: "Owner One" }, { id: 2, name: "Owner Two" }] });
+      return base(url, init);
+    }));
+    view(<LeadDetailPage />, "/leads/:id", "/leads/7");
+    await screen.findByRole("heading", { level: 1, name: /^TE-1/ });
+    // Read first: no dropdowns until Edit.
+    expect(screen.queryByLabelText("Lead Source")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Owner")).not.toBeInTheDocument();
+    expect(screen.getByText("Owner One", { selector: "dd" })).toBeInTheDocument();
+    const patches = () => calls.filter((c) => c.url.startsWith("/api/leads/7?") && c.body);
+    // Cancel sends nothing.
+    await userEvent.click(screen.getByRole("button", { name: "Edit lead source and owner" }));
+    await userEvent.selectOptions(await screen.findByLabelText("Lead Source"), "referral");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(patches()).toHaveLength(0);
+    // Save is off until something changes; then only the changed fields go.
+    await userEvent.click(screen.getByRole("button", { name: "Edit lead source and owner" }));
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText("Lead Source"), "referral");
+    await vi.waitFor(() => expect(screen.getByRole("option", { name: "Owner Two" })).toBeInTheDocument());
+    await userEvent.selectOptions(screen.getByLabelText("Owner"), "2");
+    expect(screen.getByText(/The lead moves to Owner Two/)).toBeInTheDocument();
+    await userEvent.click(save);
+    await vi.waitFor(() => expect(patches()).toHaveLength(1));
+    const body = JSON.parse(patches()[0]!.body!);
+    expect(body).toMatchObject({ source: "referral", ownerId: 2 });
+  });
+
+  it("CHG-000057: Sales edits the lead source but has no owner choice", async () => {
+    const calls: { url: string; body?: string }[] = [];
+    stub("sales", calls);
+    view(<LeadDetailPage />, "/leads/:id", "/leads/7");
+    await userEvent.click(await screen.findByRole("button", { name: "Edit lead source and owner" }));
+    expect(screen.getByLabelText("Lead Source")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Owner")).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Lead Source"), "referral");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7?") && c.body)).toBe(true));
+    const body = JSON.parse(calls.find((c) => c.url.startsWith("/api/leads/7?") && c.body)!.body!);
+    expect(body.source).toBe("referral");
+    expect(body).not.toHaveProperty("ownerId");
+  });
+
   it("admin moves the lead with a reason", async () => {
     const calls: { url: string; body?: string }[] = [];
     stub("admin", calls);
