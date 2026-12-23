@@ -1,4 +1,5 @@
 import { Router } from "express";
+import type { Prisma } from "@prisma/client";
 import {
   LEAD_STATUSES,
   isAdminRole,
@@ -343,6 +344,40 @@ leadsRouter.post("/import", (req, res, next) => {
     }
 });
 
+// SPEC-0004-ADD-013: list sort keys; "-" means descending. No sort keeps the old order (latest
+// updated first; soonest follow-up first under the follow-up filter). Deal value is not sortable
+// because leads carry different currencies (P0-R05).
+const LEAD_LIST_SORTS = new Set(
+  ["lead", "company", "status", "followUp", "owner", "updated"].flatMap((k) => [k, `-${k}`]),
+);
+type LeadSortRow = { id: number; status: string; updatedAt: Date };
+
+/** Database order for every sort key except status, which goes by pipeline order in memory. */
+function leadListOrderBy(key: string, dir: "asc" | "desc"): Prisma.LeadOrderByWithRelationInput[] {
+  switch (key) {
+    case "lead":
+      return [{ leadNumber: dir }];
+    case "company":
+      return [{ company: { legalName: dir } }, { updatedAt: "desc" }, { id: "desc" }];
+    case "followUp":
+      return [{ nextFollowUpAt: { sort: dir, nulls: "last" } }, { updatedAt: "desc" }, { id: "desc" }];
+    case "owner":
+      return [{ owner: { name: dir } }, { updatedAt: "desc" }, { id: "desc" }];
+    default:
+      return [{ updatedAt: dir }, { id: dir }];
+  }
+}
+
+/** Pipeline order (New first … Lost last); ties go latest updated first. */
+function sortByStatus<T extends LeadSortRow>(rows: T[], dir: "asc" | "desc"): T[] {
+  const rank = (s: string) => (LEAD_STATUSES as readonly string[]).indexOf(s);
+  return rows.sort((a, b) => {
+    const d = rank(a.status) - rank(b.status);
+    if (d !== 0) return dir === "asc" ? d : -d;
+    return b.updatedAt.getTime() - a.updatedAt.getTime() || b.id - a.id;
+  });
+}
+
 leadsRouter.get("/", async (req, res) => {
   const user = actor(res);
   const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
@@ -351,6 +386,13 @@ leadsRouter.get("/", async (req, res) => {
   const followUpRaw = typeof req.query.followUp === "string" ? req.query.followUp.trim() : "";
   const timezoneRaw = typeof req.query.timezone === "string" ? req.query.timezone.trim() : "";
   const timezone = timezoneRaw || processTimezone();
+  const sortRaw = typeof req.query.sort === "string" ? req.query.sort.trim() : "";
+  if (sortRaw && !LEAD_LIST_SORTS.has(sortRaw)) {
+    fieldError(res, "sort", "Unknown sort");
+    return;
+  }
+  const sortDir: "asc" | "desc" = sortRaw.startsWith("-") ? "desc" : "asc";
+  const sortKey = sortRaw.replace(/^-/, "");
 
   if (status && !(LEAD_STATUSES as readonly string[]).includes(status)) {
     fieldError(res, "status", "Invalid status");
@@ -447,9 +489,10 @@ leadsRouter.get("/", async (req, res) => {
     const now = new Date();
     const rows = await prisma.lead.findMany({
       where: followUpWhere,
-      select: { id: true, nextFollowUpAt: true },
-      orderBy: { nextFollowUpAt: "asc" },
+      select: { id: true, nextFollowUpAt: true, status: true, updatedAt: true },
+      orderBy: sortKey && sortKey !== "status" ? leadListOrderBy(sortKey, sortDir) : { nextFollowUpAt: "asc" },
     });
+    if (sortKey === "status") sortByStatus(rows, sortDir);
     const matchingIds: number[] = [];
     for (const row of rows) {
       if (!row.nextFollowUpAt) {
@@ -481,11 +524,30 @@ leadsRouter.get("/", async (req, res) => {
     return;
   }
 
+  if (sortKey === "status") {
+    const rows = sortByStatus(
+      await prisma.lead.findMany({ where, select: { id: true, status: true, updatedAt: true } }),
+      sortDir,
+    );
+    const pageIds = rows.slice(skip, skip + LIST_CAP).map((r) => r.id);
+    const leads =
+      pageIds.length > 0
+        ? await prisma.lead.findMany({ where: { ...where, id: { in: pageIds } }, include: leadListInclude(user.id) })
+        : [];
+    const byId = new Map(leads.map((lead) => [lead.id, lead]));
+    const ordered = pageIds
+      .map((id) => byId.get(id))
+      .filter((lead): lead is NonNullable<typeof lead> => lead !== undefined)
+      .map(toLead);
+    res.json({ leads: await attachCompanies(ordered), ...listPaginationMeta(rows.length, pageRaw) });
+    return;
+  }
+
   const [leads, total] = await Promise.all([
     prisma.lead.findMany({
       where,
       include: leadListInclude(user.id),
-      orderBy: { updatedAt: "desc" },
+      orderBy: sortKey ? leadListOrderBy(sortKey, sortDir) : { updatedAt: "desc" },
       skip,
       take: LIST_CAP,
     }),

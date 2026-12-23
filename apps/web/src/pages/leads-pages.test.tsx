@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { renderWithProviders, jsonResponse } from "@/test/render-with-providers";
@@ -86,6 +86,35 @@ describe("Leads list and detail", () => {
     expect(screen.getByText(/Company: Alfa Plast LLC/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Clear Company Filter" }));
     expect(screen.queryByText(/Company: Alfa Plast LLC/)).not.toBeInTheDocument();
+  });
+
+  it("CHG-000047: column headers sort on the server; Updated is the default; deal value and requirements do not sort", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: "sales" as never, activeEntityId: 1 }) });
+      if (url.startsWith("/api/leads?")) return jsonResponse(200, { leads: [lead], total: 1, page: 1, perPage: 25 });
+      return jsonResponse(200, { values: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const leadUrls = () => fetchMock.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith("/api/leads?"));
+    view(<LeadsPage />, "/leads", "/leads");
+    const table = await screen.findByRole("table", { name: "Leads" });
+    const header = (name: string) => within(table).getByRole("columnheader", { name: new RegExp(`^${name}`) });
+    expect(header("Updated")).toHaveAttribute("aria-sort", "descending");
+    expect(header("Company")).toHaveAttribute("aria-sort", "none");
+    expect(header("Deal Value")).not.toHaveAttribute("aria-sort");
+    expect(header("Requirements")).not.toHaveAttribute("aria-sort");
+    expect(leadUrls().every((u) => !u.includes("sort="))).toBe(true);
+    await userEvent.click(within(header("Company")).getByRole("button"));
+    await waitFor(() => expect(leadUrls().at(-1)).toContain("sort=company"));
+    expect(header("Company")).toHaveAttribute("aria-sort", "ascending");
+    await userEvent.click(within(header("Company")).getByRole("button"));
+    await waitFor(() => expect(leadUrls().at(-1)).toContain("sort=-company"));
+    await userEvent.click(within(header("Status")).getByRole("button"));
+    await waitFor(() => expect(leadUrls().at(-1)).toContain("sort=status"));
+    await userEvent.click(within(header("Updated")).getByRole("button"));
+    await userEvent.click(within(header("Updated")).getByRole("button"));
+    await waitFor(() => expect(leadUrls().at(-1)).not.toContain("sort="));
+    expect(header("Updated")).toHaveAttribute("aria-sort", "descending");
   });
 
   it("on a phone the list shows one card per lead with the same links (SPEC-0009-ADD-001 R3)", async () => {

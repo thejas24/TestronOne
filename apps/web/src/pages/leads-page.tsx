@@ -6,12 +6,12 @@ import {
   LEAD_FORM_FILTERS, LEAD_FORM_FILTER_LABELS, LEAD_STATUSES, LEAD_STATUS_LABELS, REQUIREMENT_TYPES, REQUIREMENT_TYPE_LABELS, formatDealValue, type Lead,
 } from "@testron/shared";
 import { ApiError } from "@/api/errors";
-import { fetchLeadOwners, fetchLeads } from "@/api/leads";
+import { LEAD_SORT_KEYS, fetchLeadOwners, fetchLeads } from "@/api/leads";
 import { NEW_LEAD_PATH } from "@/app/nav-config";
 import { selectClass, useMasterValues } from "@/components/company-fields";
 import { REQUIREMENT_TYPE_ICONS } from "@/components/requirement-form/type-icons";
 import { Button } from "@/components/ui/button";
-import { DataTable, type DataTableColumn } from "@/components/ui/data-table";
+import { DataTable, type DataTableColumn, type SortState } from "@/components/ui/data-table";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
@@ -134,6 +134,16 @@ export function LeadsPage() {
   const followUp = get("followUp");
   const form = get("form");
   const page = Math.max(Number(get("page")) || 1, 1);
+  // SPEC-0004-ADD-013: column sort in the address; none means the server's default order
+  // (latest updated first, or soonest follow-up first under the follow-up filter).
+  const sortParam = (LEAD_SORT_KEYS as readonly string[]).includes(get("sort").replace(/^-/, "")) ? get("sort") : "";
+  const sort: SortState = sortParam
+    ? { id: sortParam.replace(/^-/, ""), desc: sortParam.startsWith("-") }
+    : followUp ? { id: "followUp", desc: false } : { id: "updated", desc: true };
+  const onSortChange = (s: SortState) => {
+    const isDefault = followUp ? s.id === "followUp" && !s.desc : s.id === "updated" && s.desc;
+    update({ sort: isDefault ? null : `${s.desc ? "-" : ""}${s.id}` });
+  };
   const [search, setSearch] = useState(get("q"));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const narrow = useNarrowScreen();
@@ -143,11 +153,11 @@ export function LeadsPage() {
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
   const activeFilters = FILTER_KEYS.filter((k) => get(k) && (k !== "ownerId" || isAdmin)).length;
   const anyFilter = !!(term || activeFilters || companyId);
-  const clearFilters = () => { setSearch(""); setParams({}, { replace: true }); };
+  const clearFilters = () => { setSearch(""); setParams(sortParam ? { sort: sortParam } : {}, { replace: true }); };
   const owners = useQuery({ queryKey: ["lead-owners", activeEntityId], queryFn: ({ signal }) => fetchLeadOwners(activeEntityId!, signal), enabled: activeEntityId !== undefined && isAdmin });
   const list = useQuery({
-    queryKey: ["leads", activeEntityId, term, status, ownerId, requirementType, source, companyId, followUp, form, page],
-    queryFn: ({ signal }) => fetchLeads(activeEntityId!, { search: term, status, ownerId, requirementType, source, companyId, followUp, form, page, timezone: followUp ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined }, signal),
+    queryKey: ["leads", activeEntityId, term, status, ownerId, requirementType, source, companyId, followUp, form, sortParam, page],
+    queryFn: ({ signal }) => fetchLeads(activeEntityId!, { search: term, status, ownerId, requirementType, source, companyId, followUp, form, page, sort: sortParam || undefined, timezone: followUp ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined }, signal),
     enabled: activeEntityId !== undefined,
     placeholderData: (previous) => previous,
   });
@@ -155,18 +165,18 @@ export function LeadsPage() {
   const companyName = companyId ? rows.find((l) => l.company?.id === companyId)?.company?.legalName ?? "this company" : "";
 
   const columns = useMemo<Array<DataTableColumn<Lead>>>(() => [
-    { id: "lead", header: "Lead", className: "min-w-[9rem]", cell: (l) => <LeadCell lead={l} /> },
-    { id: "company", header: "Company", className: "min-w-[12rem] max-w-[14rem] xl:max-w-[22rem]", cell: (l) => <CompanyCell lead={l} /> },
-    { id: "status", header: "Status", className: "whitespace-nowrap", cell: (l) => <StatusBadge tone={LEAD_STATUS_TONE[l.status]}>{LEAD_STATUS_LABELS[l.status]}</StatusBadge> },
+    { id: "lead", header: "Lead", sortable: true, className: "min-w-[9rem]", cell: (l) => <LeadCell lead={l} /> },
+    { id: "company", header: "Company", sortable: true, className: "min-w-[12rem] max-w-[14rem] xl:max-w-[22rem]", cell: (l) => <CompanyCell lead={l} /> },
+    { id: "status", header: "Status", sortable: true, className: "whitespace-nowrap", cell: (l) => <StatusBadge tone={LEAD_STATUS_TONE[l.status]}>{LEAD_STATUS_LABELS[l.status]}</StatusBadge> },
     { id: "requirements", header: "Requirements", cell: (l) => <RequirementChips lead={l} /> },
-    { id: "followUp", header: "Follow-up", cell: (l) => <FollowUpCell lead={l} /> },
+    { id: "followUp", header: "Follow-up", sortable: true, cell: (l) => <FollowUpCell lead={l} /> },
     {
       // Below 1280 px the deal value is left out so the table fits; phones show it on the cards.
       id: "deal", header: "Deal Value", align: "right", className: "hidden whitespace-nowrap xl:table-cell",
       cell: (l) => dealText(l) || <span className="text-muted-foreground">—</span>,
     },
-    { id: "owner", header: "Owner", className: "whitespace-nowrap", cell: (l) => l.owner.name },
-    { id: "updated", header: "Updated", className: "whitespace-nowrap", cell: (l) => <span title={formatDateTime(updatedOf(l))}>{formatRelative(updatedOf(l))}</span> },
+    { id: "owner", header: "Owner", sortable: true, className: "whitespace-nowrap", cell: (l) => l.owner.name },
+    { id: "updated", header: "Updated", sortable: true, className: "whitespace-nowrap", cell: (l) => <span title={formatDateTime(updatedOf(l))}>{formatRelative(updatedOf(l))}</span> },
   ], []);
 
   const filterSelects = (
@@ -288,6 +298,8 @@ export function LeadsPage() {
           empty={empty}
           toolbar={toolbar}
           pagination={pagination}
+          sort={sort}
+          onSortChange={onSortChange}
         />
       )}
     </div>

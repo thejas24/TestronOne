@@ -379,6 +379,15 @@ The filled-PDF apply already merged question by question and is unchanged. The l
 - Phones: the same cards with follow-up, deal value and updated added, and a Filters dialog with the active count.
 - Same filters, address parameters, API and order (latest updated first); no sorting by column, because the list API has no sort parameter. No API, schema or permission change.
 
+### SPEC-0004-ADD-013 - Leads list column sorting (APPROVED by owner 2026-12-23; IMPLEMENTED CHG-000047, not committed)
+
+- Owner: add column sorting to the Leads list.
+- GET /api/leads (API-005) accepts sort: lead, company, status, followUp, owner, updated, with "-" for descending; anything else gives 400. No sort keeps the old order (latest updated first; soonest follow-up first under the follow-up filter), so existing callers are unchanged. Company sorts by the company's legal name, owner by name, status by pipeline order (New … Lost, in memory), follow-up with no date last; ties go latest updated first. The follow-up filter and every sort work together. Sorting runs on the same visibleLeadWhere and entity filter as before, so a Sales user still sees only their own leads in the entity.
+- Not sortable: Deal Value (leads carry different currencies, P0-R05) and Requirements.
+- Screen: sortable headers with aria-sort (the DataTable already used on Companies); Updated shows as the default; the sort is kept in the address and survives Clear Filters; choosing the default again removes it from the address.
+- Known: names sort case-sensitively (SQLite), as on the Companies list.
+- No schema, route, permission or dependency change.
+
 ## Change history
 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
@@ -407,6 +416,7 @@ The filled-PDF apply already merged question by question and is unchanged. The l
 |CHG-000044|2026-12-23 / Claude|Company detail response (SPEC-0017 GET /api/companies/{id}), New Lead screen (SCR-002)|Lead refused for another office's country only after submit → warned as soon as the company is picked; Create Lead stays off|companies.ts, api/companies.ts (web), new-lead-page.tsx, new-lead-page.test.tsx, entityIsolation.test.ts; Security 271/271 (1 new), web 170/170 (1 new), typechecks, web build, spec check pass; lint 13 (at HEAD); browser-checked New Lead for test company 27 (India, UAE office), no lead created|ADD-010 owner approval 2026-12-23|Unreleased|
 |CHG-000045|2026-12-23 / Claude|New Lead screen (SCR-002)|Plain cards and underlined links → header, step cards, company tile with icon notices, sectioned form and a reason when Create Lead is off|new-lead-page.tsx, card-title.tsx; web 170/170, typechecks, web build, spec check pass; lint 13 (at HEAD); browser-checked search, companies 26 and 27 and enquiry 15 at 1440 and 390 px, no lead created|ADD-011 owner request 2026-12-23|Unreleased|
 |CHG-000046|2026-12-23 / Claude|Leads list (SCR-001)|Plain table and loose filters → shared list table in a card with toolbar filters, company chip, icon columns (requirements, overdue follow-up), deal value, updated time and new-activity dot; phone cards with a Filters dialog|leads-page.tsx, companies-page.tsx (CompanyMark exported), leads-pages.test.tsx (1 new); web 171/171, typechecks, web build, spec check pass; lint 13 (at HEAD); browser-checked at 1440, 1024 and 390 px as Super Admin and Review Sales, no data changed|ADD-012 owner request 2026-12-23|Unreleased|
+|CHG-000047|2026-12-23 / Claude|Leads list (GET /api/leads new `sort` param; /leads screen)|Fixed order (latest updated) → server sort by lead, company, status (pipeline order), follow-up, owner and updated, ascending or descending; unknown sort 400; no sort unchanged|routes/leads.ts, web api/leads.ts, leads-page.tsx, leads-pages.test.tsx (1 new), entityIsolation.test.ts (3 new: every key within the entity, Sales own leads with sort and the follow-up filter, unknown sort refused); Security 274/274, web 172/172, API unit 61/61, typechecks, web build and spec check pass; lint 13 (at HEAD); browser-checked as Super Admin and Review Sales, no data changed|ADD-013 owner request 2026-12-23|Unreleased|
 
 ## Versions and acceptance
 

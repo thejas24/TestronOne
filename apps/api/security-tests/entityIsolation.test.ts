@@ -5938,3 +5938,98 @@ describe("SPEC-0004-ADD-007 requirement types on lead create", () => {
     }
   }, 60_000);
 });
+
+/**
+ * SPEC-0004-ADD-013 leads list column sorting.
+ */
+describe("SPEC-0004-ADD-013 leads list sort", () => {
+  const tag = `ZZLSort${Date.now()}`;
+  const companyIds: number[] = [];
+  const leadIds: Record<string, number> = {};
+
+  async function list(who: PersonaKey, entity: "uae" | "india", query: Record<string, string>) {
+    const agent = await loginAs(app, emailOf(who));
+    return agent.get("/api/leads").query({ entityId: ctx.entityIds[entity], search: tag, ...query });
+  }
+  const order = async (who: PersonaKey, sort: string, extra: Record<string, string> = {}) => {
+    const res = await list(who, "uae", { sort, ...extra });
+    expect(res.status).toBe(200);
+    return res.body.leads.map((l: { leadNumber: string }) => l.leadNumber.replace(`${tag}-`, ""));
+  };
+
+  beforeAll(async () => {
+    for (const p of PERSONAS.filter((x) => ["adminUae", "adminIndia", "salesUae"].includes(x.key))) {
+      const id = ctx.userIds[p.key];
+      await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
+      await syncModuleGrantsForRole(id, p.role);
+      await prisma.userEntityAccess.deleteMany({ where: { userId: id } });
+      for (const code of p.entityCodes) await prisma.userEntityAccess.create({ data: { userId: id, entityId: ctx.entityIds[code] } });
+    }
+    const company = async (entity: "uae" | "india", name: string) => {
+      const c = await prisma.company.create({
+        data: {
+          entityId: ctx.entityIds[entity], reference: `${tag}-${name}`, legalName: `${tag} ${name}`, normalizedName: `${tag} ${name}`.toLowerCase(),
+          country: "", classification: "prospect", ownerId: ctx.userIds.adminUae, createdBy: ctx.userIds.adminUae,
+        },
+      });
+      companyIds.push(c.id);
+      return c.id;
+    };
+    const alpha = await company("uae", "Alpha");
+    const beta = await company("uae", "Beta");
+    const india = await company("india", "India");
+    const lead = async (n: string, entity: "uae" | "india", companyId: number, ownerKey: PersonaKey, status: string, followUp: string | null, updatedAt: string) => {
+      const l = await prisma.lead.create({
+        data: {
+          entityId: ctx.entityIds[entity], companyId, leadNumber: `${tag}-${n}`, customerName: "Sort Contact", companyName: "Sort Co",
+          companyAddress: "1 Sort Street", city: "Dubai", state: "Dubai", country: "united arab emirates", contactPerson: "Sort Contact",
+          contactPersonDesignation: "Buyer", email: `${tag}-${n}@security-test.invalid`, phone: "+971500000003", website: "",
+          industryType: "", reference: "", status, ownerId: ctx.userIds[ownerKey],
+          nextFollowUpAt: followUp ? new Date(followUp) : null,
+        },
+      });
+      // updatedAt is set by Prisma on every write; force the test value with a raw update.
+      await prisma.$executeRaw`UPDATE "Lead" SET "updatedAt" = ${new Date(updatedAt)} WHERE "id" = ${l.id}`;
+      leadIds[n] = l.id;
+    };
+    await lead("A", "uae", beta, "adminUae", "won", null, "2030-01-03T00:00:00Z");
+    await lead("B", "uae", alpha, "salesUae", "contacted", "2030-02-01T00:00:00Z", "2030-01-01T00:00:00Z");
+    await lead("C", "uae", alpha, "adminUae", "new", "2030-03-01T00:00:00Z", "2030-01-02T00:00:00Z");
+    await lead("D", "india", india, "adminIndia", "new", "2030-01-15T00:00:00Z", "2030-01-04T00:00:00Z");
+  });
+
+  afterAll(async () => {
+    await prisma.lead.deleteMany({ where: { id: { in: Object.values(leadIds) } } });
+    await prisma.company.deleteMany({ where: { id: { in: companyIds } } });
+  });
+
+  it("keeps the old order with no sort and sorts each column on the server, within the active entity", async () => {
+    expect(await order("adminUae", "")).toEqual(["A", "C", "B"]);
+    expect(await order("adminUae", "lead")).toEqual(["A", "B", "C"]);
+    expect(await order("adminUae", "-lead")).toEqual(["C", "B", "A"]);
+    expect(await order("adminUae", "company")).toEqual(["C", "B", "A"]);
+    expect(await order("adminUae", "-company")).toEqual(["A", "C", "B"]);
+    expect(await order("adminUae", "status")).toEqual(["C", "B", "A"]);
+    expect(await order("adminUae", "-status")).toEqual(["A", "B", "C"]);
+    expect(await order("adminUae", "followUp")).toEqual(["B", "C", "A"]);
+    expect(await order("adminUae", "-followUp")).toEqual(["C", "B", "A"]);
+    expect(await order("adminUae", "updated")).toEqual(["B", "C", "A"]);
+    expect(await order("adminUae", "-updated")).toEqual(["A", "C", "B"]);
+    const owners = await prisma.user.findMany({ where: { id: { in: [ctx.userIds.adminUae, ctx.userIds.salesUae] } }, select: { id: true, name: true } });
+    const adminFirst = owners.find((u) => u.id === ctx.userIds.adminUae)!.name.localeCompare(owners.find((u) => u.id === ctx.userIds.salesUae)!.name) < 0;
+    expect(await order("adminUae", "owner")).toEqual(adminFirst ? ["A", "C", "B"] : ["B", "A", "C"]);
+    expect((await list("adminIndia", "india", { sort: "status" })).body.leads.map((l: { id: number }) => l.id)).toEqual([leadIds.D]);
+  });
+
+  it("Sales sees only their own leads in every sort; the follow-up filter and status sort work together", async () => {
+    for (const sort of ["status", "-company", "owner", "followUp"]) expect(await order("salesUae", sort)).toEqual(["B"]);
+    const upcoming = await order("adminUae", "-status", { followUp: "upcoming", timezone: "UTC" });
+    expect(upcoming).toEqual(["B", "C"]);
+    expect(await order("adminUae", "-followUp", { followUp: "upcoming", timezone: "UTC" })).toEqual(["C", "B"]);
+  });
+
+  it("refuses an unknown sort", async () => {
+    expect((await list("adminUae", "uae", { sort: "dealValue" })).status).toBe(400);
+    expect((await list("adminUae", "uae", { sort: "updatedAt; drop" })).status).toBe(400);
+  });
+});
