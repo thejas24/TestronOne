@@ -6071,3 +6071,59 @@ describe("SPEC-0004-ADD-013 leads list sort", () => {
     expect((await list("adminUae", "uae", { sort: "updatedAt; drop" })).status).toBe(400);
   });
 });
+
+describe("SPEC-0001-ADD-002 passwords are stored exactly as typed", () => {
+  async function profile(agent: request.Agent, body: Record<string, unknown>) {
+    return agent.patch("/api/auth/profile").set("X-CSRF-Token", await refreshCsrfToken(agent)).send(body);
+  }
+  async function canLogin(email: string, password: string) {
+    const { cookieHeader, csrfToken } = await anonymousCsrf();
+    const res = await request(app).post("/api/auth/login").set("Cookie", cookieHeader).set("X-CSRF-Token", csrfToken).send({ email, password });
+    return res.status === 200;
+  }
+  async function restorePassword(id: number) {
+    await prisma.user.update({ where: { id }, data: { password: await bcrypt.hash(TEST_PASSWORD, 12), mustChangePassword: false } });
+  }
+
+  it("refuses a new profile password with a space at the start or end, or made only of spaces, and keeps the old one", async () => {
+    const agent = await loginAs(app, emailOf("salesIndia"));
+    const name = (await agent.get("/api/auth/me")).body.user.name;
+    for (const bad of [" Edge-Space-2026", "Edge-Space-2026 ", "        ", "\tEdge-Space-2026"]) {
+      const res = await profile(agent, { name, currentPassword: TEST_PASSWORD, newPassword: bad, newPasswordConfirm: bad });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ field: "newPassword", error: "Remove the space at the start or end" });
+    }
+    expect(await canLogin(emailOf("salesIndia"), TEST_PASSWORD)).toBe(true);
+  });
+
+  it("stores a valid password exactly, inner spaces included, so it signs in as typed", async () => {
+    const id = ctx.userIds.salesIndia;
+    try {
+      const agent = await loginAs(app, emailOf("salesIndia"));
+      const name = (await agent.get("/api/auth/me")).body.user.name;
+      const chosen = "inner space Pass 2026";
+      const res = await profile(agent, { name, currentPassword: TEST_PASSWORD, newPassword: chosen, newPasswordConfirm: chosen });
+      expect(res.status).toBe(200);
+      expect(await canLogin(emailOf("salesIndia"), chosen)).toBe(true);
+      expect(await canLogin(emailOf("salesIndia"), TEST_PASSWORD)).toBe(false);
+    } finally {
+      await restorePassword(id);
+    }
+  });
+
+  it("refuses an admin-set user password with edge spaces instead of trimming it", async () => {
+    const id = ctx.userIds.salesIndia;
+    const target = await prisma.user.findUniqueOrThrow({ where: { id } });
+    try {
+      const agent = await loginAs(app, emailOf("superAdmin"));
+      const base = { name: target.name, email: target.email, role: target.role, active: target.active };
+      const res = await agent.patch(`/api/users/${id}`).set("X-CSRF-Token", await refreshCsrfToken(agent)).send({ ...base, password: "  Padded-Pass-2026  ", passwordConfirm: "  Padded-Pass-2026  " });
+      expect(res.status).toBe(400);
+      expect(res.body).toMatchObject({ field: "password", error: "Remove the space at the start or end" });
+      const after = await prisma.user.findUniqueOrThrow({ where: { id } });
+      expect(after.password).toBe(target.password);
+    } finally {
+      await restorePassword(id);
+    }
+  });
+});

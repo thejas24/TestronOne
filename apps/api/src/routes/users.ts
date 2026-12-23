@@ -17,6 +17,7 @@ import { authorizeGlobalMutation, MutationAuthorizationError } from "../lib/muta
 import { toManagedUser, asRole } from "../lib/publicUser.js";
 import { defaultModulesForRole, grantAllEntityAccess, grantModules, syncModuleGrantsForRole } from "../lib/userPermissions.js";
 import { generateTemporaryPassword } from "../lib/temporaryPassword.js";
+import { hasEdgeWhitespace, PASSWORD_EDGE_SPACE_MESSAGE } from "../lib/passwordRules.js";
 import { denyUserAccess, roleAssignableBy } from "../lib/userScope.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireModule } from "../middleware/requireModule.js";
@@ -67,6 +68,11 @@ const updateSchema = z
   .superRefine((data, ctx) => {
     const password = data.password ?? "";
     const confirm = data.passwordConfirm ?? "";
+    // SPEC-0001-ADD-002: stored exactly as typed, so edge whitespace is refused instead of trimmed.
+    if (password && hasEdgeWhitespace(password)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: PASSWORD_EDGE_SPACE_MESSAGE, path: ["password"] });
+      return;
+    }
     if (password && password !== confirm) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -457,7 +463,7 @@ usersRouter.patch("/:id", async (req, res) => {
   // this same transaction, so a failure anywhere in it rolls back all of them together.
   // G3: a reset generates a temporary password server-side and forces a change at next login.
   const generatedPassword = parsed.data.resetPassword ? generateTemporaryPassword() : undefined;
-  const password = generatedPassword ?? parsed.data.password?.trim();
+  const password = generatedPassword ?? (parsed.data.password || undefined);
   const nextRole = asRole({ ...target, role: parsed.data.role });
   let user;
   try {

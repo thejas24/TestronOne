@@ -137,10 +137,14 @@ export function MastersPage() {
 function EntitiesTab({ onShowCountries }: { onShowCountries: (code: string) => void }) {
   const q = useQuery({ queryKey: ["masters-entities"], queryFn: ({ signal }) => fetchMastersEntities(signal) });
   const [selected, setSelected] = useState<number | null>(null);
+  // CHG-000053: count from the fixed country list (same query as the Countries tab), not from the
+  // entity rows, which also hold routing spellings such as "usa" or "bharat".
+  const countryList = useQuery({ queryKey: ["masters-countries"], queryFn: ({ signal }) => fetchCountries(signal) });
   if (q.isLoading) return <LoadingState label="Loading entities…" />;
   if (!q.data?.entities.length) return <EmptyState icon={Package} title="No entities" description="You have no entities assigned." />;
   const entity = q.data.entities.find((e) => e.profile.id === selected) ?? q.data.entities[0]!;
   const canEdit = q.data.canEdit;
+  const served = countryList.data ? countryList.data.countries.filter((c) => c.entityCode === entity.profile.code).length : null;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-3">
@@ -157,7 +161,8 @@ function EntitiesTab({ onShowCountries }: { onShowCountries: (code: string) => v
           <SettingsCard key={`s${entity.profile.id}-${entity.settings.version}`} entity={entity} canEdit={canEdit} />
           <NumberingCard entity={entity} canEdit={canEdit} />
           <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-table text-muted-foreground">
-            <Globe className="size-4" aria-hidden />{entity.countries.length} countries route enquiries and leads here.
+            <Globe className="size-4" aria-hidden />
+            {served === null ? "Countries that route enquiries and leads here." : `${served} ${served === 1 ? "country routes" : "countries route"} enquiries and leads here.`}
             <button type="button" className="inline-flex items-center gap-1 font-medium text-link-foreground hover:underline" onClick={() => onShowCountries(entity.profile.code)}>View in Countries<ArrowRight className="size-3.5" aria-hidden /></button>
           </p>
         </div>

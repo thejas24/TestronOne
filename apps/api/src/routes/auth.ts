@@ -11,6 +11,7 @@ import { toSessionUser } from "../lib/sessionUser.js";
 import { generateTempPassword } from "../lib/tempPassword.js";
 import { buildForgotPasswordEmail } from "../lib/email/forgotPasswordEmail.js";
 import { invalidateUserSessions } from "../lib/invalidateUserSessions.js";
+import { hasEdgeWhitespace, PASSWORD_EDGE_SPACE_MESSAGE } from "../lib/passwordRules.js";
 import { rotateCsrfSecret } from "../middleware/csrf.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 
@@ -297,8 +298,9 @@ authRouter.patch("/profile", requireAuth, async (req, res) => {
   }
 
   const name = parsed.data.name;
-  const newPassword = parsed.data.newPassword?.trim() ?? "";
-  const newPasswordConfirm = parsed.data.newPasswordConfirm?.trim() ?? "";
+  // SPEC-0001-ADD-002: kept exactly as typed (sign-in does not trim); edge whitespace is refused below.
+  const newPassword = parsed.data.newPassword ?? "";
+  const newPasswordConfirm = parsed.data.newPasswordConfirm ?? "";
   const currentPassword = parsed.data.currentPassword ?? "";
 
   if (existing.mustChangePassword && !newPassword) {
@@ -307,6 +309,10 @@ authRouter.patch("/profile", requireAuth, async (req, res) => {
   }
 
   if (newPassword) {
+    if (hasEdgeWhitespace(newPassword)) {
+      fieldError(res, "newPassword", PASSWORD_EDGE_SPACE_MESSAGE);
+      return;
+    }
     if (newPassword.length < 8) {
       fieldError(res, "newPassword", "Password must be at least 8 characters");
       return;
