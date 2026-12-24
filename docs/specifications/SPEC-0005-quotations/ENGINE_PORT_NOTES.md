@@ -84,3 +84,46 @@ The expected files are oracles and were not edited.
 - Default terms and charges.
 - Tax wording.
 - Currency names in words.
+
+## Phase 3: the page code (CHG-000064)
+
+Ported from `poc/document.js`, `poc/drawings.js` and `poc/quote.css` to `packages/shared/src/quotation/` (`pages.ts`, `layout.ts`, `drawings.ts`, `pageCss.ts`, `pageAssets.ts`). The page design, section order, tables and page breaking are the POC's. For the 4 sample forms, our pages match the POC page for page (`apps/api/scripts/quote-pdf-compare.ts` draws them side by side: 18, 13, 12 and 13 pages on both sides).
+
+Where it differs from the POC:
+
+- **One combined quotation.** Each part's own sections follow one another, titled with the part ("Machinery: Bill of Materials") when there is more than one part. Profile, customer, offer, terms, Why Testron and the terms and conditions appear once.
+- **Content comes from the masters.** Company, letterhead, footer, registration, bank, clauses, terms and conditions (filtered by "applies to") and component makes. Nothing is hard-coded to the UAE company.
+- **House additions.**
+  - The chosen machine model's summary row and specification sheet, headed from the model's own name.
+  - A Component Makes section.
+  - A Revision History page from Rev 1.
+  - The amount in words.
+  - Service engineer day rate and trial days in the terms.
+- **The price table is the combined offer.** It uses `buildQuoteDocument`: description with the a), b), c) list, HSN / SAC, quantity, unit, rate and amount, a group row per part, then:
+  - total;
+  - discount;
+  - charges;
+  - total before tax;
+  - each tax line (CGST + SGST, IGST, VAT, or the export wording);
+  - grand total.
+
+  The POC's single "Tax / VAT (n %)" row and its Material column are gone. While a rate is missing, the totals print "Pending" and no amount in words, as in the POC.
+- **Commercial terms across parts.** A term the parts share prints once. If the parts differ, it prints per part ("Machinery: 20 weeks …; Spares: 8 weeks …").
+- **Warranty wording.** The POC's warranty text pointed at "Clauses 13–15". It now refers to the Standard Terms & Conditions, because the clause numbers depend on the terms master.
+- **Drafts.**
+  - A DRAFT mark on every page.
+  - "DRAFT, NOT APPROVED" on the cover.
+  - The number prints as "Draft".
+  - The signature line reads "Draft, not for signature".
+  - The signatory is never printed on a draft.
+- **Section text.**
+  - "About Testron Engineering" is now "About Us".
+  - The bank warning names the issuing company from the master.
+- **Photos.** Drawings are always used until the photo library exists. Uploaded photos are not carried over from the POC.
+- **Annexure (the requirement record).** Not printed yet: the POC's `FORMS.answers` page needs the lead's frozen answers, laid out per form. That follows with the wizard (Phase 4).
+- **Escaping.** All text is escaped, including drawing labels and master text. The POC escaped most fields but not every master field.
+- **Printing.** `layoutQuotePages` is self-contained, so the print browser runs the same code the wizard preview will.
+  - The print page has a Content-Security-Policy and is offline.
+  - Every request except inline data: images is aborted.
+  - The logo and watermark are inline images.
+  - The POC's Google Fonts link is gone. Pages print in Calibri where it is installed, otherwise Carlito or a sans-serif fallback, until the owner approves a Carlito font file.

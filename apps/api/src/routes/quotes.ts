@@ -2,11 +2,15 @@ import { Prisma } from "@prisma/client";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import type { PublicUser } from "@testron/shared";
+import { buildQuotePages, quotePdfFileName } from "@testron/shared/quotation";
 import { fieldError } from "../lib/http.js";
 import { canAccessLead, parseLeadId, visibleLeadWhere } from "../lib/leadAccess.js";
 import { recordActivity, transitionStatus } from "../lib/leadStatus.js";
 import { authorizeLeadTarget, authorizeMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
 import { prisma } from "../lib/prisma.js";
+import { quotePagesSource } from "../lib/quoteDocument.js";
+import { renderQuotePdf } from "../lib/quotationPdf/quotePdf.js";
+import { QuotationPdfError } from "../lib/quotationPdf/types.js";
 import {
   OPEN_REVISION_STATUSES,
   answersOfVersion,
@@ -28,8 +32,9 @@ import { requireRole } from "../middleware/requireRole.js";
 
 /**
  * SPEC-0005-ADD-002 Phase 2: quotations (the new Quote* tables). Ready-to-quote list, start a draft,
- * autosave, start over, discard, list and detail. Approval, the PDF and outcomes follow in later
- * phases. Every write re-checks the actor, entity, module and lead inside its own transaction.
+ * autosave, start over, discard, list and detail; Phase 3 adds the draft preview PDF. Approval and
+ * outcomes follow in later phases. Every write re-checks the actor, entity, module and lead inside
+ * its own transaction.
  */
 export const quotesRouter = Router();
 
@@ -360,5 +365,57 @@ quotesRouter.post("/:id/discard", async (req, res) => {
   });
   if (result) {
     res.json(result);
+  }
+});
+
+/**
+ * Draft preview PDF of the open revision (Phase 3): the same pages the approved PDF will have, with
+ * DRAFT on every page and no signature. Never stored. Same visibility as the quote itself.
+ */
+quotesRouter.get("/:id/preview", async (req, res) => {
+  const id = parseLeadId(String(req.params.id));
+  if (id === null) {
+    res.status(400).json({ error: "Invalid quotation" });
+    return;
+  }
+  const user = actor(res);
+  const quote = await prisma.quote.findFirst({
+    where: { id, entityId: activeEntityId(res) },
+    include: { lead: { select: { id: true, entityId: true, ownerId: true, leadNumber: true } } },
+  });
+  if (!quote || !canAccessLead(user, quote.lead, activeEntityId(res))) {
+    res.status(404).json({ error: "Quotation not found" });
+    return;
+  }
+  const open = await openRevision(prisma, quote.id);
+  if (!open) {
+    res.status(409).json({ error: "This quotation has no draft to preview." });
+    return;
+  }
+  try {
+    const { input } = await quotePagesSource(prisma, quote, open, { draft: true });
+    const built = buildQuotePages(input);
+    const printed = await renderQuotePdf(built.spec, `Draft quotation for ${quote.lead.leadNumber}`);
+    if (printed.blocked.length) {
+      console.error(`Quote ${quote.id} preview tried to fetch ${printed.blocked.length} resource(s); refused.`);
+      res.status(500).json({ error: "The preview could not be made safely." });
+      return;
+    }
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${quotePdfFileName("Draft", open.revision, quote.lead.leadNumber)}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(printed.pdf);
+  } catch (error) {
+    if (error instanceof MutationAuthorizationError) {
+      sendError(res, error);
+      return;
+    }
+    if (error instanceof QuotationPdfError) {
+      console.error(`Quote ${quote.id} preview failed: ${error.message}`);
+      res.status(503).json({ error: "The PDF could not be made right now. Try again shortly." });
+      return;
+    }
+    throw error;
   }
 });

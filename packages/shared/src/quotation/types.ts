@@ -122,9 +122,26 @@ export type PartState = {
 /** Quotation-level fields (POC: S.f). */
 export type QuoteFields = Record<string, string>;
 
+/**
+ * Letter-level choices the wizard makes for the whole quotation (SPEC-0005-ADD-002). All optional:
+ * a value left out falls back to the masters (charges) or stays unset (model, signatory), and the
+ * review checks block approval until a needed one is chosen.
+ */
+export type QuoteChoices = {
+  /** Machine model name from the machine-models master, per part. */
+  models?: Partial<Record<QuotePartType, string>>;
+  /** Packing, transport, insurance: an amount, "Extra at actual" or included. */
+  charges?: Array<{ label: string; mode: "amount" | "extra_at_actual" | "included"; amount: string }>;
+  /** Signatory name from the signatories master. */
+  signatory?: string;
+  /** The customer's state and country for tax, when the company record has to be overridden. */
+  place?: { state?: string; country?: string };
+};
+
 export type QuoteState = {
   type: QuotePartType;
   m: RuleMasters & { rules: RuleTables };
   q: Partial<Record<QuotePartType, PartState>>;
   f: QuoteFields;
+  doc?: QuoteChoices;
 };

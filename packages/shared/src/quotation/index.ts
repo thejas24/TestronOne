@@ -13,3 +13,8 @@ export * from "./combine.js";
 export * from "./review.js";
 export * from "./document.js";
 export * from "./masters.js";
+export * from "./drawings.js";
+export * from "./layout.js";
+export * from "./pageAssets.js";
+export * from "./pageCss.js";
+export * from "./pages.js";

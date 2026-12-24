@@ -1,5 +1,5 @@
 import { accessSync, constants } from "node:fs";
-import puppeteer, { type Browser } from "puppeteer-core";
+import puppeteer, { type Browser, type Page } from "puppeteer-core";
 import { QuotationPdfError } from "./types.js";
 
 let browser: Browser | null = null;
@@ -148,6 +148,25 @@ export async function renderHtmlToPdf(html: string): Promise<Buffer> {
     throw new QuotationPdfError(message);
   } finally {
     await page.close();
+    releasePdfSlot();
+  }
+}
+
+/**
+ * Runs work on a fresh browser tab inside the render queue (SPEC-0005-ADD-002 quotation PDFs). The
+ * slot is released and the tab closed whatever happens, including a failed browser launch.
+ */
+export async function withPdfPage<T>(work: (page: Page, timeoutMs: number) => Promise<T>): Promise<T> {
+  await acquirePdfSlot();
+  try {
+    const instance = await getQuotationPdfBrowser();
+    const page = await instance.newPage();
+    try {
+      return await work(page, defaultTimeoutMs());
+    } finally {
+      await page.close().catch(() => undefined);
+    }
+  } finally {
     releasePdfSlot();
   }
 }

@@ -25,6 +25,7 @@ import { PERSONAS, TEST_PASSWORD, type PersonaKey } from "./fixtures/personas.js
 import { buildTestApp, closeTestServer, loginAs, refreshCsrfToken } from "./setup/testApp.js";
 import { createHash } from "node:crypto";
 import { allocateQuoteNumber, ensureQuotationNumbering } from "../src/lib/quotes.js";
+import { closeQuotationPdfBrowser } from "../src/lib/quotationPdf/htmlRenderer.js";
 
 let ctx: SeededContext;
 let app: Server;
@@ -40,6 +41,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await closeTestServer(app);
+  await closeQuotationPdfBrowser();
 });
 
 /**
@@ -6485,4 +6487,46 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     expect((await call("superAdmin", "put", `/api/quote-masters/${uae}/tax`, { content: { ...tax, vatPercent: "7" }, expectedVersion: 2 })).status).toBe(200);
     expect(await prisma.quoteRevision.findUniqueOrThrow({ where: { id: before.id } })).toEqual(before);
   }, 60_000);
+
+  // Phase 3: the draft preview PDF.
+  async function preview(who: PersonaKey, id: number, entity: "uae" | "india" = "uae") {
+    const agent = await loginAs(app, emailOf(who));
+    return agent
+      .get(`/api/quotes/${id}/preview`)
+      .query({ entityId: ctx.entityIds[entity] })
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => done(null, Buffer.concat(chunks)));
+      });
+  }
+
+  it("the draft preview PDF follows the quote's visibility, is marked DRAFT, never stored, and refused once there is no draft", async () => {
+    const l = await readyLead("salesUae");
+    const created = await start("salesUae", l.id);
+    expect(created.status).toBe(201);
+    const id = created.body.quote.id as number;
+    const docsBefore = await prisma.leadDocument.count({ where: { leadId: l.id } });
+    const own = await preview("salesUae", id);
+    expect(own.status).toBe(200);
+    expect(own.headers["content-type"]).toMatch(/^application\/pdf/);
+    expect(own.headers["cache-control"]).toBe("no-store");
+    expect(own.headers["content-disposition"]).toMatch(/^inline; filename="Draft_Rev0_[\w-]+\.pdf"$/);
+    const body = own.body as Buffer;
+    expect(body.subarray(0, 5).toString()).toBe("%PDF-");
+    expect((await PDFDocument.load(body)).getPageCount()).toBeGreaterThan(3);
+    // Not stored anywhere, and nothing about the quote changed.
+    expect(await prisma.leadDocument.count({ where: { leadId: l.id } })).toBe(docsBefore);
+    expect((await prisma.quote.findUniqueOrThrow({ where: { id } })).number).toBeNull();
+    // Admin of the entity may preview; another entity's user and a Sales user on someone else's lead may not.
+    expect((await preview("adminUae", id)).status).toBe(200);
+    expect((await preview("adminIndia", id, "india")).status).toBe(404);
+    const other = await readyLead("adminUae");
+    const otherQuote = await start("adminUae", other.id);
+    expect((await preview("salesUae", otherQuote.body.quote.id as number)).status).toBe(404);
+    // Once the draft is discarded there is nothing to preview.
+    expect((await call("salesUae", "post", `/api/quotes/${id}/discard`, { reason: "Preview test" })).status).toBe(200);
+    expect((await preview("salesUae", id)).status).toBe(409);
+  }, 120_000);
 });

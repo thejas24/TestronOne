@@ -28,7 +28,7 @@ export type DocumentInput = {
   signatory?: { name: string; title: string } | null;
 };
 
-export type DocumentPriceRow = { no: string; description: string; detail: string[]; hsn: string; qty: string; unit: string; rate: string; amount: string };
+export type DocumentPriceRow = { part: QuotePartType; no: string; description: string; detail: string[]; hsn: string; qty: string; unit: string; rate: string; amount: string };
 
 export type QuoteDocument = {
   draft: boolean;
@@ -69,6 +69,7 @@ export function buildQuoteDocument(input: DocumentInput): QuoteDocument {
       const model = input.models[p.type];
       const description = r.k === SET_ROW && model ? `${model.name} ${p.name}` : r.d;
       priceRows.push({
+        part: p.type,
         no: String(n),
         description,
         detail: [r.s, ...(r.m && r.m !== "As per BOM" ? [r.m] : [])].join("\n").split("\n").filter(Boolean),
