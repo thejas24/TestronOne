@@ -9,6 +9,7 @@ import {
   type PublicUser,
 } from "@testron/shared";
 import { z } from "zod";
+import { assertLeadOpen } from "../lib/leadClosed.js";
 import { lostReasonLabel } from "../lib/companyMasterLists.js";
 import { storeLeadFile, deleteLeadDocument, UploadError } from "../lib/documents.js";
 import { isDueOrOverdue, rescheduleFollowUp } from "../lib/followUp.js";
@@ -256,6 +257,7 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
       updated = await prisma.$transaction(async (tx) => {
         const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
         const freshLead = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+        assertLeadOpen(freshLead, "nextFollowUpAt");
         return rescheduleFollowUp(
           { lead: freshLead, nextAt, nextTz: parsed.data.followUpTimezone?.trim() || null, actorId: user.id },
           tx,
@@ -354,6 +356,8 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
       await prisma.$transaction(async (tx) => {
         const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
         const freshLead = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+        // SPEC-0004-ADD-015: a closed lead keeps its notes as written; new notes are still allowed.
+        assertLeadOpen(freshLead, "summary");
 
         const activity = await tx.activity.findFirst({ where: { id: activityId, leadId: freshLead.id } });
         if (!activity) {
@@ -493,7 +497,7 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
             explicitEntityId: activeEntityId(res),
             requiredModule: "leads",
           });
-          await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+          assertLeadOpen(await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId), "document");
         },
       );
     } catch (error) {
@@ -534,7 +538,7 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
     try {
       await prisma.$transaction(async (tx) => {
         const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
-        await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+        assertLeadOpen(await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId), "document");
         const existing = await tx.leadDocument.findFirst({ where: { id: documentId, leadId: id } });
         if (!existing) {
           throw new MutationAuthorizationError("Document not found", 404);

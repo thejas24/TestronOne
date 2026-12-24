@@ -1,11 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpRight, Ban, Check, CheckCircle2, ClipboardList, Clock, Copy, Eye, FileText, Link2, MailOpen, RotateCcw } from "lucide-react";
+import { ArrowUpRight, Ban, Check, Lock, CheckCircle2, ClipboardList, Clock, Copy, Eye, FileText, Link2, MailOpen, RotateCcw } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import {
   REQUIREMENT_FORMS,
   REQUIREMENT_TYPES,
   REQUIREMENT_TYPE_LABELS,
+  isLeadClosed,
+  isRequirementFrozen,
   type LeadWorkspace,
   type RequirementType,
   type TypeAnswers,
@@ -18,6 +20,7 @@ import {
   setRequirementTypes,
 } from "@/api/requirementForms";
 import { CardTitle } from "@/components/company/card-title";
+import { Notice } from "@/components/page-chips";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
@@ -134,20 +137,23 @@ export function LeadRequirementsCard({ lead }: { lead: LeadWorkspace }) {
     if (removed.length && !window.confirm(`${removed.map((t) => REQUIREMENT_TYPE_LABELS[t]).join(", ")} already has customer answers. They are kept, but the customer will no longer see that form. Continue?`)) return;
     saveTypes.mutate();
   };
-  const sendLocked = saved.length === 0 || dirty;
+  // SPEC-0005-ADD-002 / SPEC-0004-ADD-015: the server refuses requirement changes at the
+  // Quotation stages and on a closed lead, so the card only shows them then.
+  const locked = isRequirementFrozen(lead.status) || isLeadClosed(lead.status);
+  const sendLocked = saved.length === 0 || dirty || locked;
 
   return (
     <Card>
       <CardTitle icon={ClipboardList} action={<StatusBadge tone={REQUIREMENT_STATUS_TONE[req.status] ?? "neutral"}><span className="sr-only">Customer form: </span>{REQUIREMENT_STATUS_LABELS[req.status]}</StatusBadge>}>Requirements</CardTitle>
       <ol className="mt-4 flex flex-col" aria-label="Requirement steps">
         <Step n={1} title="Choose the forms" done={saved.length > 0 && !dirty}>
-          <fieldset className="flex flex-wrap gap-2">
+          <fieldset className="flex flex-wrap gap-2" disabled={locked}>
             <legend className="sr-only">Requirement Types</legend>
             {REQUIREMENT_TYPES.map((t) => {
               const Icon = REQUIREMENT_TYPE_ICONS[t];
               const on = picked.includes(t);
               return (
-                <label key={t} className={cn("flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-table transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", on ? "border-primary bg-primary/10 font-medium" : "border-border hover:bg-accent")}>
+                <label key={t} className={cn("flex items-center gap-2 rounded-lg border px-3 py-2 text-table transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", locked ? "cursor-default" : "cursor-pointer", on ? "border-primary bg-primary/10 font-medium" : locked ? "border-border text-muted-foreground" : "border-border hover:bg-accent")}>
                   <input type="checkbox" className="sr-only" checked={on} onChange={() => toggle(t)} />
                   <Icon className={cn("size-4", on ? "text-brand-foreground" : "text-muted-foreground")} aria-hidden />
                   {REQUIREMENT_TYPE_LABELS[t]}
@@ -165,6 +171,13 @@ export function LeadRequirementsCard({ lead }: { lead: LeadWorkspace }) {
         </Step>
 
         <Step n={2} title="Send to the customer" done={hasRequest || req.status === "submitted" || anyAnswers} disabled={sendLocked}>
+          {locked ? (
+            <Notice icon={Lock}>
+              {isLeadClosed(lead.status)
+                ? "This lead is closed, so its requirement no longer changes. The answers stay readable below."
+                : "The requirement was saved when the lead moved to Quotation, so it no longer changes here. Changes go into the quotation."}
+            </Notice>
+          ) : (<>
           <div className="flex flex-col gap-2 rounded-lg border border-border bg-muted/30 p-3">
             <p className="flex items-center gap-1.5 text-label font-semibold text-muted-foreground"><Link2 className="size-3.5" aria-hidden />Online form link</p>
             <div className="flex flex-wrap items-center gap-2">
@@ -190,6 +203,7 @@ export function LeadRequirementsCard({ lead }: { lead: LeadWorkspace }) {
               <RequirementPdfActions lead={lead} entityId={entityId} onApplied={refresh} />
             </div>
           </div>
+          </>)}
         </Step>
 
         <Step n={3} title="Review the answers" done={req.status === "submitted"} disabled={saved.length === 0} last>

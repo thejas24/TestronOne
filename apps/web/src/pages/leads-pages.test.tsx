@@ -291,6 +291,37 @@ describe("Leads list and detail", () => {
     expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/leads/7/deal-value"))!.body!)).toEqual({ dealValue: "130000", dealCurrency: "USD" });
   });
 
+  it("SPEC-0004-ADD-015: a closed lead hides its edits from Sales; a Super Admin reopens it with a reason", async () => {
+    const calls: { url: string; body?: string; method?: string }[] = [];
+    let role: "sales" | "super_admin" = "sales";
+    const current: Record<string, unknown> = { ...lead, status: "won", allowedTransitions: [], dealValueMinor: 12_500_050, dealCurrency: "USD" };
+    vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      calls.push({ url, body: init?.body as string | undefined, method: init?.method });
+      if (url === "/api/auth/me") return jsonResponse(200, { user: sessionUserFixture({ role: role as never, activeEntityId: 1 }) });
+      if (url.startsWith("/api/leads/7/reopen")) return jsonResponse(200, { lead: { ...current, status: "quotation_released" } });
+      if (url.startsWith("/api/leads/7")) return jsonResponse(200, { lead: current });
+      return jsonResponse(200, { values: [], owners: [] });
+    }));
+    const first = view(<LeadDetailPage />, "/leads/:id", "/leads/7");
+    expect(await screen.findByText(/This lead is won and closed/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("deal-value")).queryByRole("button", { name: /edit/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit contact" })).toBeNull();
+    expect(screen.queryByLabelText("Follow-up date and time")).toBeNull();
+    first.unmount();
+    role = "super_admin";
+    view(<LeadDetailPage />, "/leads/:id", "/leads/7");
+    await screen.findByText(/This lead is won and closed/);
+    await userEvent.click(screen.getByText("More"));
+    await userEvent.click(await screen.findByText("Reopen Lead…"));
+    const dialog = await screen.findByRole("dialog");
+    const go = within(dialog).getByRole("button", { name: /Reopen Lead/ });
+    expect(go).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("Reason"), "Order cancelled");
+    await userEvent.click(go);
+    await vi.waitFor(() => expect(calls.some((c) => c.url.startsWith("/api/leads/7/reopen"))).toBe(true));
+    expect(JSON.parse(calls.find((c) => c.url.startsWith("/api/leads/7/reopen"))!.body!)).toEqual({ reason: "Order cancelled" });
+  });
+
   it("schedules a follow-up and lists, uploads and deletes documents", async () => {
     const calls: { url: string; body?: string; method?: string }[] = [];
     stub("sales", calls);

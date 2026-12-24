@@ -54,8 +54,22 @@ for(const [,p,key,ready] of nav.matchAll(/path: "([^"]+)", module: "(\w+)".*?imp
  m.screens.push([p,ready==='true'?'Route present':'Placeholder'])
 }
 // leadDealValue.ts (SPEC-0004-ADD-006) is read last so the lead API ids before it do not shift.
-const files=fs.readdirSync('apps/api/src/routes').filter(f=>f.endsWith('.ts')&&!f.endsWith('.test.ts')).sort((a,b)=>(a==='leadDealValue.ts')-(b==='leadDealValue.ts'))
+// Retired route files keep their operations, and so their API ids, in place (versioning policy:
+// never renumber, reuse or reassign retired ids). CHG-000067: the old quotation backend.
+const retired={
+ 'quotations.ts':{change:'CHG-000067',ops:[['get','/api/quotations/{leadId}/changes'],['get','/api/quotations'],['get','/api/quotations/line-item-sources'],['post','/api/quotations/{leadId}/start'],['patch','/api/quotations/{leadId}/outcome'],['post','/api/quotations/{leadId}/copy-line-items'],['post','/api/quotations/{leadId}/revision'],['patch','/api/quotations/{leadId}/draft'],['patch','/api/quotations/{leadId}/step/{step}'],['get','/api/quotations/{leadId}'],['post','/api/quotations/{leadId}/preview-pdf'],['post','/api/quotations/{leadId}/preview-html'],['post','/api/quotations/{leadId}/submit']]},
+ 'quotationSheets.ts':{change:'CHG-000067',ops:[['get','/api/quotation-sheets/preview'],['get','/api/quotation-sheets/layout'],['get','/api/quotation-sheets'],['put','/api/quotation-sheets/layout']]}
+}
+const files=fs.readdirSync('apps/api/src/routes').filter(f=>f.endsWith('.ts')&&!f.endsWith('.test.ts'))
+for(const name of Object.keys(retired))if(!files.includes(name)){const at=files.findIndex(x=>x.toUpperCase()>name.toUpperCase());files.splice(at<0?files.length:at,0,name)}
+files.sort((a,b)=>(a==='leadDealValue.ts')-(b==='leadDealValue.ts'))
 for(const file of [...files,'app.ts']){
+ if(retired[file]&&!fs.existsSync('apps/api/src/routes/'+file)){
+  const mod=mods.find(x=>x.router===(file==='quotations.ts'?'quotations':'quotationSheets'))
+  assert(mod,file)
+  for(const [method,path] of retired[file].ops)mod.ops.push({method,path,src:'apps/api/src/routes/'+file+' (retired '+retired[file].change+')',guards:[],statuses:[],retired:true})
+  continue
+ }
  const key=file==='leadWorkspace.ts'||file==='leadWorkspaceRequirements.ts'||file==='leadDealValue.ts'||file==='publicForms.ts'||file==='requirementPdf.ts'?'leads':file==='publicEnquiriesInbox.ts'?'publicEnquiries':file==='masters.ts'||file==='quoteMasters.ts'?'masterLists':file==='quotes.ts'?'quotations':file.slice(0,-3)
  const routerKey=file==='masters.ts'?'masters':file==='quoteMasters.ts'?'quoteMasters':file==='quotes.ts'?'quotes':file==='publicEnquiriesInbox.ts'?'enquiries':file==='publicForms.ts'?'publicForms':file==='leadWorkspaceRequirements.ts'||file==='requirementPdf.ts'||file==='leadDealValue.ts'?'leads':key
  const mod=mods.find(x=>x.router===key)
@@ -115,7 +129,7 @@ for(const {id,slug,screens,ops,tables} of mods){
   const params=[...path.matchAll(/\{(\w+)\}/g)].map(m=>({name:m[1],in:'path',required:true,schema:{type:'string'}}))
   const item=doc.paths[path]??={}
   assert(!item[method],path)
-  item[method]={operationId,'x-source':src,'x-guard-hints':guards,'x-review':'Pending full middleware and payload verification',parameters:params,responses:{...Object.fromEntries(statuses.map(x=>[x,{description:'Observed status literal. Verify response schema.'}])),default:{description:'Response contract pending review'}}}
+  item[method]={operationId,...(ops[i].retired?{deprecated:true,'x-retired':'Route removed; the id is kept and never reused.'}:{}),'x-source':src,'x-guard-hints':guards,'x-review':'Pending full middleware and payload verification',parameters:params,responses:{...Object.fromEntries(statuses.map(x=>[x,{description:'Observed status literal. Verify response schema.'}])),default:{description:'Response contract pending review'}}}
   enrich(item[method],path)
  })
  if(!ops.length)reg+='\nNo dedicated HTTP operation identified.\n'

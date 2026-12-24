@@ -166,7 +166,7 @@ export function toLeadDocument(document: DocumentRow & { uploader: Owner }): Lea
     originalName: document.originalName,
     mimeType: document.mimeType,
     size: document.size,
-    documentType: "quote",
+    documentType: document.documentType === "quotation" ? "quotation" : "quote",
     quotationRevision: document.quotationRevision ?? null,
     description: document.description,
     uploadedBy: document.uploadedBy,

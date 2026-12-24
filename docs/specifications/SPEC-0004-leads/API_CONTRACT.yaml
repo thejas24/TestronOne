@@ -791,6 +791,32 @@
           }
         }
       }
+    },
+    "/api/leads/{id}/reopen": {
+      "post": {
+        "operationId": "SPEC-0004-API-032",
+        "x-source": "apps/api/src/routes/leadDealValue.ts",
+        "x-guard-hints": [],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
     }
   }
 }

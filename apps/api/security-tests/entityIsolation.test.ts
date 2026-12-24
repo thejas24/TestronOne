@@ -221,17 +221,32 @@ describe("4. Lead entity and ownership isolation", () => {
   });
 });
 
-describe("5. Quotation isolation", () => {
-  it("case 12: /:leadId/changes on a cross-entity lead returns 404", async () => {
-    const agent = await loginAs(app, emailOf("adminIndia"));
-    const res = await agent.get(`/api/quotations/${ctx.leadIds.uae}/changes`).query({ to: 2, entityId: await currentEntityId(agent) });
-    expect(res.status).toBe(404);
-  });
-
-  it("quotation detail for own-entity lead is reachable", async () => {
+describe("5. Quotation isolation: the old quotation backend is retired (SPEC-0005-ADD-002 Phase 6)", () => {
+  // The old /api/quotations/:leadId/* and /api/quotation-sheets/* routes were removed with the
+  // quotation module's last phase; their tests (old sections 5, 11 and three cases in 16 and 17.4)
+  // went with them. The old tables stay as read-only history: nothing in the app writes them now.
+  it("every old quotation and quotation-sheet endpoint answers 404, for every role, and the old records do not change", async () => {
+    const before = { quotations: await prisma.quotation.count(), lines: await prisma.quotationLineItem.count(), snapshots: await prisma.quotationRevisionSnapshot.count() };
+    for (const who of ["superAdmin", "adminUae", "salesUae"] as const) {
+      const agent = await loginAs(app, emailOf(who));
+      const csrf = await refreshCsrfToken(agent);
+      const entityId = await currentEntityId(agent);
+      for (const path of [`/api/quotations/${ctx.leadIds.uae}`, `/api/quotations/${ctx.leadIds.uae}/changes`, "/api/quotation-sheets/preview", "/api/quotation-sheets/layout"]) {
+        expect((await agent.get(path).query({ entityId, entity: "uae" })).status, path).toBe(404);
+      }
+      for (const [method, path] of [["post", `/api/quotations/${ctx.leadIds.uae}/revision`], ["patch", `/api/quotations/${ctx.leadIds.uae}/draft`], ["post", `/api/quotations/${ctx.leadIds.uae}/copy-line-items`], ["post", `/api/quotations/${ctx.leadIds.uae}/submit`], ["put", "/api/quotation-sheets/layout"]] as const) {
+        expect((await agent[method](path).query({ entityId }).set("X-CSRF-Token", csrf).send({})).status, path).toBe(404);
+      }
+    }
+    // Moving a lead to Quotation no longer creates an old draft quotation either.
+    const fresh = await prisma.lead.create({ data: { entityId: ctx.entityIds.uae, companyId: (await prisma.company.findFirstOrThrow({ where: { entityId: ctx.entityIds.uae } })).id, leadNumber: `RETIRE-${Date.now()}`, customerName: "Retire", companyName: "Retire Co", companyAddress: "", city: "", state: "", country: "united arab emirates", contactPerson: "", contactPersonDesignation: "", email: "", phone: "", website: "", industryType: "", reference: "", status: "follow_up_scheduled", ownerId: ctx.userIds.adminUae, requirementTypes: "[]" } });
     const agent = await loginAs(app, emailOf("adminUae"));
-    const res = await agent.get(`/api/quotations/${ctx.leadIds.uae}`).query({ entityId: await currentEntityId(agent) });
-    expect(res.status).toBe(200);
+    const moved = await agent.patch(`/api/leads/${fresh.id}/status`).query({ entityId: ctx.entityIds.uae }).set("X-CSRF-Token", await refreshCsrfToken(agent)).send({ status: "quotation" });
+    expect(moved.status).toBe(200);
+    expect(await prisma.quotation.count({ where: { leadId: fresh.id } })).toBe(0);
+    expect({ quotations: await prisma.quotation.count(), lines: await prisma.quotationLineItem.count(), snapshots: await prisma.quotationRevisionSnapshot.count() }).toEqual(before);
+    // Leave no extra open lead behind: later sections count each user's open leads.
+    await prisma.lead.update({ where: { id: fresh.id }, data: { status: "lost", lostAt: new Date() } });
   });
 });
 
@@ -917,227 +932,6 @@ describe("10. P0-003 — administrator removal protection (Sprint 0.2C)", () => 
       await prisma.user.update({ where: { id: ctx.userIds.adminUae }, data: { active: true } });
       await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { ownerId: originalOwner } });
     }
-  });
-});
-
-describe("11. P0-004 — quotation-sheets preview authorization (Sprint 0.2D)", () => {
-  async function grantQuotationSheets(userId: number) {
-    await prisma.userModuleGrant.upsert({
-      where: { userId_module: { userId, module: "quotation_sheets" } },
-      create: { userId, module: "quotation_sheets" },
-      update: {},
-    });
-  }
-  async function revokeQuotationSheets(userId: number) {
-    await prisma.userModuleGrant
-      .delete({ where: { userId_module: { userId, module: "quotation_sheets" } } })
-      .catch(() => {});
-  }
-
-  it("UAE-only user (with quotation_sheets) requesting UAE preview succeeds", async () => {
-    const agent = await loginAs(app, emailOf("adminUae"));
-    const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "uae" });
-    expect(res.status).toBe(200);
-  });
-
-  it("UAE-only user requesting India preview is denied (confirms the P0-004 fix)", async () => {
-    const agent = await loginAs(app, emailOf("adminUae"));
-    const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "india" });
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe("Forbidden");
-    // The denial response must not leak India's branding/bank-detail reference content.
-    expect(JSON.stringify(res.body)).not.toContain("Testron Engineering (India)");
-  });
-
-  it("India-only user (with quotation_sheets) requesting India preview succeeds", async () => {
-    await grantQuotationSheets(ctx.userIds.adminIndia);
-    try {
-      const agent = await loginAs(app, emailOf("adminIndia"));
-      const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "india" });
-      expect(res.status).toBe(200);
-    } finally {
-      await revokeQuotationSheets(ctx.userIds.adminIndia);
-    }
-  });
-
-  it("India-only user requesting UAE preview is denied", async () => {
-    await grantQuotationSheets(ctx.userIds.adminIndia);
-    try {
-      const agent = await loginAs(app, emailOf("adminIndia"));
-      const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "uae" });
-      expect(res.status).toBe(403);
-      expect(res.body.error).toBe("Forbidden");
-    } finally {
-      await revokeQuotationSheets(ctx.userIds.adminIndia);
-    }
-  });
-
-  it("a user with both entity grants (super_admin) can preview either entity", async () => {
-    const agent = await loginAs(app, emailOf("superAdmin"));
-    const uaeRes = await agent.get("/api/quotation-sheets/preview").query({ entity: "uae" });
-    const indiaRes = await agent.get("/api/quotation-sheets/preview").query({ entity: "india" });
-    expect(uaeRes.status).toBe(200);
-    expect(indiaRes.status).toBe(200);
-  });
-
-  it("super_admin does not bypass the entity-grant check beyond the grants it actually holds — confirmed by the same grant table, no special-case code path", async () => {
-    // super_admin is granted every entity at creation (grantAllEntityAccess), so this is a
-    // regression guard for that assumption, not a new bypass: if grantAllEntityAccess ever
-    // stopped running for a super_admin, this route would correctly deny them too.
-    const grantCount = await prisma.userEntityAccess.count({ where: { userId: ctx.userIds.superAdmin } });
-    expect(grantCount).toBe(2);
-  });
-
-  it("a user without the quotation_sheets module permission is denied regardless of entity grants", async () => {
-    const agent = await loginAs(app, emailOf("salesUae"));
-    const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "uae" });
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe("Forbidden");
-  });
-
-  it("a grant-holder is denied when the requested entity has been deactivated — no silent fallback", async () => {
-    await prisma.entity.update({ where: { id: ctx.entityIds.india }, data: { active: false } });
-    try {
-      const agent = await loginAs(app, emailOf("superAdmin"));
-      const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "india" });
-      expect(res.status).toBe(403);
-      expect(res.body.error).toBe("This entity is not currently active.");
-    } finally {
-      await prisma.entity.update({ where: { id: ctx.entityIds.india }, data: { active: true } });
-    }
-  });
-
-  it("a revoked entity grant is denied even though the quotation_sheets module grant remains", async () => {
-    await prisma.userEntityAccess
-      .delete({ where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } } })
-      .catch(() => {});
-    try {
-      const agent = await loginAs(app, emailOf("adminUae"));
-      const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "uae" });
-      expect(res.status).toBe(403);
-      expect(res.body.error).toBe("Forbidden");
-    } finally {
-      await prisma.userEntityAccess.upsert({
-        where: { userId_entityId: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae } },
-        create: { userId: ctx.userIds.adminUae, entityId: ctx.entityIds.uae },
-        update: {},
-      });
-    }
-  });
-
-  it("correction item 2: PUT /api/quotation-sheets/layout is rejected once the quotation_sheets module grant is revoked, through the new transaction-bound authorizeGlobalMutation re-check (not just the request-entry requireModule middleware), and the global layout row is left unmodified", async () => {
-    const agent = await loginAs(app, emailOf("adminIndia"));
-    const csrf = await refreshCsrfToken(agent);
-    const before = await prisma.quotationWizardLayout.findUnique({ where: { id: 1 } });
-
-    await prisma.userModuleGrant.deleteMany({ where: { userId: ctx.userIds.adminIndia, module: "quotation_sheets" } });
-    try {
-      const res = await agent
-        .put("/api/quotation-sheets/layout")
-        .set("X-CSRF-Token", csrf)
-        .send({ headings: { commercial: "editable" } });
-      expect(res.status).toBe(403);
-      const after = await prisma.quotationWizardLayout.findUnique({ where: { id: 1 } });
-      expect(after?.headings).toEqual(before?.headings);
-    } finally {
-      await prisma.userModuleGrant.upsert({
-        where: { userId_module: { userId: ctx.userIds.adminIndia, module: "quotation_sheets" } },
-        create: { userId: ctx.userIds.adminIndia, module: "quotation_sheets" },
-        update: {},
-      });
-    }
-  });
-
-  it("correction item 2: authorizeGlobalMutation itself rejects a role demoted below the allowed set, as a service-level deterministic check independent of requireRole middleware — fails if the global helper's own role re-check were removed", async () => {
-    const { authorizeGlobalMutation, MutationAuthorizationError } = await import("../src/lib/mutationAuthorization.js");
-
-    const before = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminIndia } });
-    expect(before.role).toBe("admin");
-
-    await prisma.$transaction((tx) =>
-      authorizeGlobalMutation(tx, {
-        actorId: ctx.userIds.adminIndia,
-        allowedRoles: ["admin", "super_admin"],
-        requiredModule: "quotation_sheets",
-      }),
-    );
-
-    await prisma.user.update({ where: { id: ctx.userIds.adminIndia }, data: { role: "sales" } });
-    try {
-      await expect(
-        prisma.$transaction((tx) =>
-          authorizeGlobalMutation(tx, {
-            actorId: ctx.userIds.adminIndia,
-            allowedRoles: ["admin", "super_admin"],
-            requiredModule: "quotation_sheets",
-          }),
-        ),
-      ).rejects.toBeInstanceOf(MutationAuthorizationError);
-    } finally {
-      await prisma.user.update({ where: { id: ctx.userIds.adminIndia }, data: { role: "admin" } });
-    }
-  });
-
-  it("round-2 correction item 2: loadIssuableEntities/userMayIssueFromEntity exclude an entity whose grant has been revoked", async () => {
-    const { userMayIssueFromEntity } = await import("../src/lib/userPermissions.js");
-    const { toPublicUser } = await import("../src/lib/publicUser.js");
-    const actorRow = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminIndia } });
-    const indiaCode = (await prisma.entity.findUniqueOrThrow({ where: { id: ctx.entityIds.india } })).code;
-
-    expect(await userMayIssueFromEntity(toPublicUser(actorRow), indiaCode as never)).toBe(true);
-
-    await prisma.userEntityAccess.deleteMany({ where: { userId: ctx.userIds.adminIndia, entityId: ctx.entityIds.india } });
-    try {
-      expect(await userMayIssueFromEntity(toPublicUser(actorRow), indiaCode as never)).toBe(false);
-    } finally {
-      await prisma.userEntityAccess.upsert({
-        where: { userId_entityId: { userId: ctx.userIds.adminIndia, entityId: ctx.entityIds.india } },
-        create: { userId: ctx.userIds.adminIndia, entityId: ctx.entityIds.india },
-        update: {},
-      });
-    }
-  });
-
-  it("round-2 correction item 2: loadIssuableEntities/userMayIssueFromEntity exclude an entity that has been deactivated, even though the user's own grant on it remains (regression: would fail if the missing `entity.active` filter were not added)", async () => {
-    const { userMayIssueFromEntity } = await import("../src/lib/userPermissions.js");
-    const { toPublicUser } = await import("../src/lib/publicUser.js");
-    const actorRow = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminIndia } });
-    const indiaCode = (await prisma.entity.findUniqueOrThrow({ where: { id: ctx.entityIds.india } })).code;
-
-    expect(await userMayIssueFromEntity(toPublicUser(actorRow), indiaCode as never)).toBe(true);
-
-    await prisma.entity.update({ where: { id: ctx.entityIds.india }, data: { active: false } });
-    try {
-      const grantStillExists = await prisma.userEntityAccess.findUnique({
-        where: { userId_entityId: { userId: ctx.userIds.adminIndia, entityId: ctx.entityIds.india } },
-      });
-      expect(grantStillExists).not.toBeNull();
-      expect(await userMayIssueFromEntity(toPublicUser(actorRow), indiaCode as never)).toBe(false);
-    } finally {
-      await prisma.entity.update({ where: { id: ctx.entityIds.india }, data: { active: true } });
-    }
-  });
-
-  it("an invalid entity code is rejected with the existing 400 field-error format, unchanged", async () => {
-    const agent = await loginAs(app, emailOf("adminUae"));
-    const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "germany" });
-    expect(res.status).toBe(400);
-    expect(res.body.field).toBe("entity");
-  });
-
-  it("an unauthenticated request is rejected", async () => {
-    const res = await request(app).get("/api/quotation-sheets/preview").query({ entity: "uae" });
-    expect(res.status).toBe(401);
-  });
-
-  it("a denied preview request makes no unauthorized business-data change", async () => {
-    const leadCountBefore = await prisma.lead.count();
-    const quotationCountBefore = await prisma.quotation.count();
-    const agent = await loginAs(app, emailOf("adminUae"));
-    const res = await agent.get("/api/quotation-sheets/preview").query({ entity: "india" });
-    expect(res.status).toBe(403);
-    expect(await prisma.lead.count()).toBe(leadCountBefore);
-    expect(await prisma.quotation.count()).toBe(quotationCountBefore);
   });
 });
 
@@ -1905,53 +1699,6 @@ describe("16. Sprint 0.2E.4 — cross-module integration verification (normal bu
     expect(reports.status).toBe(200);
   });
 
-  it("SPRINT 0.2F: quotation revision (POST /:leadId/revision) succeeds on a released quotation and stays attached to the same lead/entity (synthetic fixture state, no application-code change)", async () => {
-    // createQuotationRevision only accepts a released/accepted/rejected/expired quotation; the
-    // seeded fixture quotation is a draft, so this test synthetically advances the fixture lead
-    // and quotation to "released" state directly via Prisma (not through the application's own
-    // release/submit workflow, which is out of this verification sprint's scope), exercises the
-    // real route, then restores the original fixture state exactly.
-    const originalLead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
-    const originalQuotation = await prisma.quotation.findFirstOrThrow({ where: { leadId: ctx.leadIds.uae } });
-    await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { status: "quotation_released" } });
-    await prisma.quotation.update({ where: { id: originalQuotation.id }, data: { status: "released" } });
-
-    try {
-      const agent = await loginAs(app, emailOf("adminUae"));
-      const csrf = await refreshCsrfToken(agent);
-      const res = await agent
-        .post(`/api/quotations/${ctx.leadIds.uae}/revision`)
-        .query({ entityId: await currentEntityId(agent) })
-        .set("X-CSRF-Token", csrf)
-        .send({ reason: "Negotiation" });
-      expect(res.status).toBe(200);
-
-      const afterQuotation = await prisma.quotation.findUniqueOrThrow({ where: { id: originalQuotation.id } });
-      expect(afterQuotation.leadId).toBe(ctx.leadIds.uae);
-      expect(afterQuotation.revision).toBe(originalQuotation.revision + 1);
-      expect(afterQuotation.status).toBe("draft");
-
-      const afterLead = await prisma.lead.findUniqueOrThrow({ where: { id: ctx.leadIds.uae } });
-      expect(afterLead.entityId).toBe(ctx.entityIds.uae);
-      expect(afterLead.status).toBe("quotation");
-    } finally {
-      await prisma.quotationRevisionSnapshot.deleteMany({ where: { quotationId: originalQuotation.id } });
-      await prisma.quotation.update({
-        where: { id: originalQuotation.id },
-        data: {
-          status: originalQuotation.status,
-          revision: originalQuotation.revision,
-          quotationNumber: originalQuotation.quotationNumber,
-          releasedAt: originalQuotation.releasedAt,
-          sentAt: originalQuotation.sentAt,
-          outcomeAt: originalQuotation.outcomeAt,
-          outcomeReason: originalQuotation.outcomeReason,
-          wizardStep: originalQuotation.wizardStep,
-        },
-      });
-      await prisma.lead.update({ where: { id: ctx.leadIds.uae }, data: { status: originalLead.status } });
-    }
-  });
 });
 
 
@@ -2188,43 +1935,6 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
         expect(res.status).toBe(401);
       } finally {
         await prisma.user.update({ where: { id: ctx.userIds.salesIndia }, data: { active: true } });
-      }
-    });
-
-    it("module-permission revocation committed before the request is sent is caught by requireModule's own fresh per-request grant read — closed at the middleware layer, not by the mutation-authorization transaction (SEC-D: module-permission-revocation-specific evidence, distinct from the entity-grant and role-demotion cases above)", async () => {
-      // adminIndia's default role-based module grants include "quotations" (defaultModulesForRole
-      // grants it to admin and sales). Revoking it directly (there is no dedicated HTTP endpoint
-      // for revoking a single module grant — module grants are only ever replaced wholesale via
-      // PATCH /api/users/:id's role-change path, documented limitation, same class as the entity-
-      // deactivation test below) before sending the request, then confirming requireModule's own
-      // fresh-per-request grant lookup (middleware/requireModule.ts queries userModuleGrant on
-      // every request, never cached) rejects it before the route handler — and therefore before
-      // this session's mutationAuthorization transaction — ever runs.
-      const agent = await loginAs(app, emailOf("adminIndia"));
-      const csrf = await refreshCsrfToken(agent);
-      const before = await prisma.quotation.findUniqueOrThrow({ where: { id: ctx.quotationIds.india } });
-
-      await prisma.userModuleGrant.deleteMany({ where: { userId: ctx.userIds.adminIndia, module: "quotations" } });
-      try {
-        const res = await agent
-          .patch(`/api/quotations/${ctx.leadIds.india}/draft`)
-          .query({ entityId: ctx.entityIds.india })
-          .set("X-CSRF-Token", csrf)
-          .send({
-            ...before,
-            documentContent: before.documentContent,
-            lineItems: [],
-            taxAmount: 0,
-          });
-        expect(res.status).toBe(403);
-        const unchanged = await prisma.quotation.findUniqueOrThrow({ where: { id: ctx.quotationIds.india } });
-        expect(unchanged.wizardStep).toBe(before.wizardStep);
-      } finally {
-        await prisma.userModuleGrant.upsert({
-          where: { userId_module: { userId: ctx.userIds.adminIndia, module: "quotations" } },
-          create: { userId: ctx.userIds.adminIndia, module: "quotations" },
-          update: {},
-        });
       }
     });
 
@@ -2982,92 +2692,6 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       expect(remainingDocuments).toBe(1);
     });
 
-    it("POST /:leadId/copy-line-items: a grant revoked before the transaction's fresh re-check is rejected, and the target quotation's line items are unchanged (regression: would fail if the re-check were removed)", async () => {
-      const agent = await loginAs(app, emailOf("adminIndia"));
-      const csrf = await refreshCsrfToken(agent);
-
-      // copy-line-items touches two distinct leads/quotations of the same entity — the fixture
-      // seeds only one lead per entity, so a second India-entity lead+quotation (with its own
-      // line item) is created here as this test's own source, and removed in `finally`.
-      const sourceLead = await prisma.lead.create({
-        data: {
-          entityId: ctx.entityIds.india,
-          companyId: ctx.companyIds.india,
-          leadNumber: "TE-SECTEST-IN-SECC-SRC",
-          customerName: "SEC-C Source Contact",
-          companyName: "SEC-C Source Co",
-          companyAddress: "1 Source Way",
-          city: "Fixture City",
-          state: "Fixture State",
-          country: "india",
-          contactPerson: "Fixture Contact",
-          contactPersonDesignation: "Procurement Manager",
-          email: `secc-source-${Math.random().toString(36).slice(2)}@security-test.invalid`,
-          phone: "+000000008",
-          website: "https://security-test.invalid",
-          industryType: "Testing",
-          reference: "security-test-fixture",
-          status: "quotation",
-          ownerId: ctx.userIds.adminIndia,
-          notes: "SEC-C fixture source lead.",
-        },
-      });
-      const sourceQuotation = await prisma.quotation.create({
-        data: {
-          leadId: sourceLead.id,
-          quotationNumber: "TE-QTN-SECTEST-IN-SECC-SRC",
-          revision: 1,
-          status: "draft",
-          currency: "INR",
-          incoterms: "EXW",
-          validityDays: 30,
-          paymentTerms: "t",
-          deliveryTerms: "t",
-          warrantyTerms: "t",
-          packingTerms: "t",
-          inspectionTerms: "t",
-          originCountry: "india",
-          documentContent: {},
-          preparedById: ctx.userIds.adminIndia,
-          issuingEntityCode: "india",
-        },
-      });
-      await prisma.quotationLineItem.create({
-        data: {
-          quotationId: sourceQuotation.id,
-          sortOrder: 0,
-          description: "SEC-C source line item",
-          material: "N/A",
-          hsnCode: "0000",
-          qty: 1,
-          unit: "pcs",
-          unitPrice: 50,
-          lineTotal: 50,
-        },
-      });
-      const lineItemCountBefore = await prisma.quotationLineItem.count({ where: { quotationId: ctx.quotationIds.india } });
-
-      await prisma.userEntityAccess.deleteMany({ where: { userId: ctx.userIds.adminIndia, entityId: ctx.entityIds.india } });
-      try {
-        const res = await agent
-          .post(`/api/quotations/${ctx.leadIds.india}/copy-line-items`)
-          .query({ entityId: ctx.entityIds.india })
-          .set("X-CSRF-Token", csrf)
-          .send({ sourceLeadId: sourceLead.id, replace: false });
-        expect(res.status).toBe(403);
-        const lineItemCountAfter = await prisma.quotationLineItem.count({ where: { quotationId: ctx.quotationIds.india } });
-        expect(lineItemCountAfter).toBe(lineItemCountBefore);
-      } finally {
-        await prisma.userEntityAccess.upsert({
-          where: { userId_entityId: { userId: ctx.userIds.adminIndia, entityId: ctx.entityIds.india } },
-          create: { userId: ctx.userIds.adminIndia, entityId: ctx.entityIds.india },
-          update: {},
-        });
-        await prisma.quotationLineItem.deleteMany({ where: { quotationId: sourceQuotation.id } });
-        await prisma.quotation.delete({ where: { id: sourceQuotation.id } });
-        await prisma.lead.delete({ where: { id: sourceLead.id } });
-      }
-    });
   });
 });
 
@@ -5878,15 +5502,18 @@ describe("SPEC-0017-ADD-005 business with us and SPEC-0004-ADD-006 deal values",
     expect((await prisma.lead.findUniqueOrThrow({ where: { id: a.id } })).dealValueMinor).toBeNull();
   }, 60_000);
 
-  it("the deal value can be corrected only on a won or lost lead, by a user who may update it, with an activity entry", async () => {
+  // SPEC-0004-ADD-015 (Phase 6 of SPEC-0005-ADD-002): a closed lead's deal value is corrected by
+  // Admin and Super Admin only; Sales, who could correct it before, are now refused.
+  it("the deal value can be corrected only on a won or lost lead, by an Admin or Super Admin of its entity, with an activity entry", async () => {
     const won = await lead("salesUae", "W2", "won", { wonAt: new Date(), dealValueMinor: 10_000_000n, dealCurrency: "AED" });
     const open = await lead("salesUae", "O1", "contacted");
     const other = await lead("adminUae", "W3", "won", { wonAt: new Date(), dealValueMinor: 100n, dealCurrency: "AED" });
-    expect((await call("salesUae", "patch", `/api/leads/${open.id}/deal-value`, { dealValue: "5", dealCurrency: "AED" })).status).toBe(400);
-    expect((await call("salesUae", "patch", `/api/leads/${won.id}/deal-value`, { dealValue: "", dealCurrency: "AED" })).status).toBe(400);
+    expect((await call("salesUae", "patch", `/api/leads/${won.id}/deal-value`, { dealValue: "125000", dealCurrency: "AED" })).status).toBe(403);
+    expect((await call("adminUae", "patch", `/api/leads/${open.id}/deal-value`, { dealValue: "5", dealCurrency: "AED" })).status).toBe(400);
+    expect((await call("adminUae", "patch", `/api/leads/${won.id}/deal-value`, { dealValue: "", dealCurrency: "AED" })).status).toBe(400);
     expect([403, 404]).toContain((await call("salesUae", "patch", `/api/leads/${other.id}/deal-value`, { dealValue: "5", dealCurrency: "AED" })).status);
     expect([403, 404]).toContain((await call("adminIndia", "patch", `/api/leads/${won.id}/deal-value`, { dealValue: "5", dealCurrency: "AED" }, "india")).status);
-    const ok = await call("salesUae", "patch", `/api/leads/${won.id}/deal-value`, { dealValue: "125000", dealCurrency: "AED" });
+    const ok = await call("adminUae", "patch", `/api/leads/${won.id}/deal-value`, { dealValue: "125000", dealCurrency: "AED" });
     expect(ok.status).toBe(200);
     expect(ok.body.lead.dealValueMinor).toBe(12_500_000);
     const act = await prisma.activity.findFirst({ where: { leadId: won.id }, orderBy: { id: "desc" } });
@@ -6869,5 +6496,81 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     expect((await call("salesUae", "post", `/api/quotes/${q.id}/update-masters`, { lockVersion: open.lockVersion })).status).toBe(200);
     const current = await call("salesUae", "get", `/api/quotes/${q.id}/document`);
     expect(current.body.context.masters.company.legalName).toBe(`${tag} New Letterhead`);
+  }, 120_000);
+  // Phase 6: SPEC-0004-ADD-015, the closed-lead freeze and the Super Admin reopen.
+  it("a closed lead takes only notes and files; Admins correct its deal value; a Super Admin reopens it to the stage before", async () => {
+    const won = await submitted("salesUae");
+    expect((await approve("adminUae", won.id)).status).toBe(200);
+    // A customer link opened before the close is closed with the lead.
+    await prisma.leadRequirementRequest.create({ data: { entityId: ctx.entityIds.uae, leadId: won.lead.id, tokenHash: `close-${won.id}-${Date.now()}`, status: "sent", answers: {}, createdBy: ctx.userIds.salesUae, expiresAt: new Date(Date.now() + 86_400_000) } });
+    expect((await call("salesUae", "post", `/api/quotes/${won.id}/outcome`, { outcome: "approved", dealValue: "1000", dealCurrency: "AED" })).status).toBe(200);
+    expect(await prisma.leadRequirementRequest.count({ where: { leadId: won.lead.id, status: { in: ["sent", "in_progress"] } } })).toBe(0);
+    const L = `/api/leads/${won.lead.id}`;
+    // Frozen for every role, the Super Admin included, until it is reopened.
+    for (const who of ["salesUae", "adminUae", "superAdmin"] as const) {
+      expect((await call(who, "patch", L, { customerName: won.lead.customerName, contactPerson: "Changed", contactPersonDesignation: "Buyer", email: won.lead.email, phone: won.lead.phone })).status).toBe(409);
+      expect((await call(who, "patch", `${L}/follow-up`, { clearNextFollowUp: true })).status).toBe(409);
+      expect((await call(who, "patch", `${L}/requirement-types`, { types: ["machinery"] })).status).toBe(409);
+      expect((await call(who, "put", `${L}/requirement-request/answers`, { answers: {} })).status).toBe(409);
+    }
+    expect((await call("adminUae", "post", `${L}/company`, { companyId: uaeCompany, reason: "Closed-lead check" })).status).toBe(409);
+    expect((await call("adminUae", "delete", L)).status).toBe(409);
+    const doc = await prisma.leadDocument.findFirstOrThrow({ where: { leadId: won.lead.id } });
+    expect((await call("adminUae", "patch", `${L}/documents/${doc.id}`, { description: "x" })).status).toBe(409);
+    // Still allowed: a new note. Not allowed: editing an old one.
+    const note = await call("salesUae", "post", `${L}/activities`, { type: "note", summary: "Customer called after the order." });
+    expect(note.status).toBe(201);
+    const noteId = (await prisma.activity.findFirstOrThrow({ where: { leadId: won.lead.id, summary: "Customer called after the order." } })).id;
+    expect((await call("salesUae", "patch", `${L}/activities/${noteId}`, { type: "note", summary: "Edited" })).status).toBe(409);
+    // Deal value: Admin and Super Admin only.
+    expect((await call("salesUae", "patch", `${L}/deal-value`, { dealValue: "2000", dealCurrency: "AED" })).status).toBe(403);
+    expect((await call("adminUae", "patch", `${L}/deal-value`, { dealValue: "2000", dealCurrency: "AED" })).status).toBe(200);
+    // Reopen: Super Admin only, with a reason; not an open lead; not another entity's.
+    expect((await call("adminUae", "post", `${L}/reopen`, { reason: "Order cancelled" })).status).toBe(403);
+    expect((await call("superAdmin", "post", `${L}/reopen`, { reason: " " })).status).toBe(400);
+    expect((await call("superAdmin", "post", `${L}/reopen`, { reason: "x" }, "india")).status).toBe(404);
+    const reopened = await call("superAdmin", "post", `${L}/reopen`, { reason: "Order cancelled by the customer" });
+    expect(reopened.status, JSON.stringify(reopened.body)).toBe(200);
+    expect(reopened.body.lead.status).toBe("quotation_released");
+    expect(await prisma.lead.findUniqueOrThrow({ where: { id: won.lead.id } })).toMatchObject({ status: "quotation_released", wonAt: null, dealValueMinor: null });
+    expect(await prisma.quote.findUniqueOrThrow({ where: { id: won.id } })).toMatchObject({ status: "open", outcome: null });
+    expect((await prisma.quoteEvent.findMany({ where: { quoteId: won.id } })).map((e) => e.type)).toContain("outcome_cleared");
+    expect((await call("superAdmin", "post", `${L}/reopen`, { reason: "again" })).status).toBe(409);
+    // The released quotation can be answered again; the issued PDF is untouched.
+    const issued = await prisma.leadDocument.findFirstOrThrow({ where: { leadId: won.lead.id, documentType: "quotation" } });
+    expect(await fileHash(issued.path)).toBe(issued.sha256);
+    expect((await call("salesUae", "post", `/api/quotes/${won.id}/outcome`, { outcome: "approved", dealValue: "900", dealCurrency: "AED" })).status).toBe(200);
+    // Lost through Update Status from an early stage: reopened to that stage.
+    const early = await lead("salesUae", "contacted");
+    expect((await call("salesUae", "patch", `/api/leads/${early.id}/status`, { status: "lost", lostReason: "project_cancelled" })).status).toBe(200);
+    expect((await call("salesUae", "patch", `/api/leads/${early.id}/follow-up`, { clearNextFollowUp: true })).status).toBe(409);
+    const back = await call("superAdmin", "post", `/api/leads/${early.id}/reopen`, { reason: "Customer came back" });
+    expect(back.status, JSON.stringify(back.body)).toBe(200);
+    expect(back.body.lead.status).toBe("contacted");
+    expect((await call("salesUae", "patch", `/api/leads/${early.id}/follow-up`, { nextFollowUpAt: new Date(Date.now() + 86_400_000).toISOString(), followUpTimezone: "UTC" })).status).toBe(200);
+  }, 180_000);
+
+  // Handover acceptance 5: whatever totals the browser puts in the draft, approval uses the server's.
+  it("totals sent by the browser are ignored: the issued revision carries the server's totals", async () => {
+    await makeEntityApprovable();
+    const plain = await submitted("salesUae");
+    expect((await approve("adminUae", plain.id)).status).toBe(200);
+    const l = await readyLead("salesUae");
+    const id = (await start("salesUae", l.id)).body.quote.id as number;
+    await priceDraft("salesUae", id);
+    const detail = await call("salesUae", "get", `/api/quotes/${id}`);
+    const open = detail.body.quote.open as { state: Record<string, unknown>; lockVersion: number };
+    const forged = { ...open.state, offer: { totalMinor: 1, beforeTaxMinor: 1 }, totals: { total: 1 }, totalMinor: 1 };
+    const saved = await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: open.lockVersion, state: forged });
+    const lock = saved.status === 200 ? (saved.body.revision.lockVersion as number) : open.lockVersion;
+    expect((await submit("salesUae", id, lock)).status).toBe(200);
+    expect((await approve("adminUae", id)).status).toBe(200);
+    const pick = async (quoteId: number) => {
+      const r = await prisma.quoteRevision.findFirstOrThrow({ where: { quoteId, status: "issued" } });
+      return { sub: Number(r.subtotalMinor), before: Number(r.beforeTaxMinor), tax: Number(r.taxMinor), total: Number(r.totalMinor) };
+    };
+    const a = await pick(plain.id), b = await pick(id);
+    expect(b).toEqual(a);
+    expect(b.total).toBeGreaterThan(1);
   }, 120_000);
 });

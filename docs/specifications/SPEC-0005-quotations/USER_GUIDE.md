@@ -1,0 +1,77 @@
+# Quotations: user guide
+
+For everyone who prepares quotations (Sales, Admin and Super Admin). Approvers also read [ADMIN_GUIDE.md](ADMIN_GUIDE.md).
+
+## 1. Get the lead ready
+
+1. On the lead, choose the requirement forms and collect the answers. You can send the customer the online link, email the fillable PDF, or type the answers yourself. You can also leave them empty, because nothing is required before quoting.
+2. Use **Update Status** to move the lead to **Quotation**. The requirement is now saved as it is and can no longer be changed on the lead. Any open customer link is closed.
+
+## 2. Start the quotation
+
+- On the lead, click **Create Quotation**, or
+- go to **Quotations**, click **New Quotation** and pick the lead from the **Ready to Quote** list.
+
+Untick any parts you don't need (Machinery, Spares, Service, R&D), then click **Start Quotation**. One quotation covers every part of the lead.
+
+## 3. Fill in the wizard
+
+The steps run along the top. The A4 preview on the right shows the PDF as it will print. On a phone, the preview has its own tab.
+
+| Step | What you do |
+|---|---|
+| Requirement & Parts | Check the saved answers and the parts |
+| Customer & Letter | Reference, subject and validity. Customer details come from the company record |
+| Inputs & Model | Key figures for each part, and the machine model |
+| Scope of Supply | Who supplies each item: Testron, the customer, or not needed |
+| Bill of Materials | Check the lines; add items from the item list |
+| Drawing | Machinery only |
+| Sections | The specification and technical text |
+| Pages | Which pages to print |
+| Price | One set price, by group, or line by line; extra charges; discount; tax preview |
+| Terms | Delivery, payment, warranty, Incoterms |
+| Review | What is still missing, then **Submit for Approval** |
+
+**Saving.** Everything saves as you type. If you leave the wizard, the draft stays. When you open it again, choose **Continue**, or choose **Start Over** to rebuild it from the lead's saved requirement. **Discard Draft** removes it, after you confirm.
+
+**Two people editing at once.** If someone else saved the same draft first, your screen stops saving and asks you to reload. Nothing is overwritten.
+
+## 4. Submit for approval
+
+On **Review**, fix every item in the to-do list. **Submit for Approval** stays off until the list is clear. After you submit, the draft is locked.
+
+The approver either:
+- **returns** it with a comment, which you see at the top of the draft; or
+- **approves** it. The quotation is then numbered, the PDF is made and saved on the lead, and the lead moves to **Quotation Released**.
+
+You can't approve your own submission.
+
+## 5. After it is issued
+
+Open the quotation from the lead or from **Quotations**:
+- **Open PDF** shows the issued file. Every revision's PDF is also listed on the lead.
+- **Mark as Sent** records the date and how you sent it (email, WhatsApp, by hand, courier).
+- An **Expired** badge appears after the valid-until date. You can still record the customer's answer, or re-quote.
+
+## 6. Record the customer's answer
+
+Click **Customer's Answer** and choose one:
+
+| Answer | What happens |
+|---|---|
+| **Approved** | Enter the deal value. It is filled in with the total before tax. The lead is **Won** |
+| **Declined** | Choose the lost reason. The lead is **Lost** |
+| **Re-Quote** | Choose why (price, scope, technical, delivery terms, validity, other), add a reason, and tick whether the customer's requirement changed. A new revision opens as a copy, and the lead goes back to **Quotation** |
+
+If the customer accepts only some parts, choose **Re-Quote** and remove the parts they don't want.
+
+## 7. Revisions
+
+- A Re-Quote keeps the same quotation number. Rev 1, Rev 2 and so on are added, and every earlier PDF is kept unchanged.
+- From Rev 1, **Review** lists what changed since the last issued revision. Write a short **Summary for the customer**, or use **Suggest from the changes**. The PDF adds a Revision History page.
+- A revision keeps the master versions (terms, makes, letterhead and so on) of the revision before it, so a later change in Masters doesn't show up as a change for the customer. **Use Current Masters** switches to the latest versions.
+- Under **Revisions**, tick two revisions to compare them.
+
+## 8. Closed leads
+
+A Won or Lost lead is closed. You can still add notes and files. Everything else is locked: contact, source, owner, follow-ups, requirement, company, and renaming or deleting files. Only a Super Admin can reopen it.

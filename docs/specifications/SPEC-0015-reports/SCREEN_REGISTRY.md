@@ -42,6 +42,7 @@ Sources: apps/web/src/app/router.tsx and nav-config.ts. Route presence does not 
 |Change ID|Date / author|Targets and layer|Before → after and reason|Files / evidence|Addendum / approval|Versions / commit|
 |---|---|---|---|---|---|---|
 |CHG-000001|2026-12-19 / Codex|SPEC-0015 documentation|Initial source inventory for traceability|Four files in this folder|Owner requested setup|Unreleased|
+|CHG-000067|2026-12-24 / Claude|Pipeline value reads the new quotations (SPEC-0005-ADD-002 Phase 6)|Open pipeline, weighted forecast and released-by-month read the old Quotation table (grand total) → the new tables: each open lead's live issued revision total before tax, and each issued revision's total before tax in the month it was approved; drafts count 0 until issued. Currencies are still summed (P0-R05 unchanged; the dashboard withholds the totals)|apps/api/src/lib/pipelineValue.ts (used by lib/dashboardStats.ts and lib/leadReports.ts). Checks: security 282/282, API unit 128/128, shared 69/69, web 193/193, typecheck clean, lint 0 warnings, web build OK, spec check PASS (31 modules, 134 operations)|SPEC-0005-ADD-002 plan ("point pipelineValue, dashboardStats, expiringQuotations and leadReports at the new tables"), owner approval 2026-12-24|Branch quotation-module, NOT committed|
 
 ## Versions and acceptance
 

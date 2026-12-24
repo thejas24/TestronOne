@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRightLeft, BadgeDollarSign, Building2, CalendarClock, ChevronDown, Download, FolderOpen, ListFilter, Mail, MoreHorizontal, Pencil, Phone, Radar, RefreshCw, Target, Trash2, Upload, UserRound, X } from "lucide-react";
+import { ArrowRightLeft, BadgeDollarSign, Lock, LockOpen, Building2, CalendarClock, ChevronDown, Download, FolderOpen, ListFilter, Mail, MoreHorizontal, Pencil, Phone, Radar, RefreshCw, Target, Trash2, Upload, UserRound, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { LEAD_STATUS_LABELS, LOST_REASON_LABELS, formatDealValue, masterLabel, type LeadDocument, type LeadWorkspace } from "@testron/shared";
+import { LEAD_STATUS_LABELS, LOST_REASON_LABELS, formatDealValue, isLeadClosed, masterLabel, type LeadDocument, type LeadWorkspace } from "@testron/shared";
 import { ApiError } from "@/api/errors";
 import { fetchCompanies } from "@/api/companies";
-import { deleteLeadDocument, editLeadDocument, fetchLead, leadDocumentUrl, moveLeadCompany, uploadLeadDocument } from "@/api/leads";
+import { deleteLeadDocument, editLeadDocument, fetchLead, leadDocumentUrl, moveLeadCompany, reopenLead, uploadLeadDocument } from "@/api/leads";
 import { CardTitle } from "@/components/company/card-title";
 import { Field, useMasterLabel, useMasterValues } from "@/components/company-fields";
 import { ActivityCard, CompanyCard, DealValueCard, FollowUpCard, LeadDetailsCard } from "@/components/lead/lead-cards";
@@ -39,6 +39,8 @@ export function LeadDetailPage() {
   const canQuote = usePermissions().hasModule("quotations");
   const [moving, setMoving] = useState(false);
   const [changingStatus, setChangingStatus] = useState(false);
+  const [reopening, setReopening] = useState(false);
+  const superAdmin = user?.role === "super_admin";
   const detail = useQuery({ queryKey: ["lead", id], queryFn: ({ signal }) => fetchLead(activeEntityId!, id, signal), enabled: activeEntityId !== undefined });
   const lead = detail.data?.lead;
 
@@ -48,7 +50,13 @@ export function LeadDetailPage() {
 
   return (
     <div className="flex flex-col gap-4">
-      <LeadHeader lead={lead} isAdmin={isAdmin} onStatus={() => setChangingStatus(true)} onMove={() => setMoving(true)} />
+      <LeadHeader lead={lead} isAdmin={isAdmin} superAdmin={superAdmin} onStatus={() => setChangingStatus(true)} onMove={() => setMoving(true)} onReopen={() => setReopening(true)} />
+      {isLeadClosed(lead.status) ? (
+        <p className="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-table text-muted-foreground">
+          <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
+          This lead is {lead.status === "won" ? "won" : "lost"} and closed. You can still add notes and files. {superAdmin ? "Use More, then Reopen Lead, to change anything else." : "A Super Admin can reopen it."}
+        </p>
+      ) : null}
       {/* Two columns on wide screens: the work on the lead in the main column, who and when
           in the side column. One column on smaller screens, main column first. */}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -66,13 +74,15 @@ export function LeadDetailPage() {
         </aside>
       </div>
       {changingStatus ? <StatusDialog lead={lead} entityId={entityId} onClose={() => setChangingStatus(false)} /> : null}
+      {reopening ? <ReopenDialog lead={lead} entityId={entityId} onClose={() => setReopening(false)} /> : null}
       {moving ? <MoveDialog leadId={id} currentCompanyId={lead.companyId} onClose={() => setMoving(false)} /> : null}
     </div>
   );
 }
 
 /** Header: lead number / contact person, status, icon chips, Update Status and More (Other Leads; Change Company for admins). */
-function LeadHeader({ lead, isAdmin, onStatus, onMove }: { lead: LeadWorkspace; isAdmin: boolean; onStatus: () => void; onMove: () => void }) {
+function LeadHeader({ lead, isAdmin, superAdmin, onStatus, onMove, onReopen }: { lead: LeadWorkspace; isAdmin: boolean; superAdmin: boolean; onStatus: () => void; onMove: () => void; onReopen: () => void }) {
+  const closed = isLeadClosed(lead.status);
   const navigate = useNavigate();
   const source = useMasterLabel("leadSource");
   const allLostReasons = useMasterValues("lostReason", true);
@@ -80,7 +90,8 @@ function LeadHeader({ lead, isAdmin, onStatus, onMove }: { lead: LeadWorkspace; 
   const overdue = lead.nextFollowUpAt ? new Date(lead.nextFollowUpAt).getTime() < Date.now() : false;
   const menu = [
     lead.company ? { key: "other", label: "Other Leads of This Company", icon: ListFilter, run: () => navigate(`/leads?companyId=${lead.company!.id}`) } : null,
-    isAdmin ? { key: "move", label: "Change Company…", icon: ArrowRightLeft, run: onMove } : null,
+    isAdmin && !closed ? { key: "move", label: "Change Company…", icon: ArrowRightLeft, run: onMove } : null,
+    superAdmin && closed ? { key: "reopen", label: "Reopen Lead…", icon: LockOpen, run: onReopen } : null,
   ].filter((x): x is NonNullable<typeof x> => x !== null);
   return (
     <header className="flex flex-col gap-3 border-b border-border pb-4">
@@ -130,6 +141,8 @@ function LeadHeader({ lead, isAdmin, onStatus, onMove }: { lead: LeadWorkspace; 
 
 function DocumentsCard({ lead, entityId }: { lead: LeadWorkspace; entityId: number }) {
   const id = lead.id;
+  // SPEC-0004-ADD-015: a closed lead still takes new files, but its files are not renamed or deleted.
+  const closed = isLeadClosed(lead.status);
   const qc = useQueryClient();
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["lead", id] }); void qc.invalidateQueries({ queryKey: ["leads"] }); };
   const fileInput = useRef<HTMLInputElement>(null);
@@ -170,14 +183,14 @@ function DocumentsCard({ lead, entityId }: { lead: LeadWorkspace; entityId: numb
             <li key={d.id} className="flex items-start gap-3 py-2.5">
               <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"><FolderOpen className="size-4" aria-hidden /></span>
               <div className="min-w-0 flex-1">
-                <p className="break-words text-table font-medium">{d.originalName}</p>
+                <p className="break-words text-table font-medium">{d.originalName}{d.documentType === "quotation" ? <span className="ml-2 align-middle"><StatusBadge tone="info">Quotation{d.quotationRevision != null ? ` Rev ${d.quotationRevision}` : ""}</StatusBadge></span> : null}</p>
                 {d.description ? <p className="whitespace-pre-wrap break-words text-label text-foreground/80">{d.description}</p> : null}
                 <p className="text-label text-muted-foreground">{formatSize(d.size)} · {d.uploader.name} · {formatDate(d.createdAt)}</p>
               </div>
               <div className="flex shrink-0 items-center gap-0.5">
                 <a className={iconButton} href={leadDocumentUrl(entityId, id, d.id)} aria-label={`Download ${d.originalName}`} title="Download"><Download className="size-4" aria-hidden /></a>
-                <button type="button" className={iconButton} aria-label={`Edit ${d.originalName}`} title="Edit" onClick={() => setEditing(d)}><Pencil className="size-4" aria-hidden /></button>
-                <button type="button" className={`${iconButton} hover:text-danger-foreground`} aria-label={`Delete ${d.originalName}`} title="Delete" disabled={removeDoc.isPending} onClick={() => { if (window.confirm(`Delete ${d.originalName}?`)) removeDoc.mutate(d.id); }}><Trash2 className="size-4" aria-hidden /></button>
+                {closed ? null : <button type="button" className={iconButton} aria-label={`Edit ${d.originalName}`} title="Edit" onClick={() => setEditing(d)}><Pencil className="size-4" aria-hidden /></button>}
+                {closed || d.documentType === "quotation" ? null : <button type="button" className={`${iconButton} hover:text-danger-foreground`} aria-label={`Delete ${d.originalName}`} title="Delete" disabled={removeDoc.isPending} onClick={() => { if (window.confirm(`Delete ${d.originalName}?`)) removeDoc.mutate(d.id); }}><Trash2 className="size-4" aria-hidden /></button>}
               </div>
             </li>
           ))}
@@ -224,7 +237,8 @@ function EditDocumentDialog({ leadId, doc, onClose }: { leadId: number; doc: Lea
   return (
     <Dialog open onClose={onClose} title="Edit Document" description="Change the name and details. The file itself is not changed.">
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); setError(""); save.mutate(); }}>
-        <Field label="Name" htmlFor="e-name"><Input id="e-name" required maxLength={255} value={name} onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label="Name" htmlFor="e-name"><Input id="e-name" required maxLength={255} value={name} disabled={doc.documentType === "quotation"} onChange={(e) => setName(e.target.value)} /></Field>
+        {doc.documentType === "quotation" ? <p className="text-label text-muted-foreground">An issued quotation file keeps its name. Only the details can change.</p> : null}
         <Field label="Details" htmlFor="e-details"><textarea id="e-details" rows={4} maxLength={2000} className="rounded-md border border-input bg-background p-2 text-table" value={details} onChange={(e) => setDetails(e.target.value)} /></Field>
         {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
         <div className="flex justify-end gap-2">
@@ -263,6 +277,34 @@ function MoveDialog({ leadId, currentCompanyId, onClose }: { leadId: number; cur
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={!target || !reason.trim() || move.isPending}>{move.isPending ? "Moving…" : "Move Lead"}</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+/** SPEC-0004-ADD-015: Super Admin reopens a closed lead, with a reason, to the stage it had before. */
+function ReopenDialog({ lead, entityId, onClose }: { lead: LeadWorkspace; entityId: number; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const reopen = useMutation({
+    mutationFn: () => reopenLead(entityId, lead.id, reason.trim()),
+    onSuccess: (r) => {
+      notify.success("Lead reopened", `Now at ${LEAD_STATUS_LABELS[r.lead.status]}.`);
+      for (const key of [["lead", lead.id], ["leads"], ["quotes"], ["quote"]]) void qc.invalidateQueries({ queryKey: key });
+      onClose();
+    },
+    onError: (e) => setError(e instanceof Error ? e.message : "Could not reopen"),
+  });
+  return (
+    <Dialog open onClose={onClose} title="Reopen Lead" description="The lead goes back to the stage it had before it closed. If it closed through the quotation's answer, the quotation is released again, so the customer's answer can be recorded again. The deal value is cleared; the activity keeps it.">
+      <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); setError(""); reopen.mutate(); }}>
+        <Field label="Reason" htmlFor="reopen-reason"><textarea id="reopen-reason" rows={3} required maxLength={500} className="rounded-md border border-input bg-background p-2 text-table" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+        {error ? <p role="alert" className="text-danger-foreground">{error}</p> : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={!reason.trim() || reopen.isPending}><LockOpen aria-hidden />{reopen.isPending ? "Reopening…" : "Reopen Lead"}</Button>
         </div>
       </form>
     </Dialog>

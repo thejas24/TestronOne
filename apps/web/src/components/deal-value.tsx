@@ -52,6 +52,9 @@ export function DealValueRow({ lead, entityId }: { lead: Lead; entityId: number 
   const [draft, setDraft] = useState<DealDraft | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const won = lead.status === "won";
+  // SPEC-0004-ADD-015: on a closed lead the deal value is corrected by Admin and Super Admin only.
+  const { user } = useSession();
+  const canEdit = user?.role === "admin" || user?.role === "super_admin";
   const save = useMutation({
     mutationFn: (d: DealDraft) => setLeadDealValue(entityId, lead.id, { dealValue: d.value.trim(), dealCurrency: d.currency }),
     onSuccess: () => { setDraft(null); setServerError(null); notify.success("Deal value saved"); void qc.invalidateQueries({ queryKey: ["lead", lead.id] }); void qc.invalidateQueries({ queryKey: ["company-business"] }); },
@@ -65,7 +68,7 @@ export function DealValueRow({ lead, entityId }: { lead: Lead; entityId: number 
       <p className="mt-2 flex flex-wrap items-center gap-2 text-table" data-testid="deal-value">
         <span className="text-muted-foreground">{label}:</span>
         <span className={lead.dealValueMinor == null ? "text-muted-foreground" : "font-medium"}>{shown}</span>
-        <Button size="sm" variant="ghost" onClick={() => { setServerError(null); setDraft(dealDraftOf(lead, fallback)); }}><Pencil className="size-4" aria-hidden /> Edit</Button>
+        {canEdit ? <Button size="sm" variant="ghost" onClick={() => { setServerError(null); setDraft(dealDraftOf(lead, fallback)); }}><Pencil className="size-4" aria-hidden /> Edit</Button> : null}
       </p>
     );
   }

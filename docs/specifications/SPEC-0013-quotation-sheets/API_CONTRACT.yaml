@@ -9,7 +9,7 @@
     "/api/quotation-sheets/preview": {
       "get": {
         "operationId": "SPEC-0013-API-001",
-        "x-source": "apps/api/src/routes/quotationSheets.ts",
+        "x-source": "apps/api/src/routes/quotationSheets.ts (retired CHG-000067)",
         "x-guard-hints": [
           "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"),",
           "requireModule(\"quotation_sheets\")"
@@ -23,13 +23,15 @@
           "default": {
             "description": "Response contract pending review"
           }
-        }
+        },
+        "deprecated": true,
+        "x-retired": "Route removed; the id is kept and never reused."
       }
     },
     "/api/quotation-sheets/layout": {
       "get": {
         "operationId": "SPEC-0013-API-002",
-        "x-source": "apps/api/src/routes/quotationSheets.ts",
+        "x-source": "apps/api/src/routes/quotationSheets.ts (retired CHG-000067)",
         "x-guard-hints": [
           "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"),"
         ],
@@ -39,11 +41,13 @@
           "default": {
             "description": "Response contract pending review"
           }
-        }
+        },
+        "deprecated": true,
+        "x-retired": "Route removed; the id is kept and never reused."
       },
       "put": {
         "operationId": "SPEC-0013-API-004",
-        "x-source": "apps/api/src/routes/quotationSheets.ts",
+        "x-source": "apps/api/src/routes/quotationSheets.ts (retired CHG-000067)",
         "x-guard-hints": [
           "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"),",
           "requireModule(\"quotation_sheets\")",
@@ -56,13 +60,15 @@
           "default": {
             "description": "Response contract pending review"
           }
-        }
+        },
+        "deprecated": true,
+        "x-retired": "Route removed; the id is kept and never reused."
       }
     },
     "/api/quotation-sheets": {
       "get": {
         "operationId": "SPEC-0013-API-003",
-        "x-source": "apps/api/src/routes/quotationSheets.ts",
+        "x-source": "apps/api/src/routes/quotationSheets.ts (retired CHG-000067)",
         "x-guard-hints": [
           "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"),",
           "requireModule(\"quotation_sheets\")"
@@ -73,7 +79,9 @@
           "default": {
             "description": "Response contract pending review"
           }
-        }
+        },
+        "deprecated": true,
+        "x-retired": "Route removed; the id is kept and never reused."
       }
     }
   }

@@ -4,7 +4,7 @@ import {
   LEAD_STATUSES,
   PIPELINE_STAGE_WEIGHTS,
   isLeadStatus,
-  resolveMoney,
+  fromMinor,
   type PipelineValueReport,
   type PublicUser,
 } from "@testron/shared";
@@ -18,6 +18,13 @@ function roundMoney(value: number) {
   return Math.round(value * 100) / 100;
 }
 
+/**
+ * SPEC-0005-ADD-002 Phase 6: reads the new quotation tables. A lead's value is its live quotation's
+ * issued total before tax (drafts carry no stored totals, so they count as 0 until issued); "released
+ * by month" is each issued revision's total before tax in the month it was approved. Values are in
+ * the quote's currency and still summed across currencies (P0-R05, unchanged; the dashboard
+ * withholds the totals).
+ */
 export async function pipelineValueReport(
   user: PublicUser,
   activeEntityId: number,
@@ -33,15 +40,20 @@ export async function pipelineValueReport(
         status: true,
         ownerId: true,
         owner: { select: { id: true, name: true } },
-        quotations: { select: { grandTotal: true, grandTotalMinor: true }, take: 1 },
+        quotes: {
+          where: { status: "open" },
+          select: { revisions: { where: { status: "issued" }, select: { beforeTaxMinor: true }, take: 1 } },
+          take: 1,
+        },
       },
     }),
-    prisma.quotation.findMany({
+    prisma.quoteRevision.findMany({
       where: {
-        releasedAt: { not: null, ...(releasedRange ?? {}) },
-        lead: where,
+        status: { in: ["issued", "superseded"] },
+        approvedAt: { not: null, ...(releasedRange ?? {}) },
+        quote: { lead: where },
       },
-      select: { grandTotal: true, grandTotalMinor: true, releasedAt: true },
+      select: { beforeTaxMinor: true, approvedAt: true },
     }),
   ]);
 
@@ -57,8 +69,8 @@ export async function pipelineValueReport(
   let weightedForecast = 0;
 
   for (const lead of openLeads) {
-    const quote = lead.quotations[0];
-    const grandTotal = quote ? resolveMoney(quote.grandTotal, quote.grandTotalMinor) : 0;
+    const issued = lead.quotes[0]?.revisions[0];
+    const grandTotal = issued?.beforeTaxMinor != null ? fromMinor(Number(issued.beforeTaxMinor)) : 0;
     if (!isLeadStatus(lead.status)) {
       continue;
     }
@@ -87,15 +99,12 @@ export async function pipelineValueReport(
   }
 
   const byMonthMap = new Map<string, number>();
-  for (const quotation of releasedQuotations) {
-    if (!quotation.releasedAt) {
+  for (const revision of releasedQuotations) {
+    if (!revision.approvedAt) {
       continue;
     }
-    const period = yearMonthKey(quotation.releasedAt, timezone);
-    byMonthMap.set(
-      period,
-      (byMonthMap.get(period) ?? 0) + resolveMoney(quotation.grandTotal, quotation.grandTotalMinor),
-    );
+    const period = yearMonthKey(revision.approvedAt, timezone);
+    byMonthMap.set(period, (byMonthMap.get(period) ?? 0) + (revision.beforeTaxMinor != null ? fromMinor(Number(revision.beforeTaxMinor)) : 0));
   }
 
   return {

@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ClipboardList, Clock, Eye, MailOpen, Pencil, Save, SendHorizontal, CheckCircle2, Ban } from "lucide-react";
+import { ArrowLeft, ClipboardList, Clock, Eye, MailOpen, Pencil, Save, SendHorizontal, CheckCircle2, Ban, Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import {
   changedAnswers,
+  isLeadClosed,
+  isRequirementFrozen,
   REQUIREMENT_FORMS,
   REQUIREMENT_TYPES,
   type RequirementAnswers,
@@ -68,7 +70,10 @@ export function LeadRequirementsPage() {
   const types = lead.requirementTypes;
   const asked = params.get("form");
   const active: RequirementType | undefined = types.find((t) => t === asked) ?? types[0];
-  const editing = params.get("mode") === "edit";
+  // SPEC-0005-ADD-002 / SPEC-0004-ADD-015: answers are read only once the requirement is frozen
+  // (Quotation stages) or the lead is closed; the server refuses those saves too.
+  const locked = !!lead && (isRequirementFrozen(lead.status) || isLeadClosed(lead.status));
+  const editing = params.get("mode") === "edit" && !locked;
   const answersOf = (t: RequirementType) => (draft[t] ?? req.answers[t] ?? {}) as TypeAnswers;
   const perType = Object.fromEntries(types.map((t) => [t, formProgress(REQUIREMENT_FORMS[t], answersOf(t))])) as Partial<Record<RequirementType, Progress>>;
   const overall = Object.values(perType).reduce<Progress>((sum, p) => ({ answered: sum.answered + p!.answered, total: sum.total + p!.total }), { answered: 0, total: 0 });
@@ -100,7 +105,7 @@ export function LeadRequirementsPage() {
               </p>
             </div>
           </div>
-          {active ? (
+          {active && !locked ? (
             <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1" role="group" aria-label="View">
               <button type="button" aria-pressed={!editing} onClick={toSummary} className={cn("flex items-center gap-1.5 rounded-md px-3 py-1.5 text-table", !editing ? "bg-card font-semibold shadow-subtle" : "text-muted-foreground hover:text-foreground")}>
                 <Eye className="size-4" aria-hidden />Summary
@@ -123,7 +128,8 @@ export function LeadRequirementsPage() {
           </div>
           <FormTabs types={types} active={active} progress={perType} onSelect={(t) => setParam({ form: t })} />
           {kept.length ? <Notice icon={ClipboardList}>Answers are kept for forms no longer requested: {kept.map((t) => REQUIREMENT_FORMS[t].title).join(", ")}.</Notice> : null}
-          {req.status === "revoked" ? <Notice icon={Ban}>The customer link is revoked. You can still save answers, but not mark them submitted.</Notice> : null}
+          {locked ? <Notice icon={Lock}>{isLeadClosed(lead!.status) ? "This lead is closed, so the answers are read only." : "The requirement was saved when the lead moved to Quotation, so the answers are read only. Changes go into the quotation."}</Notice> : null}
+          {!locked && req.status === "revoked" ? <Notice icon={Ban}>The customer link is revoked. You can still save answers, but not mark them submitted.</Notice> : null}
           <FormTitle type={active} />
           <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
             <SectionNav def={REQUIREMENT_FORMS[active]} answers={answersOf(active)} />

@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { DOCUMENT_UPLOAD_SUMMARY_PREFIX, type LeadActivity, type LeadWorkspace } from "@testron/shared";
+import { DOCUMENT_UPLOAD_SUMMARY_PREFIX, isLeadClosed, type LeadActivity, type LeadWorkspace } from "@testron/shared";
 import { ApiError } from "@/api/errors";
 import { addLeadActivity, fetchLeadOwners, patchLead, setLeadFollowUp } from "@/api/leads";
 import { CardTitle } from "@/components/company/card-title";
@@ -43,6 +43,8 @@ function InfoRow({ icon: Icon, label, children }: { icon: LucideIcon; label: str
 /** CHG-000043: contact shown first, Edit opens the form; then lead source and owner. */
 export function LeadDetailsCard({ lead, entityId, isAdmin }: Props & { isAdmin: boolean }) {
   const refresh = useRefresh(lead.id);
+  // SPEC-0004-ADD-015: contact, source and owner of a closed lead are frozen.
+  const closed = isLeadClosed(lead.status);
   const [form, setForm] = useState<{ contactPerson: string; contactPersonDesignation: string; email: string; phone: string } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const save = useMutation({
@@ -73,7 +75,7 @@ export function LeadDetailsCard({ lead, entityId, isAdmin }: Props & { isAdmin: 
   const edit = () => { setErrors({}); setForm({ contactPerson: lead.contactPerson, contactPersonDesignation: lead.contactPersonDesignation, email: lead.email, phone: lead.phone }); };
   return (
     <Card>
-      <CardTitle icon={UserRound} action={!form ? <Button size="sm" variant="ghost" onClick={edit} aria-label="Edit contact"><Pencil aria-hidden />Edit</Button> : null}>Contact</CardTitle>
+      <CardTitle icon={UserRound} action={!form && !closed ? <Button size="sm" variant="ghost" onClick={edit} aria-label="Edit contact"><Pencil aria-hidden />Edit</Button> : null}>Contact</CardTitle>
       {form ? (
         <form className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1" onSubmit={(e) => { e.preventDefault(); setErrors({}); save.mutate(); }}>
           <Field label="Contact Person" htmlFor="l-contact" error={errors.contactPerson}><Input id="l-contact" value={form.contactPerson} onChange={(e) => set("contactPerson")(e.target.value)} /></Field>
@@ -96,7 +98,7 @@ export function LeadDetailsCard({ lead, entityId, isAdmin }: Props & { isAdmin: 
       <div className="mt-4 border-t border-border pt-4">
         <div className="flex min-h-8 items-center justify-between gap-2">
           <h3 className="text-label font-medium text-muted-foreground">Source and Owner</h3>
-          {!assign ? (
+          {!assign && !closed ? (
             <Button size="sm" variant="ghost" aria-label="Edit lead source and owner" onClick={() => setAssign({ source: lead.source, ownerId: lead.ownerId })}><Pencil aria-hidden />Edit</Button>
           ) : null}
         </div>
@@ -150,6 +152,14 @@ export function FollowUpCard({ lead, entityId }: Props) {
     onError: (e) => notify.error("Could not save follow-up", e instanceof Error ? e.message : undefined),
   });
   const overdue = lead.nextFollowUpAt ? new Date(lead.nextFollowUpAt).getTime() < Date.now() : false;
+  if (isLeadClosed(lead.status)) {
+    return (
+      <Card>
+        <CardTitle icon={CalendarClock}>Follow-up</CardTitle>
+        <p className="mt-2 text-table text-muted-foreground">{lead.nextFollowUpAt ? `Was set for ${formatDateTime(lead.nextFollowUpAt)}. ` : ""}No follow-ups on a closed lead.</p>
+      </Card>
+    );
+  }
   return (
     <Card>
       <CardTitle icon={CalendarClock}>Follow-up</CardTitle>

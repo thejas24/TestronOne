@@ -11,6 +11,7 @@ import {
   REQUIREMENT_TYPE_LABELS,
   WEBSITE_LEAD_SOURCE,
 } from "@testron/shared";
+import { assertLeadOpen } from "../lib/leadClosed.js";
 import { parseRequirementTypes, serializeRequirementTypes } from "../lib/requirementRequests.js";
 import multer from "multer";
 import { assertLeadSource } from "../lib/companyMasterLists.js";
@@ -823,6 +824,8 @@ leadsRouter.patch("/:id", async (req, res) => {
       });
 
       const existing = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+      // SPEC-0004-ADD-015: contact details, source and owner of a closed lead are frozen.
+      assertLeadOpen(existing);
 
       let ownerId = existing.ownerId;
       if (isReassignment) {
@@ -942,7 +945,7 @@ leadsRouter.delete("/:id", async (req, res) => {
         allowedRoles: ["admin", "super_admin"],
         requiredModule: "leads",
       });
-      await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+      assertLeadOpen(await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId));
       // A lead qualified from an enquiry, or with a customer requirements form link, is kept: the
       // database refuses the delete (RESTRICT), so refuse it here with a clear reason instead.
       const [enquiries, formLinks, quotes, requirementVersions] = await Promise.all([
@@ -1007,6 +1010,7 @@ async function moveCompanyHandler(req: import("express").Request, res: import("e
         requiredModule: "leads",
       });
       const existing = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+      assertLeadOpen(existing, "companyId");
       if (existing.companyId === parsed.data.companyId) {
         throw new MutationAuthorizationError("The lead is already under this company", 400, "companyId");
       }

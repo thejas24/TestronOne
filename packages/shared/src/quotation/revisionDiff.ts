@@ -21,9 +21,35 @@ const TERM_LABELS: Record<string, string> = { deliveryWeeks: "Delivery (weeks)",
 
 const byKey = <T, K extends keyof T>(list: T[], k: K) => new Map(list.map((x) => [x[k], x]));
 
+/**
+ * Lines from the customer's own BOM (TE-QF-002 section 12) are keyed by their row number in the
+ * engine ("fb0", "fb1", ..., kept for parity with the POC reference results). For the change list
+ * they are matched by what they are instead (name and specification, which carries the OEM and
+ * drawing numbers), so reordering the customer's rows lists no changes (handover acceptance 11).
+ * Their price rows follow the same keys.
+ */
+function stableKeys(s: PartSnapshot): PartSnapshot {
+  const map = new Map<string, string>();
+  const seen = new Map<string, number>();
+  for (const l of s.lines) {
+    if (!/^fb\d+$/.test(l.key)) continue;
+    const base = `fb:${l.item}|${l.specification}`;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    map.set(l.key, n > 1 ? `${base}#${n}` : base);
+  }
+  if (!map.size) return s;
+  return {
+    ...s,
+    lines: s.lines.map((l) => (map.has(l.key) ? { ...l, key: map.get(l.key)! } : l)),
+    offer: { ...s.offer, rows: s.offer.rows.map((r) => (map.has(r.key) ? { ...r, key: map.get(r.key)! } : r)) },
+  };
+}
+
 /** Compares two revision snapshots of the same part. */
-export function diffPartRevisions(prev: PartSnapshot, next: PartSnapshot): RevisionDiff {
-  if (prev.type !== next.type) throw new Error("Revisions of one quotation must have the same type.");
+export function diffPartRevisions(prevIn: PartSnapshot, nextIn: PartSnapshot): RevisionDiff {
+  if (prevIn.type !== nextIn.type) throw new Error("Revisions of one quotation must have the same type.");
+  const prev = stableKeys(prevIn), next = stableKeys(nextIn);
   const out: Change[] = [];
   const add = (area: string, kind: Change["kind"], item: string, field: string, from: unknown, to: unknown) => out.push({ area, kind, item, field, from: show(from), to: show(to) });
   if (prev.requirementVersion !== next.requirementVersion) add("Requirement", "changed", "Requirement document", "version", prev.requirementVersion, next.requirementVersion);

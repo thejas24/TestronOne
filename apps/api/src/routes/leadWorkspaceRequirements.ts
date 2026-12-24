@@ -11,6 +11,7 @@ import {
   type RequirementType,
 } from "@testron/shared";
 import { z } from "zod";
+import { assertLeadOpen } from "../lib/leadClosed.js";
 import { fieldError } from "../lib/http.js";
 import { loadAccessibleLead, parseLeadId } from "../lib/leadAccess.js";
 import { recordActivity } from "../lib/leadStatus.js";
@@ -59,6 +60,8 @@ export function registerLeadRequirements(router: Router) {
       const extra = await prisma.$transaction(async (tx) => {
         const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
         const lead = await authorizeLeadTarget(tx, id, authorized.actor, authorized.entityId);
+        // SPEC-0004-ADD-015: nothing on a closed lead's requirement changes.
+        assertLeadOpen(lead, "requirement");
         // SPEC-0005-ADD-002: no requirement change once the lead is at the Quotation stage.
         assertRequirementEditable(lead);
         return work(tx, { lead, user });

@@ -9,6 +9,7 @@ import {
   type RequirementAnswers,
   type RequirementType,
 } from "@testron/shared";
+import { assertLeadOpen } from "../lib/leadClosed.js";
 import { assertRequirementEditable } from "../lib/requirementFreeze.js";
 import { storeLeadFile, UploadError } from "../lib/documents.js";
 import { absoluteUploadPath } from "../lib/uploads.js";
@@ -189,6 +190,7 @@ export function registerLeadRequirementPdf(router: Router) {
       const applyAnswers = async (tx: Prisma.TransactionClient) => {
         const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "leads" });
         const lead = await authorizeLeadTarget(tx, got.id, authorized.actor, authorized.entityId);
+        assertLeadOpen(lead, "file");
         assertRequirementEditable(lead, "file");
         const types = parseRequirementTypes(lead.requirementTypes);
         const interpreted = interpretPdfValues(got.read.values, types);

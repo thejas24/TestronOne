@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, FileDown, FileText, Handshake, Info, Plus, ThumbsDown, TimerOff } from "lucide-react";
 import { Link } from "react-router";
 import { PART_NAMES, formatMinor } from "@testron/shared/quotation";
-import type { LeadWorkspace } from "@testron/shared";
+import { isLeadClosed, type LeadWorkspace } from "@testron/shared";
 import { fetchQuote, fetchQuotes, issuedPdfUrl, quotePreviewUrl } from "@/api/quotes";
 import { CardTitle } from "@/components/company/card-title";
 import { Button } from "@/components/ui/button";
@@ -74,7 +74,7 @@ export function LeadQuotationCard({ lead, entityId }: { lead: LeadWorkspace; ent
       {!quotes.isLoading && !live ? (
         <p className="mt-3 flex items-start gap-2 text-table text-muted-foreground">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
-          {ready ? "This lead is ready to quote. The requirement was saved when the lead moved to Quotation." : "Move the lead to the Quotation stage to prepare a quotation."}
+          {ready ? "This lead is ready to quote. The requirement was saved when the lead moved to Quotation." : isLeadClosed(lead.status) ? "This lead closed without a quotation." : "Move the lead to the Quotation stage to prepare a quotation."}
         </p>
       ) : null}
       {discarded ? <p className="mt-2 text-label text-muted-foreground">{discarded} discarded {discarded === 1 ? "draft" : "drafts"} kept in the history.</p> : null}

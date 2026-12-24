@@ -226,6 +226,18 @@ export function isRequirementFrozen(status: string): boolean {
   return (REQUIREMENT_FROZEN_STATUSES as readonly string[]).includes(status);
 }
 
+/**
+ * SPEC-0004-ADD-015: a won or lost lead is closed. Only a note and a file upload are still allowed;
+ * everything else is refused until a Super Admin reopens it.
+ */
+export const LEAD_CLOSED_STATUSES: readonly LeadStatus[] = ["won", "lost"];
+
+export function isLeadClosed(status: string): boolean {
+  return (LEAD_CLOSED_STATUSES as readonly string[]).includes(status);
+}
+
+export const LEAD_CLOSED_MESSAGE = "This lead is closed. Add a note or a file, or ask a Super Admin to reopen it.";
+
 export const REQUIREMENT_FROZEN_MESSAGE =
   "The requirement is frozen while the lead is at the Quotation stage. Changes go into the quotation instead.";
 
@@ -333,7 +345,8 @@ export type LeadDocument = {
   originalName: string;
   mimeType: string;
   size: number;
-  documentType: "quote";
+  /** "quotation": an issued quotation PDF (SPEC-0005-ADD-002), never deleted or renamed. */
+  documentType: "quote" | "quotation";
   quotationRevision: number | null;
   /** Owner-editable details of the file; empty when none. */
   description: string;

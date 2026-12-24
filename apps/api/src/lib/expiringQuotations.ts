@@ -1,100 +1,60 @@
 import type { Prisma } from "@prisma/client";
 import {
+  QUOTATION_EXPIRY_WARNING_DAYS,
   daysUntilQuotationExpiry,
-  isExpiringQuotationStatus,
-  quotationExpiresAt,
-  quotationExpiryBucket,
   type ExpiringQuotationReminder,
   type PublicUser,
 } from "@testron/shared";
 import { visibleLeadWhere } from "./leadAccess.js";
 import { prisma } from "./prisma.js";
 
+/**
+ * SPEC-0005-ADD-002 Phase 6: expiring and expired quotations from the new tables. A quotation
+ * counts while it waits for the customer: the quote is open with no answer, the lead is not closed,
+ * and its issued revision has a valid-until date. Expiring soon is within
+ * QUOTATION_EXPIRY_WARNING_DAYS, as before.
+ */
 export async function listExpiringQuotations(
   user: PublicUser,
   activeEntityId: number,
   now = new Date(),
 ): Promise<{ items: ExpiringQuotationReminder[]; expiringSoon: number; expired: number }> {
-  const where: Prisma.LeadWhereInput = {
-    ...visibleLeadWhere(user, activeEntityId),
-    status: { notIn: ["won", "lost"] },
-    quotations: {
-      some: {
-        status: "released",
-      },
-    },
-  };
-
-  const rows = await prisma.lead.findMany({
-    where,
+  const lead: Prisma.LeadWhereInput = { ...visibleLeadWhere(user, activeEntityId), status: { notIn: ["won", "lost"] } };
+  const rows = await prisma.quoteRevision.findMany({
+    where: { status: "issued", validUntil: { not: null }, quote: { status: "open", outcome: null, number: { not: null }, lead } },
     select: {
-      id: true,
-      leadNumber: true,
-      customerName: true,
-      companyName: true,
-      owner: { select: { id: true, name: true } },
-      quotations: {
+      revision: true,
+      validUntil: true,
+      quote: {
         select: {
-          quotationNumber: true,
-          revision: true,
-          status: true,
-          validityDays: true,
-          releasedAt: true,
-          sentAt: true,
+          number: true,
+          lead: { select: { id: true, leadNumber: true, customerName: true, companyName: true, owner: { select: { id: true, name: true } } } },
         },
-        take: 1,
       },
     },
-    orderBy: { updatedAt: "desc" },
   });
-
   const items: ExpiringQuotationReminder[] = [];
   let expiringSoon = 0;
   let expired = 0;
-
   for (const row of rows) {
-    const quotation = row.quotations[0];
-    if (!quotation || !isExpiringQuotationStatus(quotation.status)) {
-      continue;
-    }
-    const bucket = quotationExpiryBucket(
-      {
-        validityDays: quotation.validityDays,
-        releasedAt: quotation.releasedAt,
-        sentAt: quotation.sentAt,
-      },
-      now,
-    );
-    if (bucket !== "expiring_soon" && bucket !== "expired") {
-      continue;
-    }
-    const expiresAt = quotationExpiresAt({
-      validityDays: quotation.validityDays,
-      releasedAt: quotation.releasedAt,
-      sentAt: quotation.sentAt,
-    });
-    if (!expiresAt) {
-      continue;
-    }
-    if (bucket === "expired") {
-      expired += 1;
-    } else {
-      expiringSoon += 1;
-    }
+    const expiresAt = row.validUntil!;
+    const daysRemaining = daysUntilQuotationExpiry(expiresAt, now);
+    if (daysRemaining > QUOTATION_EXPIRY_WARNING_DAYS) continue;
+    if (daysRemaining < 0) expired += 1;
+    else expiringSoon += 1;
+    const l = row.quote.lead;
     items.push({
-      leadId: row.id,
-      leadNumber: row.leadNumber,
-      customerName: row.customerName,
-      companyName: row.companyName,
-      quotationNumber: quotation.quotationNumber,
-      revision: quotation.revision,
+      leadId: l.id,
+      leadNumber: l.leadNumber,
+      customerName: l.customerName,
+      companyName: l.companyName,
+      quotationNumber: row.quote.number!,
+      revision: row.revision,
       expiresAt: expiresAt.toISOString(),
-      daysRemaining: daysUntilQuotationExpiry(expiresAt, now),
-      owner: row.owner,
+      daysRemaining,
+      owner: l.owner,
     });
   }
-
   items.sort((a, b) => a.daysRemaining - b.daysRemaining);
-
   return { items, expiringSoon, expired };
 }

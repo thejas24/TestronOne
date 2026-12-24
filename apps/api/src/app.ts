@@ -17,13 +17,11 @@ import { mastersRouter } from "./routes/masters.js";
 import { publicEnquiriesRouter } from "./routes/publicEnquiries.js";
 import { publicFormsRouter } from "./routes/publicForms.js";
 import { enquiriesRouter } from "./routes/publicEnquiriesInbox.js";
-import { quotationsRouter } from "./routes/quotations.js";
 import { quotesRouter } from "./routes/quotes.js";
 import { quoteMastersRouter } from "./routes/quoteMasters.js";
 import { remindersRouter } from "./routes/reminders.js";
 import { reportsRouter } from "./routes/reports.js";
 import { permissionsRouter } from "./routes/permissions.js";
-import { quotationSheetsRouter } from "./routes/quotationSheets.js";
 import { productsRouter } from "./routes/products.js";
 import { usersRouter } from "./routes/users.js";
 
@@ -109,10 +107,8 @@ export function createApp({ webOrigin, sessionSecret, environmentId }: CreateApp
   app.use("/api/enquiries", enquiriesRouter);
   app.use("/api/master-lists", masterListsRouter);
   app.use("/api/masters", mastersRouter);
-  app.use("/api/quotations", quotationsRouter);
   app.use("/api/quotes", quotesRouter);
   app.use("/api/quote-masters", quoteMastersRouter);
-  app.use("/api/quotation-sheets", quotationSheetsRouter);
   app.use("/api/products", productsRouter);
   app.use("/api/reminders", remindersRouter);
   app.use("/api/dashboard", dashboardRouter);

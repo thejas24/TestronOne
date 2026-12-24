@@ -36,6 +36,10 @@ export const moveLeadCompany = (entityId: number, id: number, body: { companyId:
 export const changeLeadStatus = (entityId: number, id: number, body: Record<string, unknown>) =>
   apiRequest<{ lead: LeadWorkspace }>(`/api/leads/${id}/status?${q(entityId)}`, { method: "PATCH", body });
 /** SPEC-0004-ADD-006: correct the deal value of a won or lost lead. */
+/** SPEC-0004-ADD-015: Super Admin only; the lead goes back to the stage it had before it closed. */
+export const reopenLead = (entityId: number, id: number, reason: string) =>
+  apiRequest<{ lead: LeadWorkspace }>(`/api/leads/${id}/reopen?${q(entityId)}`, { method: "POST", body: { reason } });
+
 export const setLeadDealValue = (entityId: number, id: number, body: { dealValue: string; dealCurrency: string }) =>
   apiRequest<{ lead: LeadWorkspace }>(`/api/leads/${id}/deal-value?${q(entityId)}`, { method: "PATCH", body });
 export const addLeadActivity = (entityId: number, id: number, body: { type: string; summary: string }) =>

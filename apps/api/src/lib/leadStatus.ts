@@ -9,7 +9,6 @@ import {
   type PublicUser,
 } from "@testron/shared";
 import { prisma } from "./prisma.js";
-import { ensureDraftQuotation } from "./quotationDraft.js";
 
 export type LostReasonInput = {
   /** A lostReason master-list code (SPEC-0019-ADD-001 R3); quotation rejection still passes one of the fixed five. */
@@ -85,8 +84,18 @@ export async function transitionStatus(
     },
   });
 
-  if (nextStatus === "quotation") {
-    await ensureDraftQuotation(updated, actor.id, undefined, client);
+  // SPEC-0005-ADD-002 Phase 6: the move to Quotation no longer creates an old-style draft; the
+  // status route freezes the requirement instead, and the quotation starts from the wizard.
+
+  // SPEC-0004-ADD-015: closing the lead closes any customer form link that is still open.
+  if (nextStatus === "won" || nextStatus === "lost") {
+    const closed = await client.leadRequirementRequest.updateMany({
+      where: { leadId: lead.id, entityId: lead.entityId, status: { in: ["sent", "in_progress"] } },
+      data: { status: "revoked" },
+    });
+    if (closed.count > 0) {
+      await recordActivity({ leadId: lead.id, type: "note", summary: "Customer requirements form link closed: the lead is closed.", actorId: actor.id }, client);
+    }
   }
 
   const noteParts: string[] = [];

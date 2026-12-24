@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import {
   bankDetailsArePlaceholders,
   buildQuotePages,
+  diffQuoteRevisions,
   formValuesToAnswers,
   modelMismatch,
   modelSize,
@@ -177,6 +178,37 @@ describe("revisions (Phase 5)", () => {
     expect(html).toContain("Revision History");
     expect(html).toContain("Delivery terms revised");
     expect(html).toContain("01-12-2026");
+  });
+});
+
+describe("handover acceptance (Phase 6)", () => {
+  const sparesAnswers = () => formValuesToAnswers("spares", sample("TE-QF-002-sample-1.json"));
+  const snapOf = (answers: ReturnType<typeof sparesAnswers>) => {
+    const S = quoteStateFromAnswers("spares", answers, { today: TODAY });
+    return quoteSnapshotOf(ctx(), S, quotePagesInputFrom(ctx(), S, { draft: false }).settings);
+  };
+
+  it("11: reordering the customer's BOM rows lists no changes; a changed quantity is one change", () => {
+    const a = sparesAnswers();
+    const rows = a["bill-of-materials"] as string[][];
+    expect(rows.length).toBeGreaterThan(2);
+    const reversed = structuredClone(a);
+    reversed["bill-of-materials"] = [...rows].reverse();
+    expect(diffQuoteRevisions(snapOf(a), snapOf(reversed)).changes).toEqual([]);
+    const more = structuredClone(reversed);
+    const last = (more["bill-of-materials"] as string[][]).at(-1)!;
+    last[5] = String(Number(last[5]) + 1);
+    const changes = diffQuoteRevisions(snapOf(a), snapOf(more)).changes.filter((c) => c.area === "Bill of materials");
+    expect(changes).toEqual([expect.objectContaining({ kind: "changed", item: rows[0]![0], field: "quantity" })]);
+  });
+
+  it("12: the internal reason of every line stays out of the printed pages and the document data", () => {
+    const S = quoteStateFromAnswers("spares", sparesAnswers(), { today: TODAY });
+    const pages = buildQuotePages(quotePagesInputFrom(ctx(), S, { draft: false }));
+    const reasons = [...new Set(pages.derived.spares!.all.map((l) => l.why).filter((w) => w && w.length > 8))];
+    expect(reasons.length).toBeGreaterThan(0);
+    const printed = JSON.stringify(pages.spec) + JSON.stringify(pages.document) + JSON.stringify(pages.offer);
+    for (const why of reasons) expect(printed).not.toContain(why);
   });
 });
 
