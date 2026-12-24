@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Banknote, BookOpen, Boxes, Building2, Check, CheckCircle2, CircleSlash, ClipboardList, Cog, FileText,
-  Files, Layers, ListChecks, MapPin, Package, PencilRuler, Plus, Receipt, RotateCcw, ScrollText, Search, ShieldCheck, SlidersHorizontal,
-  Trash2, Undo2, UserRound, X, type LucideIcon,
+  Files, GitCompare, Layers, ListChecks, MapPin, Package, PencilRuler, Plus, Receipt, RotateCcw, ScrollText, Search, ShieldCheck, SlidersHorizontal,
+  Sparkles, Trash2, Undo2, UserRound, X, type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -10,7 +10,7 @@ import { REQUIREMENT_FORMS, REQUIREMENT_TYPE_LABELS } from "@testron/shared";
 import {
   DRAWING_PARTS, MATERIALS, PART_FORMATS, PART_NAMES, PART_PAGES, PLACE_OF_SUPPLY_LABELS, QUOTE_PAGE_TOGGLES, QUOTE_PART_TYPES,
   REQUIREMENT_OF_PART, SCOPE_PRESETS, SET_ROW, barrelPurposes, canApprove, chargesOf, drawExtruder, formatMinor, inputFields,
-  quoteAnnex, quoteModels, quotePlace, quoteReview, quoteSignatories, quoteStateFromAnswers, applyHouseDefaults,
+  quoteAnnex, quoteModels, quotePagesInputFrom, quotePlace, quoteReview, quoteSignatories, quoteStateFromAnswers, applyHouseDefaults,
   type DerivedLine, type DerivedPart, type PartState, type QuoteCharge, type QuoteDocContext, type QuotePages, type QuotePartType,
   type QuoteState, type Supply,
 } from "@testron/shared/quotation";
@@ -46,6 +46,8 @@ export type WizardCtx = {
   quote: QuoteDetail;
   readOnly: boolean;
   goStep: (key: StepKey) => void;
+  /** Phase 5: Submit for Approval (or the approver's actions), shown at the end of the Review step. */
+  review?: (todo: number) => ReactNode;
 };
 
 export type StepKey = "lead" | "customer" | "inputs" | "scope" | "bom" | "drawing" | "sections" | "pages" | "price" | "terms" | "review";
@@ -919,8 +921,33 @@ export function ReviewStep({ w }: { w: WizardCtx }) {
           <span>I have reviewed the bill of materials, sections, prices and terms.<span className="block text-label text-muted-foreground">Any later change clears this tick.</span></span>
         </label>
       </Card>
-      <Notice icon={ShieldCheck}>Submitting for approval, the approved PDF and the customer's reply come in the next phase. The draft is saved as you work.</Notice>
+      {w.ctx.revision > 0 ? <RevisionSummary w={w} /> : null}
+      {w.review?.(blocking.length)}
     </div>
+  );
+}
+
+/** From Rev 1: what changed since the last issued revision, and the summary the customer reads. */
+function RevisionSummary({ w }: { w: WizardCtx }) {
+  const changes = (quotePagesInputFrom(w.ctx, w.state, { draft: true }).changes ?? []).filter((c) => c.area !== "Calculated values");
+  const summary = w.state.doc?.summary ?? "";
+  const suggest = () => changes.slice(0, 6).map((c) => `${c.item}${c.kind === "changed" && c.to ? `: ${c.to}` : c.kind === "added" ? " added" : c.kind === "removed" ? " removed" : ""}`).join("; ");
+  return (
+    <Card>
+      <CardTitle icon={GitCompare}>Changes since Rev {w.ctx.revision - 1}</CardTitle>
+      {changes.length ? (
+        <ul className="mt-3 flex flex-col gap-1 text-table">
+          {changes.slice(0, 12).map((c, i) => <li key={i} className="flex gap-2"><span className="w-36 shrink-0 text-muted-foreground">{c.area}{c.part ? ` (${c.part})` : ""}</span><span className="min-w-0">{c.item}{c.kind === "changed" ? `: ${c.from || "—"} → ${c.to || "—"}` : ` ${c.kind}`}</span></li>)}
+          {changes.length > 12 ? <li className="text-label text-muted-foreground">and {changes.length - 12} more</li> : null}
+        </ul>
+      ) : <p className="mt-2 text-table text-muted-foreground">No changes yet. Submitting will ask for a confirmation.</p>}
+      <div className="mt-4">
+        <WField label="Summary for the customer" id="rev-summary" hint="Printed on the Revision History page. Keep it short.">
+          <textarea id="rev-summary" rows={2} maxLength={300} className={textareaClass} disabled={w.readOnly} value={summary} onChange={(e) => { const v = e.target.value; w.update((s) => { s.doc ??= {}; s.doc.summary = v; }, true); }} />
+        </WField>
+        {changes.length && !summary.trim() && !w.readOnly ? <Button size="sm" variant="secondary" className="mt-2" onClick={() => { const v = suggest(); w.update((s) => { s.doc ??= {}; s.doc.summary = v.slice(0, 300); }, true); }}><Sparkles aria-hidden />Suggest from the changes</Button> : null}
+      </div>
+    </Card>
   );
 }
 

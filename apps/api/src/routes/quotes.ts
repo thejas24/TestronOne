@@ -13,6 +13,7 @@ import { renderQuotePdf } from "../lib/quotationPdf/quotePdf.js";
 import { QuotationPdfError } from "../lib/quotationPdf/types.js";
 import {
   OPEN_REVISION_STATUSES,
+  allocateQuoteNumber,
   answersOfVersion,
   buildDraftState,
   checkDraftState,
@@ -24,6 +25,22 @@ import {
   toRevisionSummary,
 } from "../lib/quotes.js";
 import { freezeRequirement } from "../lib/requirementFreeze.js";
+import { lostReasonLabel } from "../lib/companyMasterLists.js";
+import { readDealInput } from "../lib/dealValue.js";
+import { unlinkStoredFiles } from "../lib/documents.js";
+import { storeQuoteUpload } from "../lib/uploads.js";
+import {
+  REQUOTE_CATEGORIES,
+  ReviewBlockedError,
+  SENT_CHANNELS,
+  assertNoBlockingIssues,
+  entityToday,
+  evaluateRevision,
+  isApprover,
+  quoteLinesOf,
+  sha256Hex,
+  validUntilOf,
+} from "../lib/quoteWorkflow.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireEntity } from "../middleware/requireEntity.js";
 import { requireFreshPassword } from "../middleware/requireFreshPassword.js";
@@ -33,7 +50,8 @@ import { requireRole } from "../middleware/requireRole.js";
 /**
  * SPEC-0005-ADD-002 Phase 2: quotations (the new Quote* tables). Ready-to-quote list, start a draft,
  * autosave, start over, discard, list and detail; Phase 3 adds the draft preview PDF; Phase 4 the
- * wizard's document context and the summary counts. Approval and outcomes follow in later phases.
+ * wizard's document context and the summary counts; Phase 5 submit, return, approve (numbers the
+ * quote, prints and stores the PDF), mark as sent, the customer's outcome and Re-Quote.
  * Every write re-checks the actor, entity, module and lead inside its own transaction.
  */
 export const quotesRouter = Router();
@@ -44,6 +62,10 @@ const actor = (res: Response): PublicUser => res.locals.user;
 const activeEntityId = (res: Response): number => res.locals.entityId as number;
 
 function sendError(res: Response, error: MutationAuthorizationError) {
+  if (error instanceof ReviewBlockedError) {
+    res.status(error.status).json({ error: error.message, code: error.code, issues: error.issues });
+    return;
+  }
   res.status(error.status).json(error.field ? { error: error.message, field: error.field } : { error: error.message });
 }
 
@@ -57,6 +79,22 @@ function isUniqueViolation(error: unknown) {
  * Runs a quote write: fresh actor/entity/module check, then the quote and its lead re-read inside
  * the same transaction (Sales only on leads they own; never another entity's quote).
  */
+/** As quoteMutation, but throws instead of answering (for multi-step work such as approval). */
+async function inQuoteTx<T>(
+  id: number,
+  res: Response,
+  work: (tx: Prisma.TransactionClient, ctx: { user: PublicUser; quote: NonNullable<Awaited<ReturnType<typeof prisma.quote.findFirst>>>; lead: Awaited<ReturnType<typeof authorizeLeadTarget>> }) => Promise<T>,
+): Promise<T> {
+  const user = actor(res);
+  return prisma.$transaction(async (tx) => {
+    const authorized = await authorizeMutation(tx, { actorId: user.id, explicitEntityId: activeEntityId(res), requiredModule: "quotations" });
+    const quote = await tx.quote.findFirst({ where: { id, entityId: authorized.entityId } });
+    if (!quote) throw new MutationAuthorizationError("Quotation not found", 404);
+    const lead = await authorizeLeadTarget(tx, quote.leadId, authorized.actor, authorized.entityId);
+    return work(tx, { user: authorized.actor, quote, lead });
+  });
+}
+
 async function quoteMutation<T>(
   req: Request,
   res: Response,
@@ -141,7 +179,7 @@ quotesRouter.get("/", async (req, res) => {
     take: 200,
     include: {
       lead: { select: { id: true, leadNumber: true, companyName: true, status: true, owner: { select: { id: true, name: true } } } },
-      revisions: { where: { status: { not: "discarded" } }, orderBy: { revision: "desc" }, take: 1, include: { createdBy: { select: { id: true, name: true } } } },
+      revisions: { where: { status: { not: "discarded" } }, orderBy: { revision: "desc" }, take: 1, include: { createdBy: { select: { id: true, name: true } }, document: { select: { id: true, originalName: true, size: true } } } },
     },
   });
   res.setHeader("Cache-Control", "no-store");
@@ -229,7 +267,7 @@ quotesRouter.get("/:id", async (req, res) => {
     where: { id, entityId: activeEntityId(res) },
     include: {
       lead: { select: { id: true, entityId: true, ownerId: true, leadNumber: true, companyName: true, customerName: true, status: true } },
-      revisions: { orderBy: { revision: "asc" }, include: { createdBy: { select: { id: true, name: true } }, requirementVersion: true } },
+      revisions: { orderBy: { revision: "asc" }, include: { createdBy: { select: { id: true, name: true } }, approvedBy: { select: { id: true, name: true } }, document: { select: { id: true, originalName: true, size: true } }, requirementVersion: true } },
       events: { orderBy: { createdAt: "asc" }, include: { actor: { select: { id: true, name: true } } } },
     },
   });
@@ -500,6 +538,346 @@ quotesRouter.get("/stats/summary", async (_req, res) => {
       issuedOpen: issued.length,
       expiringThisWeek: issued.filter((r) => r.validUntil && r.validUntil >= now && r.validUntil <= week).length,
       openValue: [...value.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, beforeTaxMinor]) => ({ currency, beforeTaxMinor })),
+    },
+  });
+});
+
+// ------------------------------------------------------------------------------------------------
+// Phase 5: approval, sending, the customer's outcome and Re-Quote.
+
+const submitSchema = z.object({ lockVersion: z.number().int().positive(), confirmNoChanges: z.boolean().optional() }).strict();
+
+/**
+ * Submit for approval. The server reruns the review checks on the stored draft; any blocking check
+ * refuses it. A Re-Quote with no changes needs a confirmation. From here the content is locked.
+ */
+quotesRouter.post("/:id/submit", async (req, res) => {
+  const parsed = submitSchema.safeParse(req.body);
+  if (!parsed.success) {
+    fieldError(res, "lockVersion", "Reload the draft and try again.");
+    return;
+  }
+  const result = await quoteMutation(req, res, async (tx, { quote, lead, user }) => {
+    const open = await openRevision(tx, quote.id);
+    if (!open || open.status !== "draft") throw new MutationAuthorizationError("This quotation has no draft to submit.", 409);
+    if (open.lockVersion !== parsed.data.lockVersion) throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
+    const evaluated = await evaluateRevision(tx, quote, open, { draft: true });
+    assertNoBlockingIssues(evaluated.issues, "submitted");
+    if (open.revision > 0 && evaluated.changes && evaluated.changes.count === 0 && !parsed.data.confirmNoChanges) {
+      throw new ReviewBlockedError("Nothing has changed since the last issued revision. Submit anyway?", [], "no_changes");
+    }
+    const now = new Date();
+    const saved = await tx.quoteRevision.updateMany({
+      where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion },
+      data: { status: "awaiting_approval", submittedById: user.id, submittedAt: now, lockVersion: { increment: 1 } },
+    });
+    if (saved.count === 0) throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
+    await tx.quote.update({ where: { id: quote.id }, data: { updatedAt: now } });
+    await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: open.id, type: "submitted", actorId: user.id, data: { totalMinor: evaluated.built.offer.totalMinor, currency: evaluated.built.offer.currency } } });
+    await recordActivity({ leadId: lead.id, type: "note", summary: `Quotation Rev ${open.revision} submitted for approval.`, actorId: user.id }, tx);
+    return tx.quoteRevision.findUniqueOrThrow({ where: { id: open.id } });
+  });
+  if (result) res.json({ revision: { ...toRevisionSummary(result), lockVersion: result.lockVersion } });
+});
+
+const returnSchema = z.object({ comment: z.string().trim().min(1, "Say what needs changing.").max(1000) }).strict();
+
+/** Return to the preparer (Admin or Super Admin; comment required). The draft opens for editing again. */
+quotesRouter.post("/:id/return", async (req, res) => {
+  const parsed = returnSchema.safeParse(req.body);
+  if (!parsed.success) {
+    fieldError(res, "comment", parsed.error.issues[0]?.message ?? "Say what needs changing.");
+    return;
+  }
+  const result = await quoteMutation(req, res, async (tx, { quote, lead, user }) => {
+    if (!isApprover(user)) throw new MutationAuthorizationError("Only an Admin or Super Admin can return a quotation.", 403);
+    const open = await openRevision(tx, quote.id);
+    if (!open || open.status !== "awaiting_approval") throw new MutationAuthorizationError("This quotation is not waiting for approval.", 409);
+    const now = new Date();
+    await tx.quoteRevision.update({ where: { id: open.id }, data: { status: "draft", returnedById: user.id, returnedAt: now, returnComment: parsed.data.comment, lockVersion: { increment: 1 } } });
+    await tx.quote.update({ where: { id: quote.id }, data: { updatedAt: now } });
+    await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: open.id, type: "returned", actorId: user.id, comment: parsed.data.comment } });
+    await recordActivity({ leadId: lead.id, type: "note", summary: `Quotation Rev ${open.revision} returned for changes: ${parsed.data.comment}`, actorId: user.id }, tx);
+    return tx.quoteRevision.findUniqueOrThrow({ where: { id: open.id } });
+  });
+  if (result) res.json({ revision: { ...toRevisionSummary(result), lockVersion: result.lockVersion } });
+});
+
+const approveSchema = z.object({ lockVersion: z.number().int().positive() }).strict();
+
+/** Approve and issue (above). */
+async function approveQuote(req: Request, res: Response, id: number, lockVersion: number) {
+  // 1. Fresh checks, the number (kept on the quote if printing later fails, so a retry reuses it)
+  //    and the pages, all worked out on the server from the stored draft.
+  const prepared = await inQuoteTx(id, res, async (tx, { quote, lead, user }) => {
+    if (!isApprover(user)) throw new MutationAuthorizationError("Only an Admin or Super Admin can approve a quotation.", 403);
+    const open = await openRevision(tx, quote.id);
+    if (!open || open.status !== "awaiting_approval") throw new MutationAuthorizationError("This quotation is not waiting for approval.", 409);
+    if (open.lockVersion !== lockVersion) throw new MutationAuthorizationError("This quotation changed. Reload and check it again.", 409, "lockVersion");
+    if (open.submittedById === user.id) throw new MutationAuthorizationError("You submitted this quotation, so another Admin or Super Admin must approve it.", 403);
+    const date = await entityToday(tx, quote.entityId);
+    const before = await evaluateRevision(tx, quote, open, { draft: false, date });
+    assertNoBlockingIssues(before.issues, "approved");
+    await allocateQuoteNumber(tx, quote);
+    const numbered = await tx.quote.findUniqueOrThrow({ where: { id: quote.id } });
+    const evaluated = await evaluateRevision(tx, numbered, open, { draft: false, date });
+    return { open, quote: numbered, lead, evaluated, date };
+  });
+  const { open, quote, lead, evaluated, date } = prepared;
+  const number = quote.number ?? "";
+
+  // 2. Print outside any transaction. A failure leaves the revision waiting for approval.
+  const printed = await renderQuotePdf(evaluated.built.spec, `Quotation ${number} Rev ${open.revision}`);
+  if (printed.blocked.length) {
+    console.error(`Quote ${quote.id} PDF tried to fetch ${printed.blocked.length} resource(s); refused.`);
+    throw new QuotationPdfError("The PDF could not be made safely.");
+  }
+  const sha256 = sha256Hex(printed.pdf);
+  const stored = await storeQuoteUpload({ leadId: lead.id, originalName: quotePdfFileName(number, open.revision, evaluated.context.customer.name), mimeType: "application/pdf", buffer: printed.pdf });
+
+  // 3. One transaction: the file, the lines, the issued revision, the previous one superseded, the
+  //    lead released. Re-checked: if someone approved, returned or changed it meanwhile, nothing is
+  //    kept and the file is removed; the unique revision link means a retry never stores a second file.
+  try {
+    return await inQuoteTx(id, res, async (tx, { quote: fresh, lead: freshLead, user }) => {
+      if (!isApprover(user)) throw new MutationAuthorizationError("Only an Admin or Super Admin can approve a quotation.", 403);
+      const current = await tx.quoteRevision.findUnique({ where: { id: open.id } });
+      if (!current || current.status !== "awaiting_approval" || current.lockVersion !== lockVersion || fresh.number !== quote.number) {
+        throw new MutationAuthorizationError("This quotation changed while it was being approved. Reload and check it again.", 409);
+      }
+      if (current.submittedById === user.id) throw new MutationAuthorizationError("You submitted this quotation, so another Admin or Super Admin must approve it.", 403);
+      const { built, snapshot, changes, masterVersionIds, context, state, input } = evaluated;
+      const offer = built.offer;
+      const now = new Date();
+      const document = await tx.leadDocument.create({
+        data: {
+          leadId: freshLead.id, uploadedBy: user.id, originalName: stored.originalName, storedName: stored.storedName, path: stored.path, mimeType: stored.mimeType, size: stored.size,
+          documentType: "quotation", quotationRevision: open.revision, quoteId: fresh.id, quoteRevisionId: open.id, sha256,
+          description: `Quotation ${number} Rev ${open.revision}`,
+        },
+      });
+      const lines = quoteLinesOf(built);
+      if (lines.length) await tx.quoteLine.createMany({ data: lines.map((l) => ({ ...l, entityId: fresh.entityId, quoteRevisionId: open.id })) });
+      await tx.quoteRevision.updateMany({ where: { quoteId: fresh.id, status: "issued" }, data: { status: "superseded" } });
+      await tx.quoteRevision.update({
+        where: { id: open.id },
+        data: {
+          status: "issued", approvedById: user.id, approvedAt: now, state: state as object, snapshot: snapshot as object, masterVersionIds: masterVersionIds as object,
+          placeOfSupply: offer.tax.place, subtotalMinor: BigInt(offer.goodsMinor), discountMinor: BigInt(offer.discountMinor), chargesMinor: BigInt(offer.chargesMinor),
+          beforeTaxMinor: BigInt(offer.beforeTaxMinor), taxMinor: BigInt(offer.tax.taxMinor), totalMinor: BigInt(offer.totalMinor), taxLines: offer.tax.lines as object,
+          validUntil: validUntilOf(date, input.validityDays), customer: context.customer as object,
+          changeList: changes ? ({ ...changes, summary: state.doc?.summary?.trim() ?? "" } as object) : Prisma.DbNull,
+        },
+      });
+      await tx.quote.update({ where: { id: fresh.id }, data: { updatedAt: now } });
+      await tx.quoteEvent.create({ data: { entityId: fresh.entityId, quoteId: fresh.id, quoteRevisionId: open.id, type: "approved", actorId: user.id, data: { number, documentId: document.id, sha256, totalMinor: offer.totalMinor, currency: offer.currency } } });
+      if (freshLead.status === "quotation") {
+        await transitionStatus(freshLead, "quotation_released", user, `Quotation ${number} Rev ${open.revision} approved and issued.`, null, tx);
+      }
+      await recordActivity({ leadId: freshLead.id, type: "note", summary: `Quotation ${number} Rev ${open.revision} approved. PDF stored: ${stored.originalName}`, actorId: user.id }, tx);
+      return { revisionId: open.id, documentId: document.id, number };
+    });
+  } catch (error) {
+    await unlinkStoredFiles([stored.path]);
+    throw error;
+  }
+}
+
+/**
+ * Approve (Admin or Super Admin, never the submitter): numbers the quote at its first approval,
+ * prints the PDF and stores it on the lead with its SHA-256, issues the revision, supersedes the
+ * previous one and moves the lead to Quotation Released.
+ */
+quotesRouter.post("/:id/approve", async (req, res) => {
+  const id = parseLeadId(String(req.params.id));
+  const parsed = approveSchema.safeParse(req.body);
+  if (id === null || !parsed.success) {
+    res.status(400).json({ error: id === null ? "Invalid quotation" : "Reload the quotation and try again." });
+    return;
+  }
+  try {
+    const result = await approveQuote(req, res, id, parsed.data.lockVersion);
+    res.json(result);
+  } catch (error) {
+    if (error instanceof MutationAuthorizationError) {
+      sendError(res, error);
+      return;
+    }
+    if (error instanceof QuotationPdfError) {
+      console.error(`Quote ${id} approval PDF failed: ${error.message}`);
+      res.status(503).json({ error: "The PDF could not be made right now. The quotation is still waiting for approval; try again shortly." });
+      return;
+    }
+    if (isUniqueViolation(error)) {
+      res.status(409).json({ error: "This revision was already issued. Reload to see it." });
+      return;
+    }
+    throw error;
+  }
+});
+
+/** The latest issued revision of a quote still waiting for the customer. */
+async function liveIssued(tx: Prisma.TransactionClient, quote: { id: number; status: string; outcome: string | null }) {
+  if (quote.status !== "open" || quote.outcome) throw new MutationAuthorizationError("This quotation already has the customer's answer.", 409);
+  const issued = await tx.quoteRevision.findFirst({ where: { quoteId: quote.id, status: "issued" }, orderBy: { revision: "desc" } });
+  if (!issued) throw new MutationAuthorizationError("This quotation has not been issued yet.", 409);
+  return issued;
+}
+
+const sentSchema = z
+  .object({
+    sentOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the date it was sent."),
+    channel: z.enum(SENT_CHANNELS),
+  })
+  .strict();
+
+/** Mark as sent (optional): the date and how the issued PDF went to the customer. */
+quotesRouter.post("/:id/sent", async (req, res) => {
+  const parsed = sentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    fieldError(res, String(issue?.path[0] ?? "sentOn"), issue?.message ?? "Invalid request");
+    return;
+  }
+  const result = await quoteMutation(req, res, async (tx, { quote, lead, user }) => {
+    const issued = await liveIssued(tx, quote);
+    const sentAt = new Date(`${parsed.data.sentOn}T12:00:00Z`);
+    if (Number.isNaN(sentAt.getTime()) || sentAt.getTime() > Date.now() + 36 * 3600 * 1000) throw new MutationAuthorizationError("The sent date cannot be in the future.", 400, "sentOn");
+    if (issued.approvedAt && sentAt.getTime() < issued.approvedAt.getTime() - 36 * 3600 * 1000) throw new MutationAuthorizationError("The sent date cannot be before the quotation was issued.", 400, "sentOn");
+    await tx.quoteRevision.update({ where: { id: issued.id }, data: { sentAt, sentChannel: parsed.data.channel } });
+    await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: issued.id, type: "sent", actorId: user.id, data: { sentOn: parsed.data.sentOn, channel: parsed.data.channel } } });
+    await recordActivity({ leadId: lead.id, type: "note", summary: `Quotation ${quote.number ?? ""} Rev ${issued.revision} marked as sent (${parsed.data.channel}) on ${parsed.data.sentOn}.`, actorId: user.id }, tx);
+    return tx.quoteRevision.findUniqueOrThrow({ where: { id: issued.id } });
+  });
+  if (result) res.json({ revision: toRevisionSummary(result) });
+});
+
+const outcomeSchema = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("approved"), dealValue: z.union([z.string(), z.number()]), dealCurrency: z.string(), notes: z.string().trim().max(2000).optional() }).strict(),
+  z.object({ outcome: z.literal("declined"), lostReason: z.string().trim().min(1, "Choose why the customer declined."), notes: z.string().trim().max(2000).optional() }).strict(),
+  z
+    .object({
+      outcome: z.literal("requote"),
+      category: z.enum(REQUOTE_CATEGORIES),
+      reason: z.string().trim().min(1, "Say why the customer asked for a new revision.").max(500),
+      requirementChanged: z.boolean(),
+    })
+    .strict(),
+]);
+
+/**
+ * The customer's answer on the latest issued revision. Approved: the lead is won with the deal
+ * value (pre-filled in the screen with the total before tax). Declined: the lead is lost with a
+ * Lost Reason. Re-Quote: Rev n+1 opens as a draft copy (same number, same master versions,
+ * today's date) and the lead goes back to Quotation; a changed requirement saves the next version.
+ */
+quotesRouter.post("/:id/outcome", async (req, res) => {
+  const parsed = outcomeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    fieldError(res, String(issue?.path[0] ?? "outcome"), issue?.message ?? "Invalid request");
+    return;
+  }
+  const body = parsed.data;
+  const result = await quoteMutation(req, res, async (tx, { quote, lead, user }) => {
+    if (lead.status !== "quotation_released") throw new MutationAuthorizationError("Record the customer's answer once the quotation has been released.", 409);
+    if (await openRevision(tx, quote.id)) throw new MutationAuthorizationError("A new revision is already in progress. Finish or discard it first.", 409);
+    const issued = await liveIssued(tx, quote);
+    const now = new Date();
+    const label = `Quotation ${quote.number ?? ""} Rev ${issued.revision}`;
+    if (body.outcome === "approved") {
+      const deal = readDealInput(body as unknown as Record<string, unknown>);
+      if (!deal) throw new MutationAuthorizationError("Enter the final deal value.", 400, "dealValue");
+      await tx.quote.update({ where: { id: quote.id }, data: { status: "won", outcome: "approved", outcomeAt: now, outcomeById: user.id, outcomeNotes: body.notes || null } });
+      await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: issued.id, type: "outcome_approved", actorId: user.id, comment: body.notes || null, data: { dealMinor: deal.minor, currency: deal.currency } } });
+      await transitionStatus(lead, "won", user, `${label} approved by the customer.${body.notes ? ` ${body.notes}` : ""}`, null, tx, deal);
+      return { outcome: "approved" as const };
+    }
+    if (body.outcome === "declined") {
+      const reasonLabel = await lostReasonLabel(tx, body.lostReason);
+      if (!reasonLabel) throw new MutationAuthorizationError("Choose why the customer declined.", 400, "lostReason");
+      await tx.quote.update({ where: { id: quote.id }, data: { status: "lost", outcome: "declined", outcomeAt: now, outcomeById: user.id, outcomeReason: body.lostReason, outcomeNotes: body.notes || null } });
+      await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: issued.id, type: "outcome_declined", actorId: user.id, comment: body.notes || null, data: { lostReason: body.lostReason } } });
+      await transitionStatus(lead, "lost", user, `${label} declined by the customer.`, { reason: body.lostReason, notes: body.notes || null, label: reasonLabel }, tx);
+      return { outcome: "declined" as const };
+    }
+    // Re-Quote: the next revision starts as a full copy of the issued one.
+    const version = body.requirementChanged ? await freezeRequirement(tx, lead, user.id, "requote") : null;
+    const last = await tx.quoteRevision.findFirst({ where: { quoteId: quote.id }, orderBy: { revision: "desc" } });
+    const nextRevision = (last?.revision ?? issued.revision) + 1;
+    const copied = issued.state as { f?: Record<string, unknown>; doc?: Record<string, unknown> };
+    const today = await entityToday(tx, quote.entityId, now);
+    const { summary: _summary, ...doc } = copied.doc ?? {};
+    const state = { ...copied, f: { ...(copied.f ?? {}), rev: String(nextRevision), date: today }, doc };
+    await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: issued.id, type: "outcome_requote", actorId: user.id, comment: body.reason, data: { category: body.category, requirementChanged: body.requirementChanged } } });
+    const draft = await tx.quoteRevision.create({
+      data: {
+        entityId: quote.entityId, quoteId: quote.id, revision: nextRevision, requirementVersionId: version?.id ?? issued.requirementVersionId, state: state as object,
+        masterVersionIds: (issued.masterVersionIds ?? Prisma.DbNull) as Prisma.InputJsonValue, currency: issued.currency,
+        requoteCategory: body.category, requoteReason: body.reason, requirementChanged: body.requirementChanged, createdById: user.id,
+      },
+    });
+    await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: draft.id, type: "revision_started", actorId: user.id, data: { revision: nextRevision, requirementVersion: version?.version ?? null } } });
+    await tx.quote.update({ where: { id: quote.id }, data: { updatedAt: now } });
+    await transitionStatus(lead, "quotation", user, `Re-Quote of ${label}: ${body.reason}`, null, tx);
+    return { outcome: "requote" as const, revisionId: draft.id, revision: nextRevision };
+  });
+  if (result) res.json(result);
+});
+
+const updateMastersSchema = z.object({ lockVersion: z.number().int().positive() }).strict();
+
+/** A Re-Quote draft keeps the previous revision's master versions; this moves it to the current ones. */
+quotesRouter.post("/:id/update-masters", async (req, res) => {
+  const parsed = updateMastersSchema.safeParse(req.body);
+  if (!parsed.success) {
+    fieldError(res, "lockVersion", "Reload the draft and try again.");
+    return;
+  }
+  const result = await quoteMutation(req, res, async (tx, { quote, user }) => {
+    const open = await openRevision(tx, quote.id);
+    if (!open || open.status !== "draft") throw new MutationAuthorizationError("This quotation has no draft to update.", 409);
+    const saved = await tx.quoteRevision.updateMany({ where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion }, data: { masterVersionIds: Prisma.DbNull, lockVersion: { increment: 1 } } });
+    if (saved.count === 0) throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
+    await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: open.id, type: "masters_updated", actorId: user.id } });
+    return tx.quoteRevision.findUniqueOrThrow({ where: { id: open.id } });
+  });
+  if (result) res.json({ revision: { id: result.id, lockVersion: result.lockVersion } });
+});
+
+/** One revision's stored record (snapshot, change list, totals) for the Revisions screen and compare. */
+quotesRouter.get("/:id/revisions/:revisionId", async (req, res) => {
+  const id = parseLeadId(String(req.params.id));
+  const revisionId = parseLeadId(String(req.params.revisionId));
+  if (id === null || revisionId === null) {
+    res.status(400).json({ error: "Invalid quotation" });
+    return;
+  }
+  const user = actor(res);
+  const quote = await prisma.quote.findFirst({ where: { id, entityId: activeEntityId(res) }, include: { lead: { select: { id: true, entityId: true, ownerId: true } } } });
+  if (!quote || !canAccessLead(user, quote.lead, activeEntityId(res))) {
+    res.status(404).json({ error: "Quotation not found" });
+    return;
+  }
+  const r = await prisma.quoteRevision.findFirst({
+    where: { id: revisionId, quoteId: quote.id, entityId: quote.entityId },
+    include: { createdBy: { select: { id: true, name: true } }, approvedBy: { select: { id: true, name: true } }, submittedBy: { select: { id: true, name: true } }, document: { select: { id: true, originalName: true, size: true, sha256: true } } },
+  });
+  if (!r) {
+    res.status(404).json({ error: "Revision not found" });
+    return;
+  }
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    revision: {
+      ...toRevisionSummary(r),
+      approvedBy: r.approvedBy,
+      submittedBy: r.submittedBy,
+      snapshot: r.snapshot,
+      changeList: r.changeList,
+      taxLines: r.taxLines,
+      customer: r.customer,
+      document: r.document,
     },
   });
 });

@@ -26,6 +26,7 @@ import { buildTestApp, closeTestServer, loginAs, refreshCsrfToken } from "./setu
 import { createHash } from "node:crypto";
 import { allocateQuoteNumber, ensureQuotationNumbering } from "../src/lib/quotes.js";
 import { closeQuotationPdfBrowser } from "../src/lib/quotationPdf/htmlRenderer.js";
+import { SET_ROW } from "@testron/shared/quotation";
 
 let ctx: SeededContext;
 let app: Server;
@@ -6198,7 +6199,7 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
   const start = (who: PersonaKey, leadId: number, entity: "uae" | "india" = "uae") => call(who, "post", "/api/quotes", { leadId }, entity);
 
   beforeAll(async () => {
-    for (const p of PERSONAS.filter((x) => ["superAdmin", "adminUae", "adminIndia", "salesUae", "salesIndia"].includes(x.key))) {
+    for (const p of PERSONAS.filter((x) => ["superAdmin", "secondSuperAdmin", "adminUae", "raceAdmin", "adminIndia", "salesUae", "salesIndia"].includes(x.key))) {
       const id = ctx.userIds[p.key];
       await prisma.user.update({ where: { id }, data: { role: p.role, active: true } });
       await syncModuleGrantsForRole(id, p.role);
@@ -6610,4 +6611,263 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     expect(await stats("adminIndia", "india")).toEqual(india0);
     expect((await call("adminUae", "get", "/api/quotes/stats/summary", undefined, "india")).status).toBe(403);
   }, 60_000);
+  // Phase 5: approval, outcomes, Re-Quote and revisions.
+  const SIGNER = "Test Signer";
+  let approvableReady = false;
+  /** Confirmed masters for the UAE company (real-looking bank, one signatory) and a customer address. */
+  async function makeEntityApprovable() {
+    if (approvableReady) return;
+    const entityId = ctx.entityIds.uae;
+    const put = async (kind: string, content: object | null) => {
+      const latest = await prisma.quoteMasterVersion.findFirst({ where: { entityId, kind }, orderBy: { version: "desc" } });
+      if (!content && (!latest || latest.status === "confirmed")) return;
+      await prisma.quoteMasterVersion.create({ data: { entityId, kind, version: (latest?.version ?? 0) + 1, content: (content ?? latest!.content) as object, status: "confirmed", changedById: ctx.userIds.superAdmin, note: "security test" } });
+    };
+    await put("bank", { beneficiary: "Testron Engineering FZC LLC", bankName: "Example Bank", accountNumber: "0123456789", iban: "AE070331234567890123456", swift: "EXAMAEAD" });
+    await put("signatories", { people: [{ name: SIGNER, title: "Director" }] });
+    await put("tax", { gstPercent: "18", homeState: "Karnataka", homeStateAliases: "KA", indiaExportWording: "Export", vatPercent: "5", uaeExportWording: "Zero-rated export" });
+    const hasCompany = await prisma.quoteMasterVersion.count({ where: { entityId, kind: "company" } });
+    await put("company", hasCompany ? null : { legalName: "Testron Engineering FZC LLC", registrationLabel: "TRN", registrationNumber: "100000000000003", address: "Sample Tower\nAjman, United Arab Emirates" });
+    for (const kind of ["clauses", "charges", "component_makes", "machine_models"]) await put(kind, null);
+    if (!(await prisma.companyAddress.count({ where: { companyId: uaeCompany } }))) {
+      await prisma.companyAddress.create({ data: { companyId: uaeCompany, purpose: "business", line1: "1 Quote Street", city: "Dubai", state: "Dubai", country: "United Arab Emirates", isDefault: true } });
+    }
+    approvableReady = true;
+  }
+  /** Prices the draft (one set price per part, every extra charge) and chooses the signatory, through autosave. */
+  async function priceDraft(who: PersonaKey, quoteId: number, rate = "125000", summary?: string) {
+    const detail = await call(who, "get", `/api/quotes/${quoteId}`);
+    expect(detail.status).toBe(200);
+    const open = detail.body.quote.open as { state: { q: Record<string, { mode: string; gp: Record<string, string>; ex: string[][] }>; doc?: Record<string, unknown> }; lockVersion: number };
+    for (const q of Object.values(open.state.q)) {
+      q.mode = "set";
+      q.gp[SET_ROW] = rate;
+      q.ex = q.ex.map((e) => [e[0] ?? "", e[1] ?? "", e[2] ?? "", e[3] ?? "", e[4] ?? "", "500"]);
+    }
+    open.state.doc = { ...(open.state.doc ?? {}), signatory: SIGNER, ...(summary !== undefined ? { summary } : {}) };
+    const saved = await call(who, "put", `/api/quotes/${quoteId}/draft`, { lockVersion: open.lockVersion, state: open.state });
+    expect(saved.status).toBe(200);
+    return saved.body.revision.lockVersion as number;
+  }
+  const submit = (who: PersonaKey, id: number, lockVersion: number, extra: object = {}) => call(who, "post", `/api/quotes/${id}/submit`, { lockVersion, ...extra });
+  const approve = async (who: PersonaKey, id: number, entity: "uae" | "india" = "uae") => {
+    const detail = await call(who === "adminIndia" ? "superAdmin" : who, "get", `/api/quotes/${id}`);
+    return call(who, "post", `/api/quotes/${id}/approve`, { lockVersion: detail.body.quote.open?.lockVersion ?? 1 }, entity);
+  };
+  /** A ready lead of `owner`, started, priced and submitted by `preparer`. */
+  async function submitted(owner: PersonaKey, preparer: PersonaKey = owner) {
+    await makeEntityApprovable();
+    const l = await readyLead(owner);
+    const created = await start(preparer, l.id);
+    expect(created.status).toBe(201);
+    const id = created.body.quote.id as number;
+    const lock = await priceDraft(preparer, id);
+    const sent = await submit(preparer, id, lock);
+    expect(sent.status, JSON.stringify(sent.body)).toBe(200);
+    return { lead: l, id, revisionId: created.body.revision.id as number };
+  }
+  const fileHash = async (path: string) => createHash("sha256").update(await (await import("node:fs/promises")).readFile(absoluteUploadPath(path))).digest("hex");
+
+  it("submit reruns the review checks; content is locked while waiting; return needs an approver and a comment", async () => {
+    await makeEntityApprovable();
+    const l = await readyLead("salesUae");
+    const created = await start("salesUae", l.id);
+    const id = created.body.quote.id as number;
+    // Unpriced: refused with the blocking checks.
+    const refused = await submit("salesUae", id, 1);
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe("review_blocked");
+    expect((refused.body.issues as Array<{ code: string }>).map((i) => i.code)).toEqual(expect.arrayContaining(["missing_rates", "no_signatory"]));
+    const lock = await priceDraft("salesUae", id);
+    expect((await submit("salesUae", id, lock - 1)).status).toBe(409);
+    expect((await submit("salesUae", id, lock)).status).toBe(200);
+    // Locked: no autosave, no discard, no second submit.
+    const detail = await call("salesUae", "get", `/api/quotes/${id}`);
+    expect(detail.body.quote.open.status).toBe("awaiting_approval");
+    expect((await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: detail.body.quote.open.lockVersion, state: detail.body.quote.open.state })).status).toBe(409);
+    expect((await call("salesUae", "post", `/api/quotes/${id}/discard`, {})).status).toBe(409);
+    expect((await submit("salesUae", id, detail.body.quote.open.lockVersion)).status).toBe(409);
+    // Return: Sales may not; an approver must say why.
+    expect((await call("salesUae", "post", `/api/quotes/${id}/return`, { comment: "x" })).status).toBe(403);
+    expect((await call("adminUae", "post", `/api/quotes/${id}/return`, { comment: "  " })).status).toBe(400);
+    expect((await call("adminIndia", "post", `/api/quotes/${id}/return`, { comment: "x" }, "india")).status).toBe(404);
+    const returned = await call("adminUae", "post", `/api/quotes/${id}/return`, { comment: "Check the delivery weeks." });
+    expect(returned.status).toBe(200);
+    expect(returned.body.revision).toMatchObject({ status: "draft", returnComment: "Check the delivery weeks." });
+    const events = await prisma.quoteEvent.findMany({ where: { quoteId: id }, orderBy: { id: "asc" } });
+    expect(events.map((e) => e.type)).toEqual(["created", "submitted", "returned"]);
+    expect(await prisma.quote.findUniqueOrThrow({ where: { id } })).toMatchObject({ number: null });
+  }, 90_000);
+
+  it("approval matrix: never the submitter, never Sales, never another entity; any other Admin or Super Admin", async () => {
+    // Sales prepared: Sales and another entity's Admin are refused; the entity's Admin approves.
+    const bySales = await submitted("salesUae");
+    expect((await approve("salesUae", bySales.id)).status).toBe(403);
+    expect((await approve("adminIndia", bySales.id, "india")).status).toBe(404);
+    expect((await approve("adminUae", bySales.id, "india")).status).toBe(403);
+    expect((await approve("adminUae", bySales.id)).status).toBe(200);
+    // Admin prepared: not that Admin; another Admin approves.
+    const byAdmin = await submitted("adminUae");
+    const self = await approve("adminUae", byAdmin.id);
+    expect(self.status).toBe(403);
+    expect(self.body.error).toMatch(/another Admin or Super Admin/);
+    expect((await approve("raceAdmin", byAdmin.id)).status).toBe(200);
+    // Super Admin prepared: not that Super Admin; another Super Admin (or an Admin) approves.
+    const bySuper = await submitted("adminUae", "superAdmin");
+    expect((await approve("superAdmin", bySuper.id)).status).toBe(403);
+    expect((await approve("secondSuperAdmin", bySuper.id)).status).toBe(200);
+    // Nothing was numbered for a refused attempt, and each approved quote has exactly one number.
+    const numbers = (await prisma.quote.findMany({ where: { id: { in: [bySales.id, byAdmin.id, bySuper.id] } } })).map((q) => q.number);
+    expect(new Set(numbers).size).toBe(3);
+    for (const n of numbers) expect(n).toMatch(/^TE-UAE-QTN-\d{4}-\d{2}-\d{4}$/);
+  }, 180_000);
+
+  it("approval numbers the quote, stores one PDF with its SHA-256 on the lead, issues the revision with server totals and releases the lead", async () => {
+    const { lead: l, id, revisionId } = await submitted("salesUae");
+    const ok = await approve("adminUae", id);
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    const quote = await prisma.quote.findUniqueOrThrow({ where: { id } });
+    expect(ok.body.number).toBe(quote.number);
+    const rev = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revisionId }, include: { lines: true, document: true } });
+    expect(rev).toMatchObject({ status: "issued", approvedById: ctx.userIds.adminUae, currency: "AED", placeOfSupply: "uae_domestic" });
+    // Totals are the server's own: one set price plus the extras, then VAT.
+    const state = rev.state as { q: Record<string, { ex: unknown[] }> };
+    const extras = Object.values(state.q).reduce((n, q) => n + q.ex.length, 0);
+    expect(Number(rev.subtotalMinor)).toBe(12_500_000 + extras * 50_000);
+    expect(Number(rev.taxMinor)).toBe(Math.round(Number(rev.beforeTaxMinor) * 0.05));
+    expect(Number(rev.totalMinor)).toBe(Number(rev.beforeTaxMinor) + Number(rev.taxMinor));
+    expect(rev.snapshot).toBeTruthy();
+    expect(rev.validUntil).toBeInstanceOf(Date);
+    expect(rev.lines.length).toBeGreaterThan(0);
+    // One stored file, named for the number and customer, checksum matching its bytes.
+    const docs = await prisma.leadDocument.findMany({ where: { leadId: l.id, documentType: "quotation" } });
+    expect(docs).toHaveLength(1);
+    expect(docs[0]).toMatchObject({ quoteId: id, quoteRevisionId: revisionId, mimeType: "application/pdf", quotationRevision: 0 });
+    expect(docs[0]!.originalName).toBe(`${quote.number}_Rev0_${tag}_U.pdf`);
+    expect(await fileHash(docs[0]!.path)).toBe(docs[0]!.sha256);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("quotation_released");
+    // A retry stores nothing more; the issued revision cannot be edited or discarded.
+    expect((await call("adminUae", "post", `/api/quotes/${id}/approve`, { lockVersion: rev.lockVersion })).status).toBe(409);
+    expect(await prisma.leadDocument.count({ where: { leadId: l.id, documentType: "quotation" } })).toBe(1);
+    expect((await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: rev.lockVersion, state: rev.state })).status).toBe(409);
+    await expect(prisma.leadDocument.delete({ where: { id: docs[0]!.id } })).rejects.toThrow();
+    // The lead's status can no longer be changed by hand while the customer's answer is awaited.
+    expect((await call("salesUae", "patch", `/api/leads/${l.id}/status`, { status: "quotation", reason: "x" })).status).toBe(409);
+  }, 120_000);
+
+  it("Rev 0 -> Rev 1 -> Rev 2: same number, earlier records and PDFs unchanged, three files, change lists and revision history", async () => {
+    const { lead: l, id, revisionId: r0 } = await submitted("salesUae");
+    expect((await approve("adminUae", id)).status).toBe(200);
+    const before0 = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: r0 } });
+    const doc0 = await prisma.leadDocument.findFirstOrThrow({ where: { quoteRevisionId: r0 } });
+    const number = (await prisma.quote.findUniqueOrThrow({ where: { id } })).number;
+
+    // Re-Quote 1: the price changes.
+    const rq1 = await call("salesUae", "post", `/api/quotes/${id}/outcome`, { outcome: "requote", category: "price", reason: "Customer asked for a better price", requirementChanged: false });
+    expect(rq1.status, JSON.stringify(rq1.body)).toBe(200);
+    expect(rq1.body).toMatchObject({ outcome: "requote", revision: 1 });
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).status).toBe("quotation");
+    expect((await call("salesUae", "get", "/api/quotes/ready")).body.leads.map((x: { id: number }) => x.id)).not.toContain(l.id);
+    const draft1 = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: rq1.body.revisionId } });
+    expect(draft1).toMatchObject({ revision: 1, status: "draft", requoteCategory: "price", requirementChanged: false, requirementVersionId: before0.requirementVersionId });
+    expect(draft1.masterVersionIds).toEqual(before0.masterVersionIds);
+    const lock1 = await priceDraft("salesUae", id, "120000", "Price revised as discussed.");
+    expect((await submit("salesUae", id, lock1)).status).toBe(200);
+    expect((await approve("adminUae", id)).status).toBe(200);
+    const r1 = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: draft1.id } });
+    expect(r1.status).toBe("issued");
+    expect((await prisma.quoteRevision.findUniqueOrThrow({ where: { id: r0 } })).status).toBe("superseded");
+    const list1 = r1.changeList as { count: number; summary: string; changes: Array<{ area: string }> };
+    expect(list1.summary).toBe("Price revised as discussed.");
+    expect(list1.changes.some((c) => c.area === "Price")).toBe(true);
+
+    // Re-Quote 2 with nothing changed: needs a confirmation.
+    const rq2 = await call("salesUae", "post", `/api/quotes/${id}/outcome`, { outcome: "requote", category: "validity", reason: "Validity ran out", requirementChanged: false });
+    expect(rq2.status).toBe(200);
+    const open2 = (await call("salesUae", "get", `/api/quotes/${id}`)).body.quote.open;
+    const unchanged = await submit("salesUae", id, open2.lockVersion);
+    expect(unchanged.status).toBe(409);
+    expect(unchanged.body.code).toBe("no_changes");
+    expect((await submit("salesUae", id, open2.lockVersion, { confirmNoChanges: true })).status).toBe(200);
+    expect((await approve("adminUae", id)).status).toBe(200);
+
+    // The number never changed; R0's record and its PDF are exactly as issued; three files.
+    expect((await prisma.quote.findUniqueOrThrow({ where: { id } })).number).toBe(number);
+    const after0 = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: r0 } });
+    const { status: _s0, updatedAt: _u0, ...keep0 } = before0;
+    const { status: _s1, updatedAt: _u1, ...kept0 } = after0;
+    expect(kept0).toEqual(keep0);
+    expect(await fileHash(doc0.path)).toBe(doc0.sha256);
+    const docs = await prisma.leadDocument.findMany({ where: { quoteId: id }, orderBy: { quotationRevision: "asc" } });
+    expect(docs.map((d) => d.quotationRevision)).toEqual([0, 1, 2]);
+    expect(new Set(docs.map((d) => d.sha256)).size).toBe(3);
+    const revs = await prisma.quoteRevision.findMany({ where: { quoteId: id }, orderBy: { revision: "asc" } });
+    expect(revs.map((r) => r.status)).toEqual(["superseded", "superseded", "issued"]);
+    // The Revisions screen reads any revision; another entity cannot.
+    const read = await call("salesUae", "get", `/api/quotes/${id}/revisions/${r0}`);
+    expect(read.status).toBe(200);
+    expect(read.body.revision.document.sha256).toBe(doc0.sha256);
+    expect((await call("adminIndia", "get", `/api/quotes/${id}/revisions/${r0}`, undefined, "india")).status).toBe(404);
+  }, 240_000);
+
+  it("outcomes: Approved wins the lead with the deal value, Declined loses it with a Lost Reason; a changed requirement saves the next version", async () => {
+    const a = await submitted("salesUae");
+    expect((await call("salesUae", "post", `/api/quotes/${a.id}/outcome`, { outcome: "approved", dealValue: "100", dealCurrency: "AED" })).status).toBe(409);
+    expect((await approve("adminUae", a.id)).status).toBe(200);
+    // Mark as sent: not in the future.
+    expect((await call("salesUae", "post", `/api/quotes/${a.id}/sent`, { sentOn: "2999-01-01", channel: "email" })).status).toBe(400);
+    const today = new Date().toISOString().slice(0, 10);
+    const sent = await call("salesUae", "post", `/api/quotes/${a.id}/sent`, { sentOn: today, channel: "whatsapp" });
+    expect(sent.status).toBe(200);
+    expect(sent.body.revision.sentChannel).toBe("whatsapp");
+    // Another Sales user's lead: no outcome.
+    const other = await submitted("adminUae");
+    expect((await approve("raceAdmin", other.id)).status).toBe(200);
+    expect((await call("salesUae", "post", `/api/quotes/${other.id}/outcome`, { outcome: "declined", lostReason: "other" })).status).toBe(403);
+    // Re-Quote with a changed requirement: the next requirement version; discarding it keeps Rev 0 valid.
+    const versions = await prisma.requirementVersion.count({ where: { leadId: a.lead.id } });
+    const rq = await call("salesUae", "post", `/api/quotes/${a.id}/outcome`, { outcome: "requote", category: "scope", reason: "Scope change", requirementChanged: true });
+    expect(rq.status).toBe(200);
+    expect(await prisma.requirementVersion.count({ where: { leadId: a.lead.id } })).toBe(versions + 1);
+    const draft = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: rq.body.revisionId }, include: { requirementVersion: true } });
+    expect(draft.requirementVersion?.reason).toBe("requote");
+    expect((await call("salesUae", "post", `/api/quotes/${a.id}/outcome`, { outcome: "requote", category: "scope", reason: "Again", requirementChanged: false })).status).toBe(409);
+    expect((await call("salesUae", "post", `/api/quotes/${a.id}/discard`, {})).status).toBe(200);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: a.lead.id } })).status).toBe("quotation_released");
+    // Approved: a deal value is required; the lead is won with it; no second answer.
+    expect((await call("salesUae", "post", `/api/quotes/${a.id}/outcome`, { outcome: "approved", dealValue: "", dealCurrency: "AED" })).status).toBe(400);
+    const won = await call("salesUae", "post", `/api/quotes/${a.id}/outcome`, { outcome: "approved", dealValue: "131000", dealCurrency: "AED" });
+    expect(won.status, JSON.stringify(won.body)).toBe(200);
+    const wonLead = await prisma.lead.findUniqueOrThrow({ where: { id: a.lead.id } });
+    expect(wonLead).toMatchObject({ status: "won", dealCurrency: "AED" });
+    expect(Number(wonLead.dealValueMinor)).toBe(13_100_000);
+    expect(await prisma.quote.findUniqueOrThrow({ where: { id: a.id } })).toMatchObject({ status: "won", outcome: "approved" });
+    expect((await call("salesUae", "post", `/api/quotes/${a.id}/outcome`, { outcome: "declined", lostReason: "other" })).status).toBe(409);
+    // Declined: an unknown reason is refused; a Lost Reason loses the lead.
+    const d = await submitted("salesUae");
+    expect((await approve("adminUae", d.id)).status).toBe(200);
+    expect((await call("salesUae", "post", `/api/quotes/${d.id}/outcome`, { outcome: "declined", lostReason: "not-a-reason" })).status).toBe(400);
+    const code = (await prisma.masterList.findFirst({ where: { category: "lostReason", entityId: null, active: true } }))?.code ?? "other";
+    expect((await call("salesUae", "post", `/api/quotes/${d.id}/outcome`, { outcome: "declined", lostReason: code, notes: "Went with another supplier" })).status).toBe(200);
+    expect(await prisma.lead.findUniqueOrThrow({ where: { id: d.lead.id } })).toMatchObject({ status: "lost", lostReason: code });
+    expect(await prisma.quote.findUniqueOrThrow({ where: { id: d.id } })).toMatchObject({ status: "lost", outcome: "declined", outcomeReason: code });
+  }, 240_000);
+
+  it("a Re-Quote draft keeps the issued revision's master versions until it is updated to the current ones", async () => {
+    const q = await submitted("salesUae");
+    expect((await approve("adminUae", q.id)).status).toBe(200);
+    const entityId = ctx.entityIds.uae;
+    const latest = await prisma.quoteMasterVersion.findFirst({ where: { entityId, kind: "company" }, orderBy: { version: "desc" } });
+    const oldName = ((latest?.content ?? {}) as { legalName?: string }).legalName ?? "";
+    await prisma.quoteMasterVersion.create({ data: { entityId, kind: "company", version: (latest?.version ?? 0) + 1, content: { ...((latest?.content ?? {}) as object), legalName: `${tag} New Letterhead` }, status: "confirmed", changedById: ctx.userIds.superAdmin } });
+    expect((await call("salesUae", "post", `/api/quotes/${q.id}/outcome`, { outcome: "requote", category: "other", reason: "Pinned masters", requirementChanged: false })).status).toBe(200);
+    const pinned = await call("salesUae", "get", `/api/quotes/${q.id}/document`);
+    expect(oldName).not.toBe("");
+    expect(pinned.body.context.masters.company.legalName).toBe(oldName);
+    expect(pinned.body.context.previous).toBeTruthy();
+    const open = (await call("salesUae", "get", `/api/quotes/${q.id}`)).body.quote.open;
+    expect((await call("salesUae", "post", `/api/quotes/${q.id}/update-masters`, { lockVersion: open.lockVersion })).status).toBe(200);
+    const current = await call("salesUae", "get", `/api/quotes/${q.id}/document`);
+    expect(current.body.context.masters.company.legalName).toBe(`${tag} New Letterhead`);
+  }, 120_000);
 });

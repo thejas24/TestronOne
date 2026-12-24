@@ -40,6 +40,8 @@ export type QuotePagesInput = {
   draft: boolean;
   /** From Rev 1: what changed since the last issued revision (customer-visible changes are printed). */
   changes?: QuoteChange[] | null;
+  /** From Rev 1: every issued revision before this one (date and customer summary), oldest first. */
+  history?: Array<{ revision: number; date: string; summary: string }>;
   /** Off by default (owner question): print the old amount next to the new one on the revision page. */
   showOldPrices?: boolean;
   pages?: Partial<Record<"toc" | "profile" | "why", boolean>>;
@@ -62,6 +64,8 @@ const text = (v: unknown): string => (Array.isArray(v) ? v.join(", ") : v == nul
 const fill = (t: unknown, v: Record<string, string>) => String(t ?? "").replace(/\{\{(\w+)\}\}/g, (_, k: string) => v[k] ?? "");
 /** 2026-12-24 -> 24-12-2026 */
 export const dmy = (d: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split("-").reverse().join("-") : esc(d));
+/** As dmy, unescaped, for table cells (which escape their own text). */
+const dayText = (d: string): string => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split("-").reverse().join("-") : d);
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const longDate = (d: string) => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
@@ -522,6 +526,7 @@ export function buildQuotePages(input: QuotePagesInput): QuotePages {
     const shown = input.changes.filter((ch) => !INTERNAL_AREAS.has(ch.area));
     add("revision", "Revision History", compact([
       html(para(`This is Rev ${input.revision} of quotation ${number}. It replaces Rev ${input.revision - 1}. The changes are listed below.`)),
+      grid([["Rev", "60px"], ["Date", "110px"], ["Summary", ""]], [...(input.history ?? []).map((h) => [String(h.revision), dayText(h.date), h.summary || "—"]), [String(input.revision), dayText(input.date), S.doc?.summary?.trim() || "—"]], { cls: "rh" }),
       shown.length
         ? grid([["Area", "150px"], ["Item", "190px"], ["Change", ""]], shown.map((ch) => [ch.part ? `${ch.area} (${ch.part})` : ch.area, ch.item, changeText(ch, !!input.showOldPrices)]), { cls: "rh" })
         : html(para("No changes to the content of the offer.")),

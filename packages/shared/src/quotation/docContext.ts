@@ -6,7 +6,7 @@
  */
 import type { RequirementAnswers } from "../requirementForms.js";
 import { requirementAnnex, type RequirementAnnex } from "./annex.js";
-import type { QuoteChange } from "./combine.js";
+import { diffQuoteRevisions, snapshotQuote, type QuoteChange, type QuoteSnapshot } from "./combine.js";
 import type { MachineModel } from "./document.js";
 import type { DerivedPart } from "./engine.js";
 import { REQUIREMENT_OF_PART } from "./formFields.js";
@@ -37,9 +37,32 @@ export type QuoteDocContext = {
   unconfirmedMasters: string[];
   /** The frozen requirement answers this revision was started from (null when none). */
   requirement: RequirementAnswers | null;
-  /** From Rev 1: what changed since the last issued revision. */
+  /** From Rev 1: what changed since the last issued revision, when already worked out (issued revisions). */
   changes?: QuoteChange[] | null;
+  /** The requirement version this revision was started from (1 when none was saved). */
+  requirementVersion?: number;
+  /** From Rev 1: the last issued revision's stored snapshot, to work out the change list of a draft. */
+  previous?: QuoteSnapshot | null;
+  /** From Rev 1: every issued revision before this one, oldest first, for the Revision History page. */
+  history?: Array<{ revision: number; date: string; summary: string }>;
 };
+
+/** A copy of the state as this revision will store it (its revision number set). */
+function asRevision(state: QuoteState, revision: number): QuoteState {
+  return { ...state, f: { ...state.f, rev: String(revision) } };
+}
+
+/** The storable snapshot of a revision, as approval saves it. */
+export function quoteSnapshotOf(ctx: QuoteDocContext, state: QuoteState, settings: QuotePagesInput["settings"]): QuoteSnapshot {
+  return snapshotQuote(asRevision(state, ctx.revision), settings, ctx.requirementVersion ?? 1);
+}
+
+/** From Rev 1: what changed since the last issued revision. Null on Rev 0. */
+export function quoteChanges(ctx: QuoteDocContext, state: QuoteState, settings: QuotePagesInput["settings"]) {
+  if (ctx.revision === 0) return null;
+  if (ctx.previous) return diffQuoteRevisions(ctx.previous, quoteSnapshotOf(ctx, state, settings));
+  return ctx.changes ? { fromRevision: ctx.revision - 1, toRevision: ctx.revision, count: ctx.changes.length, sameCurrency: true, totalChangeMinor: null, changes: ctx.changes } : null;
+}
 
 export type Signatory = { name: string; title: string };
 
@@ -93,9 +116,11 @@ export function quotePagesInputFrom(ctx: QuoteDocContext, state: QuoteState, opt
   const f = state.f;
   const charges = ctx.masters.charges ?? {};
   const c = ctx.customer;
+  const settings: QuotePagesInput["settings"] = { currency: ctx.currency, discountPercent: f.discount || "0", charges: choices.charges ?? chargesOf(charges), place, tax };
+  const changes = quoteChanges(ctx, state, settings);
   return {
     state,
-    settings: { currency: ctx.currency, discountPercent: f.discount || "0", charges: choices.charges ?? chargesOf(charges), place, tax },
+    settings,
     number: ctx.number,
     revision: ctx.revision,
     date: f.date || "",
@@ -108,7 +133,7 @@ export function quotePagesInputFrom(ctx: QuoteDocContext, state: QuoteState, opt
     models,
     signatory: signer ?? null,
     draft: opts.draft,
-    ...(ctx.revision > 0 && ctx.changes ? { changes: ctx.changes } : {}),
+    ...(changes ? { changes: changes.changes, history: ctx.history ?? [] } : {}),
     annex: quoteAnnex(ctx, state),
   };
 }

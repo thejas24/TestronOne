@@ -123,7 +123,9 @@ export function answersOfVersion(version: { answers: Prisma.JsonValue }): Requir
 
 const minor = (v: bigint | null) => (v == null ? null : Number(v));
 
-export function toRevisionSummary(r: QuoteRevision & { createdBy?: { id: number; name: string } | null }) {
+export function toRevisionSummary(
+  r: QuoteRevision & { createdBy?: { id: number; name: string } | null; approvedBy?: { id: number; name: string } | null; document?: { id: number; originalName: string; size: number } | null },
+) {
   return {
     id: r.id,
     revision: r.revision,
@@ -145,6 +147,11 @@ export function toRevisionSummary(r: QuoteRevision & { createdBy?: { id: number;
     returnedAt: r.returnedAt?.toISOString() ?? null,
     returnComment: r.returnComment,
     discardedAt: r.discardedAt?.toISOString() ?? null,
+    submittedById: r.submittedById,
+    approvedBy: r.approvedBy ? { id: r.approvedBy.id, name: r.approvedBy.name } : null,
+    requirementChanged: r.requirementChanged,
+    lockVersion: r.lockVersion,
+    document: r.document ? { id: r.document.id, originalName: r.document.originalName, size: r.document.size } : null,
   };
 }
 

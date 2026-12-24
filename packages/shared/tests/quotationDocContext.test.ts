@@ -14,8 +14,10 @@ import {
   modelSize,
   quoteAnnex,
   quotePagesInputFrom,
+  quoteChanges,
   quotePlace,
   quoteReview,
+  quoteSnapshotOf,
   quoteSignatories,
   quoteStateFromAnswers,
   requirementAnnex,
@@ -148,6 +150,33 @@ describe("page input from the document context", () => {
     expect(html).toContain("on FOB basis for Machinery and EXW basis for Spares.");
     S.q.spares!.t.inco = "FOB Jebel Ali";
     expect(JSON.stringify(buildQuotePages(quotePagesInputFrom(ctx(), S, { draft: true })).spec)).toContain("on FOB basis.");
+  });
+});
+
+describe("revisions (Phase 5)", () => {
+  it("has no change list on Rev 0, and from Rev 1 lists what changed since the last issued snapshot", () => {
+    const S = quoteStateFromAnswers("spares", undefined, { today: TODAY });
+    const settings = quotePagesInputFrom(ctx(), S, { draft: false }).settings;
+    expect(quoteChanges(ctx(), S, settings)).toBeNull();
+    const previous = quoteSnapshotOf(ctx(), S, settings);
+    const R1 = structuredClone(S);
+    expect(quoteChanges(ctx({ revision: 1, previous }), R1, settings)!.changes).toHaveLength(0);
+    R1.q.spares!.t.inco = "FOB Jebel Ali";
+    const later = quoteChanges(ctx({ revision: 1, previous }), R1, quotePagesInputFrom(ctx({ revision: 1, previous }), R1, { draft: false }).settings)!;
+    expect(later.changes.length).toBeGreaterThan(0);
+    expect(previous).toEqual(quoteSnapshotOf(ctx(), S, settings));
+  });
+
+  it("prints the Revision History page from Rev 1 with every earlier revision and this one's summary", () => {
+    const S = quoteStateFromAnswers("spares", undefined, { today: TODAY });
+    S.doc = { summary: "Delivery terms revised" };
+    const rev0 = JSON.stringify(buildQuotePages(quotePagesInputFrom(ctx(), S, { draft: true })).spec);
+    expect(rev0).not.toContain("Revision History");
+    const c1 = ctx({ revision: 1, previous: quoteSnapshotOf(ctx(), S, quotePagesInputFrom(ctx(), S, { draft: false }).settings), history: [{ revision: 0, date: "2026-12-01", summary: "" }] });
+    const html = JSON.stringify(buildQuotePages(quotePagesInputFrom(c1, S, { draft: true })).spec);
+    expect(html).toContain("Revision History");
+    expect(html).toContain("Delivery terms revised");
+    expect(html).toContain("01-12-2026");
   });
 });
 

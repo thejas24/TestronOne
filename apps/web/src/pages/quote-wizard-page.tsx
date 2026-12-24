@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, CloudOff, Eye, FileDown, FileText, Loader2, PencilLine, RotateCcw, Target, Trash2, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, CloudOff, CornerUpLeft, Database, Eye, FileDown, FileText, Hourglass, Loader2, PencilLine, RotateCcw, Target, Trash2, X } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { buildQuotePages, quotePagesInputFrom, QUOTE_PART_TYPES, type QuoteDocContext, type QuotePartType } from "@testron/shared/quotation";
 import { ApiError } from "@/api/errors";
-import { discardQuoteDraft, fetchQuote, fetchQuoteDocument, quotePreviewUrl, startQuoteOver, type OpenRevision, type QuoteDetail } from "@/api/quotes";
+import { discardQuoteDraft, fetchQuote, fetchQuoteDocument, quotePreviewUrl, startQuoteOver, updateQuoteMasters, type OpenRevision, type QuoteDetail } from "@/api/quotes";
+import { ApprovalActions, SubmitPanel, useQuoteRefresh } from "@/components/quote/quote-actions";
+import { QuoteOverview } from "@/components/quote/quote-overview";
 import { QUOTE_STATUS } from "@/components/quote/quote-meta";
 import { QuotePreview } from "@/components/quote/quote-preview";
 import { textareaClass } from "@/components/quote/quote-ui";
@@ -41,16 +43,21 @@ export function QuoteWizardPage() {
     return <EmptyState icon={FileText} title="Could not open this quotation" description={err instanceof ApiError ? err.message : "Try again."} />;
   }
   const quote = detail.data.quote;
-  if (!quote.open) return <NoDraft quote={quote} />;
+  if (!quote.open) return <NoDraft entityId={entityId} quote={quote} />;
   return <Wizard key={`${quote.open.id}-${detail.dataUpdatedAt}`} entityId={entityId} quote={quote} open={quote.open} ctx={doc.data.context} />;
 }
 
-function NoDraft({ quote }: { quote: QuoteDetail }) {
+function NoDraft({ entityId, quote }: { entityId: number; quote: QuoteDetail }) {
+  const [, setParams] = useSearchParams();
+  const issued = quote.revisions.some((r) => r.status === "issued" || r.status === "superseded");
   return (
     <div className="flex flex-col gap-4">
-      <WizardHeader quote={quote} status={null} />
-      <EmptyState icon={FileText} title="No draft is open" description={quote.status === "cancelled" ? "This quotation was cancelled." : "This quotation has no draft to edit."} />
-      <div><Button asChild variant="secondary"><Link to={`/leads/${quote.lead.id}`}><Target aria-hidden />Open Lead</Link></Button></div>
+      <WizardHeader quote={quote} status={null} actions={<Button asChild variant="secondary" size="sm"><Link to={`/leads/${quote.lead.id}`}><Target aria-hidden />Open Lead</Link></Button>} />
+      {issued ? (
+        <QuoteOverview entityId={entityId} quote={quote} onRequote={() => setParams({ step: "lead" }, { replace: true })} />
+      ) : (
+        <EmptyState icon={FileText} title="No draft is open" description={quote.status === "cancelled" ? "This quotation was cancelled." : "This quotation has no draft to edit."} />
+      )}
     </div>
   );
 }
@@ -59,6 +66,15 @@ function Wizard({ entityId, quote, open, ctx }: { entityId: number; quote: Quote
   const navigate = useNavigate();
   const qc = useQueryClient();
   const editable = open.status === "draft";
+  const { user } = useSession();
+  const approver = user?.role === "admin" || user?.role === "super_admin";
+  const refresh = useQuoteRefresh(entityId, quote);
+  const current = quote.revisions.find((r) => r.id === open.id);
+  const masters = useMutation({
+    mutationFn: async () => { await draft.flush(); return updateQuoteMasters(entityId, quote.id, draft.lockVersion()); },
+    onSuccess: async () => { notify.success("Now using the current masters"); await refresh(); },
+    onError: (e) => notify.error("Could not update", e instanceof Error ? e.message : undefined),
+  });
   const draft = useQuoteDraft({ entityId, quoteId: quote.id, initial: open.state, lockVersion: open.lockVersion, step: open.wizardStep, editable });
   const { state } = draft;
   const [params, setParams] = useSearchParams();
@@ -113,7 +129,20 @@ function Wizard({ entityId, quote, open, ctx }: { entityId: number; quote: Quote
   if (!built.ok) {
     return <EmptyState icon={AlertTriangle} title="The quotation could not be worked out" description={built.error} />;
   }
-  const w: WizardCtx = { entityId, state, update: draft.update, part: currentPart, setPart: setPartState, D: built.value.derived[currentPart]!, built: built.value, ctx, quote, readOnly: !editable || draft.status === "conflict", goStep };
+  const w: WizardCtx = { entityId, state, update: draft.update, part: currentPart, setPart: setPartState, D: built.value.derived[currentPart]!, built: built.value, ctx, quote, readOnly: !editable || draft.status === "conflict", goStep,
+    review: editable ? (todo: number) => (
+      <>
+        {open.revision > 0 ? (
+          <Card className="flex flex-wrap items-center gap-3 py-3">
+            <Database className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <p className="min-w-0 flex-1 text-table text-muted-foreground">This revision keeps the master versions of Rev {open.revision - 1}, so a later master edit does not show up as a customer change.</p>
+            <Button size="sm" variant="secondary" disabled={masters.isPending || draft.status === "conflict"} onClick={() => masters.mutate()}><RotateCcw aria-hidden />Use Current Masters</Button>
+          </Card>
+        ) : null}
+        <SubmitPanel entityId={entityId} quote={quote} revision={open.revision} flush={draft.flush} lockVersion={draft.lockVersion} disabled={draft.status === "conflict"} todo={todo} />
+      </>
+    ) : undefined,
+  };
   const target = step.target(currentPart);
   const Body = { lead: LeadStep, customer: CustomerStep, inputs: InputsStep, scope: ScopeStep, bom: BomStep, drawing: DrawingStep, sections: SectionsStep, pages: PagesStep, price: PriceStep, terms: TermsStep, review: ReviewStep }[step.key];
 
@@ -131,7 +160,13 @@ function Wizard({ entityId, quote, open, ctx }: { entityId: number; quote: Quote
           </>
         }
       />
-      {open.status === "awaiting_approval" ? <Banner icon={Eye}>This revision is waiting for approval and cannot be changed.</Banner> : null}
+      {open.status === "awaiting_approval" ? (
+        <Card className="flex flex-col gap-3 border-warning-border/40 bg-warning-surface py-3 text-warning-foreground">
+          <p className="flex items-center gap-2 text-table font-medium"><Hourglass className="size-4 shrink-0" aria-hidden />Rev {open.revision} is waiting for approval and cannot be changed.</p>
+          <div className="text-foreground"><ApprovalActions entityId={entityId} quote={quote} open={open} userId={user?.id} approver={approver} /></div>
+        </Card>
+      ) : null}
+      {editable && current?.returnComment && current.returnedAt ? <Banner icon={CornerUpLeft}>Returned for changes on {formatDateTime(current.returnedAt)}: {current.returnComment}</Banner> : null}
       {draft.status === "conflict" ? (
         <Banner icon={CloudOff} tone="danger" action={<Button size="sm" variant="secondary" onClick={() => window.location.reload()}><RotateCcw aria-hidden />Reload</Button>}>
           {draft.error ?? "Someone else changed this draft."} Your last change was not saved.

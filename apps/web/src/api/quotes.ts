@@ -1,5 +1,5 @@
 import type { Product, RequirementAnswers, RequirementType } from "@testron/shared";
-import type { QuoteDocContext, QuotePartType, QuoteState } from "@testron/shared/quotation";
+import type { QuoteDiff, QuoteDocContext, QuotePartType, QuoteSnapshot, QuoteState } from "@testron/shared/quotation";
 import { apiRequest } from "./http";
 
 /** SPEC-0005-ADD-002: quotations (apps/api/src/routes/quotes.ts). Every call names the active entity. */
@@ -27,6 +27,12 @@ export type QuoteRevisionSummary = {
   returnedAt: string | null;
   returnComment: string | null;
   discardedAt: string | null;
+  submittedById: number | null;
+  approvedBy: { id: number; name: string } | null;
+  requirementChanged: boolean;
+  lockVersion: number;
+  /** The issued PDF stored on the lead. */
+  document: { id: number; originalName: string; size: number } | null;
 };
 
 export type QuoteSummary = {
@@ -35,7 +41,7 @@ export type QuoteSummary = {
   leadId: number;
   companyId: number;
   number: string | null;
-  status: "open" | "cancelled" | string;
+  status: "open" | "won" | "lost" | "cancelled";
   enquiryRef: string;
   outcome: string | null;
   outcomeAt: string | null;
@@ -109,6 +115,52 @@ export const startQuoteOver = (entityId: number, id: number, lockVersion: number
 
 export const discardQuoteDraft = (entityId: number, id: number, reason?: string) =>
   apiRequest<{ cancelled: boolean }>(`/api/quotes/${id}/discard?${q(entityId)}`, { method: "POST", body: reason ? { reason } : {} });
+
+// Phase 5: approval, sending, the customer's answer.
+export type ReviewIssueBody = { code: string; message: string; blocking: boolean; part?: QuotePartType };
+
+export const submitQuote = (entityId: number, id: number, body: { lockVersion: number; confirmNoChanges?: boolean }) =>
+  apiRequest<{ revision: QuoteRevisionSummary }>(`/api/quotes/${id}/submit?${q(entityId)}`, { method: "POST", body });
+
+export const returnQuote = (entityId: number, id: number, comment: string) =>
+  apiRequest<{ revision: QuoteRevisionSummary }>(`/api/quotes/${id}/return?${q(entityId)}`, { method: "POST", body: { comment } });
+
+export const approveQuote = (entityId: number, id: number, lockVersion: number) =>
+  apiRequest<{ revisionId: number; documentId: number; number: string }>(`/api/quotes/${id}/approve?${q(entityId)}`, { method: "POST", body: { lockVersion } });
+
+export const SENT_CHANNELS = [["email", "Email"], ["whatsapp", "WhatsApp"], ["hand", "By hand"], ["courier", "Courier"], ["other", "Other"]] as const;
+export type SentChannel = (typeof SENT_CHANNELS)[number][0];
+
+export const markQuoteSent = (entityId: number, id: number, body: { sentOn: string; channel: SentChannel }) =>
+  apiRequest<{ revision: QuoteRevisionSummary }>(`/api/quotes/${id}/sent?${q(entityId)}`, { method: "POST", body });
+
+export const REQUOTE_CATEGORIES = [["price", "Price"], ["scope", "Scope"], ["technical", "Technical change"], ["delivery_terms", "Delivery or terms"], ["validity", "Validity"], ["other", "Other"]] as const;
+export type RequoteCategory = (typeof REQUOTE_CATEGORIES)[number][0];
+
+export type QuoteOutcomeBody =
+  | { outcome: "approved"; dealValue: string; dealCurrency: string; notes?: string }
+  | { outcome: "declined"; lostReason: string; notes?: string }
+  | { outcome: "requote"; category: RequoteCategory; reason: string; requirementChanged: boolean };
+
+export const recordQuoteOutcome = (entityId: number, id: number, body: QuoteOutcomeBody) =>
+  apiRequest<{ outcome: QuoteOutcomeBody["outcome"]; revisionId?: number; revision?: number }>(`/api/quotes/${id}/outcome?${q(entityId)}`, { method: "POST", body });
+
+export const updateQuoteMasters = (entityId: number, id: number, lockVersion: number) =>
+  apiRequest<{ revision: { id: number; lockVersion: number } }>(`/api/quotes/${id}/update-masters?${q(entityId)}`, { method: "POST", body: { lockVersion } });
+
+export type QuoteRevisionRecord = QuoteRevisionSummary & {
+  submittedBy: { id: number; name: string } | null;
+  snapshot: QuoteSnapshot | null;
+  changeList: (QuoteDiff & { summary?: string }) | null;
+  taxLines: Array<{ label: string; amountMinor: number }> | null;
+  customer: unknown;
+};
+
+export const fetchQuoteRevision = (entityId: number, id: number, revisionId: number, signal?: AbortSignal) =>
+  apiRequest<{ revision: QuoteRevisionRecord }>(`/api/quotes/${id}/revisions/${revisionId}?${q(entityId)}`, { signal });
+
+/** The stored, issued PDF (a lead document); opens in the browser. */
+export const issuedPdfUrl = (entityId: number, leadId: number, documentId: number) => `/api/leads/${leadId}/documents/${documentId}?${q(entityId)}`;
 
 /** Draft preview PDF (never stored); opened in a new tab. */
 export const quotePreviewUrl = (entityId: number, id: number) => `/api/quotes/${id}/preview?${q(entityId)}`;

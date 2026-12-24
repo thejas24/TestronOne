@@ -5,12 +5,15 @@
 export class ApiError extends Error {
   readonly status: number;
   readonly field?: string;
+  /** The whole error body, for routes that send more than { error, field } (e.g. review checks). */
+  readonly payload?: unknown;
 
-  constructor(message: string, status: number, field?: string) {
+  constructor(message: string, status: number, field?: string, payload?: unknown) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.field = field;
+    this.payload = payload;
   }
 
   get isAuthRequired() {

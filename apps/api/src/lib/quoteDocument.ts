@@ -8,6 +8,7 @@ import {
   type PageMasterKind,
   type QuoteDocContext,
   type QuotePagesInput,
+  type QuoteSnapshot,
 } from "@testron/shared/quotation";
 import type { RequirementAnswers } from "@testron/shared";
 import { MutationAuthorizationError } from "./mutationAuthorization.js";
@@ -29,7 +30,26 @@ function asContent(value: Prisma.JsonValue | undefined): MasterContent {
 }
 
 type QuoteRef = { id: number; entityId: number; companyId: number; number: string | null; enquiryRef: string };
-type RevisionRef = { revision: number; state: Prisma.JsonValue; currency: string; createdById: number; requirementVersionId?: number | null };
+type RevisionRef = { revision: number; state: Prisma.JsonValue; currency: string; createdById: number; requirementVersionId?: number | null; masterVersionIds?: Prisma.JsonValue | null };
+
+/** Master versions a revision is pinned to (a Re-Quote keeps the previous revision's), by kind. */
+export function pinnedMasterIds(value: Prisma.JsonValue | null | undefined): Partial<Record<PageMasterKind, number>> {
+  const out: Partial<Record<PageMasterKind, number>> = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const kind of PAGE_MASTER_KINDS) {
+    const id = (value as Record<string, unknown>)[kind];
+    if (typeof id === "number" && Number.isInteger(id) && id > 0) out[kind] = id;
+  }
+  return out;
+}
+
+/** The text of the customer summary a revision was issued with. */
+function summaryOf(r: { changeList: Prisma.JsonValue | null; state: Prisma.JsonValue }): string {
+  const list = r.changeList as { summary?: unknown } | null;
+  if (list && typeof list.summary === "string") return list.summary;
+  const doc = (r.state as { doc?: { summary?: unknown } } | null)?.doc;
+  return typeof doc?.summary === "string" ? doc.summary : "";
+}
 
 export type QuoteDocSource = {
   context: QuoteDocContext;
@@ -48,8 +68,13 @@ export async function quoteDocContext(tx: Prisma.TransactionClient, quote: Quote
   const masters: QuoteDocContext["masters"] = {};
   const masterVersionIds: QuoteDocSource["masterVersionIds"] = {};
   const unconfirmedMasters: string[] = [];
+  // A revision pinned to master versions (a Re-Quote) keeps them until the user updates to the current ones.
+  const pinned = pinnedMasterIds(revision.masterVersionIds);
   for (const kind of PAGE_MASTER_KINDS) {
-    const row = await currentMaster(tx, quote.entityId, kind);
+    const pinnedId = pinned[kind];
+    const row = pinnedId
+      ? ((await tx.quoteMasterVersion.findFirst({ where: { id: pinnedId, entityId: quote.entityId, kind } })) ?? (await currentMaster(tx, quote.entityId, kind)))
+      : await currentMaster(tx, quote.entityId, kind);
     if (!row) continue;
     masters[kind] = asContent(row.content);
     masterVersionIds[kind] = row.id;
@@ -75,10 +100,17 @@ export async function quoteDocContext(tx: Prisma.TransactionClient, quote: Quote
 
   const creator = await tx.user.findUnique({ where: { id: revision.createdById }, select: { name: true } });
   let requirement: RequirementAnswers | null = null;
+  let requirementVersion = 1;
   if (revision.requirementVersionId) {
     const version = await tx.requirementVersion.findFirst({ where: { id: revision.requirementVersionId, entityId: quote.entityId } });
     requirement = version ? answersOfVersion(version) : null;
+    if (version) requirementVersion = version.version;
   }
+  // From Rev 1: the issued revisions before this one, for the change list and the Revision History page.
+  const earlier = revision.revision > 0
+    ? await tx.quoteRevision.findMany({ where: { quoteId: quote.id, entityId: quote.entityId, revision: { lt: revision.revision }, status: { in: ["issued", "superseded"] } }, orderBy: { revision: "asc" } })
+    : [];
+  const last = earlier.at(-1);
 
   const context: QuoteDocContext = {
     issuing,
@@ -101,6 +133,13 @@ export async function quoteDocContext(tx: Prisma.TransactionClient, quote: Quote
     masters,
     unconfirmedMasters,
     requirement,
+    requirementVersion,
+    ...(revision.revision > 0
+      ? {
+          previous: (last?.snapshot as QuoteSnapshot | null | undefined) ?? null,
+          history: earlier.map((r) => ({ revision: r.revision, date: String((r.state as { f?: { date?: unknown } } | null)?.f?.date ?? r.approvedAt?.toISOString().slice(0, 10) ?? ""), summary: summaryOf(r) })),
+        }
+      : {}),
   };
   return { context, masterVersionIds };
 }

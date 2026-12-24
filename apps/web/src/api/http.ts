@@ -69,7 +69,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
       payload && typeof payload === "object" && "field" in payload && typeof payload.field === "string"
         ? payload.field
         : undefined;
-    throw new ApiError(message, response.status, field);
+    throw new ApiError(message, response.status, field, payload);
   }
 
   return payload as T;

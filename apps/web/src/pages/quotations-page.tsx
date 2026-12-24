@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { CalendarClock, CheckCircle2, ClipboardList, FilePen, FileText, Hourglass, Plus, Send, type LucideIcon } from "lucide-react";
+import { CalendarClock, CheckCircle2, ClipboardList, FilePen, FileText, Handshake, Hourglass, Plus, Send, ThumbsDown, TimerOff, type LucideIcon } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { REQUIREMENT_TYPE_LABELS } from "@testron/shared";
 import { PART_NAMES, formatMinor } from "@testron/shared/quotation";
@@ -116,7 +116,10 @@ function QuoteList({ loading, quotes, tab }: { loading: boolean; quotes: QuoteLi
         {quotes.map((q) => {
           const r = q.current;
           const s = r ? QUOTE_STATUS[r.status] : null;
-          const expiring = r?.status === "issued" && r.validUntil ? new Date(r.validUntil).getTime() - Date.now() < 7 * 864e5 : false;
+          const live = q.status === "open" && !q.outcome;
+          const left = r?.status === "issued" && r.validUntil ? new Date(r.validUntil).getTime() - Date.now() : null;
+          const expired = live && left != null && left < 0;
+          const expiring = live && left != null && left >= 0 && left < 7 * 864e5;
           return (
             <li key={q.id}>
               <Link to={`/quotations/${q.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
@@ -134,8 +137,9 @@ function QuoteList({ loading, quotes, tab }: { loading: boolean; quotes: QuoteLi
                   </p>
                 </div>
                 <span className="flex shrink-0 flex-col items-end gap-1">
-                  {s ? <StatusBadge tone={s.tone}>{s.label}</StatusBadge> : null}
+                  {q.status === "won" ? <StatusBadge tone="success"><Handshake className="size-3.5" aria-hidden />Won</StatusBadge> : q.status === "lost" ? <StatusBadge tone="danger"><ThumbsDown className="size-3.5" aria-hidden />Declined</StatusBadge> : s ? <StatusBadge tone={s.tone}>{s.label}</StatusBadge> : null}
                   {q.status === "cancelled" ? <StatusBadge tone="neutral">Cancelled</StatusBadge> : null}
+                  {expired ? <StatusBadge tone="danger"><TimerOff className="size-3.5" aria-hidden />Expired</StatusBadge> : null}
                   {r?.beforeTaxMinor != null ? <span className="text-label tabular-nums text-muted-foreground">{formatMinor(r.beforeTaxMinor, r.currency)} {r.currency} before tax</span> : null}
                   {expiring ? <span className="flex items-center gap-1 text-label text-danger-foreground"><CalendarClock className="size-3.5" aria-hidden />Expires {formatDate(r!.validUntil!)}</span> : null}
                 </span>

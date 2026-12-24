@@ -136,6 +136,8 @@ export type QuoteChoices = {
   signatory?: string;
   /** The customer's state and country for tax, when the company record has to be overridden. */
   place?: { state?: string; country?: string };
+  /** From Rev 1: the short customer summary of what changed, printed on the Revision History page. */
+  summary?: string;
 };
 
 export type QuoteState = {
