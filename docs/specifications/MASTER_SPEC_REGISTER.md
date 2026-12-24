@@ -10,7 +10,7 @@ See [versioning policy](VERSIONING_POLICY.md) and [discovery scope](../03-module
 |[SPEC-0002](SPEC-0002-users/SCREEN_REGISTRY.md)|users|2|7|3|
 |[SPEC-0003](SPEC-0003-entities/SCREEN_REGISTRY.md)|entities|0|4|4|
 |[SPEC-0004](SPEC-0004-leads/SCREEN_REGISTRY.md)|leads|1|31|6|
-|[SPEC-0005](SPEC-0005-quotations/SCREEN_REGISTRY.md)|quotations|1|21|7|
+|[SPEC-0005](SPEC-0005-quotations/SCREEN_REGISTRY.md)|quotations|1|23|7|
 |[SPEC-0006](SPEC-0006-inventory/SCREEN_REGISTRY.md)|inventory|0|0|0|
 |[SPEC-0007](SPEC-0007-procurement/SCREEN_REGISTRY.md)|procurement|0|0|0|
 |[SPEC-0008](SPEC-0008-database/SCREEN_REGISTRY.md)|database|0|1|0|

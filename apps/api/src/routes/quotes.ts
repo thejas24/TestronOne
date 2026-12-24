@@ -8,7 +8,7 @@ import { canAccessLead, parseLeadId, visibleLeadWhere } from "../lib/leadAccess.
 import { recordActivity, transitionStatus } from "../lib/leadStatus.js";
 import { authorizeLeadTarget, authorizeMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
 import { prisma } from "../lib/prisma.js";
-import { quotePagesSource } from "../lib/quoteDocument.js";
+import { quoteDocContext, quotePagesSource } from "../lib/quoteDocument.js";
 import { renderQuotePdf } from "../lib/quotationPdf/quotePdf.js";
 import { QuotationPdfError } from "../lib/quotationPdf/types.js";
 import {
@@ -32,9 +32,9 @@ import { requireRole } from "../middleware/requireRole.js";
 
 /**
  * SPEC-0005-ADD-002 Phase 2: quotations (the new Quote* tables). Ready-to-quote list, start a draft,
- * autosave, start over, discard, list and detail; Phase 3 adds the draft preview PDF. Approval and
- * outcomes follow in later phases. Every write re-checks the actor, entity, module and lead inside
- * its own transaction.
+ * autosave, start over, discard, list and detail; Phase 3 adds the draft preview PDF; Phase 4 the
+ * wizard's document context and the summary counts. Approval and outcomes follow in later phases.
+ * Every write re-checks the actor, entity, module and lead inside its own transaction.
  */
 export const quotesRouter = Router();
 
@@ -418,4 +418,88 @@ quotesRouter.get("/:id/preview", async (req, res) => {
     }
     throw error;
   }
+});
+
+/**
+ * Phase 4: what the wizard needs besides its own state to build the live preview and the review
+ * checks (customer from the Company record, the entity's masters, the frozen requirement). The
+ * preview in the browser runs the same shared code as the printed PDF. Same visibility as the quote.
+ */
+quotesRouter.get("/:id/document", async (req, res) => {
+  const id = parseLeadId(String(req.params.id));
+  if (id === null) {
+    res.status(400).json({ error: "Invalid quotation" });
+    return;
+  }
+  const user = actor(res);
+  const quote = await prisma.quote.findFirst({
+    where: { id, entityId: activeEntityId(res) },
+    include: { lead: { select: { id: true, entityId: true, ownerId: true } } },
+  });
+  if (!quote || !canAccessLead(user, quote.lead, activeEntityId(res))) {
+    res.status(404).json({ error: "Quotation not found" });
+    return;
+  }
+  const revision =
+    (await openRevision(prisma, quote.id)) ??
+    (await prisma.quoteRevision.findFirst({ where: { quoteId: quote.id, status: { not: "discarded" } }, orderBy: { revision: "desc" } }));
+  if (!revision) {
+    res.status(409).json({ error: "This quotation has no revision to show." });
+    return;
+  }
+  try {
+    const { context } = await quoteDocContext(prisma, quote, revision);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ revision: { id: revision.id, revision: revision.revision, status: revision.status }, context });
+  } catch (error) {
+    if (error instanceof MutationAuthorizationError) {
+      sendError(res, error);
+      return;
+    }
+    throw error;
+  }
+});
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Phase 4: counts for the dashboard and the Quotations page, over the quotations of leads this user
+ * can see in the active entity. Open quoted value is the total before tax of each quote's issued
+ * offer still waiting for the customer, per currency (never added across currencies).
+ */
+quotesRouter.get("/stats/summary", async (_req, res) => {
+  const user = actor(res);
+  const entityId = activeEntityId(res);
+  const visible = visibleLeadWhere(user, entityId);
+  const now = new Date();
+  const week = new Date(now.getTime() + 7 * DAY_MS);
+  const isApprover = user.role === "admin" || user.role === "super_admin";
+  const [ready, drafts, awaiting, awaitingMine, issued] = await Promise.all([
+    prisma.lead.count({ where: { ...visible, status: "quotation", quotes: { none: { status: { not: "cancelled" } } } } }),
+    prisma.quoteRevision.count({ where: { entityId, status: "draft", quote: { status: { not: "cancelled" }, lead: visible } } }),
+    prisma.quoteRevision.count({ where: { entityId, status: "awaiting_approval", quote: { status: { not: "cancelled" }, lead: visible } } }),
+    isApprover
+      ? prisma.quoteRevision.count({ where: { entityId, status: "awaiting_approval", NOT: { submittedById: user.id }, quote: { status: { not: "cancelled" }, lead: visible } } })
+      : Promise.resolve(0),
+    prisma.quoteRevision.findMany({
+      where: { entityId, status: "issued", quote: { status: { not: "cancelled" }, outcome: null, lead: visible } },
+      select: { currency: true, beforeTaxMinor: true, validUntil: true },
+    }),
+  ]);
+  const value = new Map<string, number>();
+  for (const r of issued) {
+    if (r.beforeTaxMinor != null) value.set(r.currency, (value.get(r.currency) ?? 0) + Number(r.beforeTaxMinor));
+  }
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    summary: {
+      readyToQuote: ready,
+      drafts,
+      awaitingApproval: awaiting,
+      awaitingMyApproval: awaitingMine,
+      issuedOpen: issued.length,
+      expiringThisWeek: issued.filter((r) => r.validUntil && r.validUntil >= now && r.validUntil <= week).length,
+      openValue: [...value.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, beforeTaxMinor]) => ({ currency, beforeTaxMinor })),
+    },
+  });
 });

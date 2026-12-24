@@ -11,6 +11,7 @@ import { Field, useMasterLabel, useMasterValues } from "@/components/company-fie
 import { ActivityCard, CompanyCard, DealValueCard, FollowUpCard, LeadDetailsCard } from "@/components/lead/lead-cards";
 import { StatusDialog } from "@/components/lead/status-dialog";
 import { Chip } from "@/components/page-chips";
+import { LeadQuotationCard } from "@/components/quote/lead-quotation-card";
 import { LeadRequirementsCard } from "@/components/requirement-form/lead-requirements-card";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -21,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { LEAD_STATUS_TONE } from "@/lib/lead-status-tone";
 import { useSession } from "@/context/session-context";
+import { usePermissions } from "@/context/use-permissions";
 import { formatDate, formatDateTime } from "@/lib/format-date";
 import { notify } from "@/lib/notify";
 
@@ -34,6 +36,7 @@ export function LeadDetailPage() {
   const id = Number(useParams().id);
   const { activeEntityId, user } = useSession();
   const isAdmin = user?.role === "admin" || user?.role === "super_admin";
+  const canQuote = usePermissions().hasModule("quotations");
   const [moving, setMoving] = useState(false);
   const [changingStatus, setChangingStatus] = useState(false);
   const detail = useQuery({ queryKey: ["lead", id], queryFn: ({ signal }) => fetchLead(activeEntityId!, id, signal), enabled: activeEntityId !== undefined });
@@ -51,6 +54,7 @@ export function LeadDetailPage() {
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-4">
           <LeadRequirementsCard lead={lead} />
+          {canQuote ? <LeadQuotationCard lead={lead} entityId={entityId} /> : null}
           <DocumentsCard lead={lead} entityId={entityId} />
           <ActivityCard lead={lead} entityId={entityId} />
         </div>

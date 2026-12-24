@@ -1,5 +1,5 @@
 import type { Page } from "puppeteer-core";
-import { layoutQuotePages, QUOTE_PAGE_CSS, type QuotePageSpec } from "@testron/shared/quotation";
+import { layoutQuotePages, quotePrintHtml, type QuotePageSpec } from "@testron/shared/quotation";
 import { withPdfPage } from "./htmlRenderer.js";
 import { QuotationPdfError } from "./types.js";
 
@@ -13,16 +13,7 @@ import { QuotationPdfError } from "./types.js";
  */
 const LAYOUT_SOURCE = layoutQuotePages.toString();
 
-const escapeTitle = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-export function quotePrintHtml(title: string): string {
-  return (
-    `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">` +
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'">` +
-    `<title>${escapeTitle(title)}</title><style>${QUOTE_PAGE_CSS}</style></head>` +
-    `<body><div class="pages" id="pages"></div><div id="probe" aria-hidden="true" style="position:absolute;left:-9999px;top:0;visibility:hidden"></div></body></html>`
-  );
-}
+export { quotePrintHtml };
 
 type Prepared = { pageCount: number; blocked: string[] };
 

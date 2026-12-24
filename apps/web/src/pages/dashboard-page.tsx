@@ -9,7 +9,10 @@ import {
   CheckCircle2,
   ClipboardList,
   Clock,
+  FilePen,
+  FileText,
   History,
+  Hourglass,
   Inbox,
   Link2,
   Mail,
@@ -37,6 +40,8 @@ import type { ActivityType, DashboardEnquiries, DashboardRequirementForms, Lead,
 import { ENQUIRY_OVERDUE_DAYS, LEAD_FORM_FILTER_LABELS, LEAD_STATUSES } from "@testron/shared";
 import { formatDate, formatDateTime, formatLongDate } from "@/lib/format-date";
 import { fetchDashboard } from "@/api/dashboard";
+import { fetchQuoteStats } from "@/api/quotes";
+import { formatMinor } from "@testron/shared/quotation";
 import { ApiError } from "@/api/errors";
 import { Link, useNavigate } from "react-router";
 import { useSession } from "@/context/session-context";
@@ -216,6 +221,38 @@ function RequirementFormsCard({ counts, linkable }: { counts: DashboardRequireme
           <CountTile key={item.key} icon={item.icon} label={LEAD_FORM_FILTER_LABELS[item.key]} value={item.value} hint={item.hint} tone={item.tone} to={linkable ? `/leads?form=${item.key}` : undefined} />
         ))}
       </div>
+    </Card>
+  );
+}
+
+/**
+ * SPEC-0005-ADD-002 Phase 4: quotation counts of the leads this user can see. Open quoted value is
+ * the total before tax of issued offers still waiting for the customer, one line per currency.
+ */
+function QuotationsCard({ entityId, isApprover }: { entityId: number; isApprover: boolean }) {
+  const stats = useQuery({ queryKey: ["quotes", "stats", entityId], queryFn: ({ signal }) => fetchQuoteStats(entityId, signal) });
+  const s = stats.data?.summary;
+  if (!s) return null;
+  return (
+    <Card>
+      <CardTitle icon={FileText} action={<CardLink to="/quotations">Open Quotations</CardLink>}>Quotations</CardTitle>
+      <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <CountTile icon={ClipboardList} label="Ready to Quote" value={s.readyToQuote} hint="Leads at the Quotation stage with no quotation yet" tone="text-info-foreground" to="/quotations" />
+        <CountTile icon={FilePen} label="Drafts" value={s.drafts} hint="Being prepared" tone="text-foreground" to="/quotations?tab=drafts" />
+        <CountTile
+          icon={Hourglass}
+          label={isApprover ? "Awaiting Your Approval" : "Awaiting Approval"}
+          value={isApprover ? s.awaitingMyApproval : s.awaitingApproval}
+          hint={isApprover ? "Submitted by someone else, for you to approve" : "Waiting for an Admin to approve"}
+          tone="text-warning-foreground"
+          to="/quotations?tab=approval"
+        />
+        <CountTile icon={TimerOff} label="Expiring This Week" value={s.expiringThisWeek} hint="Issued offers whose validity ends within 7 days" tone="text-danger-foreground" to="/quotations?tab=issued" />
+      </div>
+      <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-table">
+        <span className="text-muted-foreground">Open quoted value, before tax:</span>
+        {s.openValue.length ? s.openValue.map((v) => <span key={v.currency} className="font-semibold tabular-nums">{formatMinor(v.beforeTaxMinor, v.currency)} {v.currency}</span>) : <span className="text-muted-foreground">None yet</span>}
+      </p>
     </Card>
   );
 }
@@ -408,7 +445,9 @@ function LeadDistributionChart({ leadsByStatus }: { leadsByStatus: { status: Lea
 
 export function DashboardPage() {
   const session = useSession();
-  const canOpenLeads = usePermissions().hasModule("leads");
+  const permissions = usePermissions();
+  const canOpenLeads = permissions.hasModule("leads");
+  const canQuote = permissions.hasModule("quotations");
   const query = useQuery({
     // Tagged with the active entity so a switch (which clears every non-session query, see
     // session-context.tsx) always triggers a real refetch rather than reusing a stale cache
@@ -565,6 +604,8 @@ export function DashboardPage() {
           <LeadDistributionChart leadsByStatus={leadsByStatus} />
         </Card>
       </div>
+
+      {canQuote && session.activeEntityId ? <QuotationsCard entityId={session.activeEntityId} isApprover={session.user?.role === "admin" || session.user?.role === "super_admin"} /> : null}
 
       <Card>
         <CardTitle

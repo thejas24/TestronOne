@@ -6529,4 +6529,85 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     expect((await call("salesUae", "post", `/api/quotes/${id}/discard`, { reason: "Preview test" })).status).toBe(200);
     expect((await preview("salesUae", id)).status).toBe(409);
   }, 120_000);
+
+  // Phase 4: what the wizard reads, and the dashboard counts.
+  it("the wizard's document context follows the quote's visibility and carries no signature images", async () => {
+    const l = await readyLead("salesUae");
+    const created = await start("salesUae", l.id);
+    const id = created.body.quote.id as number;
+    const own = await call("salesUae", "get", `/api/quotes/${id}/document`);
+    expect(own.status).toBe(200);
+    expect(own.headers["cache-control"]).toBe("no-store");
+    expect(own.body.revision).toEqual({ id: created.body.revision.id, revision: 0, status: "draft" });
+    expect(own.body.context).toMatchObject({ number: "", revision: 0, currency: "AED", customer: { name: `${tag} U` } });
+    // Signatories are reduced to name and title: no signature or stamp image reaches the browser.
+    for (const s of own.body.context.masters.signatories?.people ?? []) expect(Object.keys(s).sort()).toEqual(["name", "title"]);
+    expect(JSON.stringify(own.body.context)).not.toMatch(/signature(Image|Url|Data)|stamp(Image|Url|Data)/i);
+    expect((await call("adminUae", "get", `/api/quotes/${id}/document`)).status).toBe(200);
+    expect((await call("adminIndia", "get", `/api/quotes/${id}/document`, undefined, "india")).status).toBe(404);
+    expect((await call("adminUae", "get", `/api/quotes/${id}/document`, undefined, "india")).status).toBe(403);
+    const other = await readyLead("adminUae");
+    const otherQuote = await start("adminUae", other.id);
+    expect((await call("salesUae", "get", `/api/quotes/${otherQuote.body.quote.id}/document`)).status).toBe(404);
+    expect((await call("salesUae", "get", "/api/quotes/abc/document")).status).toBe(400);
+    // Discarded with nothing issued: nothing to show.
+    expect((await call("salesUae", "post", `/api/quotes/${id}/discard`, {})).status).toBe(200);
+    expect((await call("salesUae", "get", `/api/quotes/${id}/document`)).status).toBe(409);
+    // Issued: the issued revision is shown.
+    await issue(otherQuote.body.quote.id, otherQuote.body.revision.id);
+    const issued = await call("adminUae", "get", `/api/quotes/${otherQuote.body.quote.id}/document`);
+    expect(issued.status).toBe(200);
+    expect(issued.body.revision.status).toBe("issued");
+    expect(issued.body.context.number).toMatch(/^TE-UAE-QTN-/);
+  }, 60_000);
+
+  it("quotation counts cover only the leads each user can see, never add currencies, and leave out the approver's own submissions", async () => {
+    const stats = async (who: PersonaKey, entity: "uae" | "india" = "uae") => {
+      const res = await call(who, "get", "/api/quotes/stats/summary", undefined, entity);
+      expect(res.status).toBe(200);
+      expect(res.headers["cache-control"]).toBe("no-store");
+      return res.body.summary as { readyToQuote: number; drafts: number; awaitingApproval: number; awaitingMyApproval: number; issuedOpen: number; expiringThisWeek: number; openValue: Array<{ currency: string; beforeTaxMinor: number }> };
+    };
+    const aed = (s: Awaited<ReturnType<typeof stats>>) => s.openValue.find((v) => v.currency === "AED")?.beforeTaxMinor ?? 0;
+    const sales0 = await stats("salesUae");
+    const admin0 = await stats("adminUae");
+    const india0 = await stats("adminIndia", "india");
+
+    // Ready, then a draft.
+    const mine = await readyLead("salesUae");
+    expect((await stats("salesUae")).readyToQuote).toBe(sales0.readyToQuote + 1);
+    const q1 = await start("salesUae", mine.id);
+    // Someone else's lead is counted for the Admin, not for the Sales user.
+    const theirs = await readyLead("adminUae");
+    const q2 = await start("adminUae", theirs.id);
+    let sales = await stats("salesUae");
+    let admin = await stats("adminUae");
+    expect(sales.readyToQuote).toBe(sales0.readyToQuote);
+    expect(sales.drafts).toBe(sales0.drafts + 1);
+    expect(admin.drafts).toBe(admin0.drafts + 2);
+
+    // Awaiting approval: the Admin's own submission is not "awaiting my approval"; Sales never approve.
+    await prisma.quoteRevision.update({ where: { id: q1.body.revision.id }, data: { status: "awaiting_approval", submittedById: ctx.userIds.salesUae, submittedAt: new Date() } });
+    await prisma.quoteRevision.update({ where: { id: q2.body.revision.id }, data: { status: "awaiting_approval", submittedById: ctx.userIds.adminUae, submittedAt: new Date() } });
+    sales = await stats("salesUae");
+    admin = await stats("adminUae");
+    expect(sales.awaitingApproval).toBe(sales0.awaitingApproval + 1);
+    expect(sales.awaitingMyApproval).toBe(0);
+    expect(admin.awaitingApproval).toBe(admin0.awaitingApproval + 2);
+    expect(admin.awaitingMyApproval).toBe(admin0.awaitingMyApproval + 1);
+
+    // Issued and waiting for the customer: open value before tax, and expiring within the week.
+    await prisma.quoteRevision.update({ where: { id: q2.body.revision.id }, data: { status: "issued", approvedById: ctx.userIds.superAdmin, approvedAt: new Date(), beforeTaxMinor: 500_000n, totalMinor: 525_000n, validUntil: new Date(Date.now() + 3 * 86_400_000) } });
+    admin = await stats("adminUae");
+    sales = await stats("salesUae");
+    expect(admin.issuedOpen).toBe(admin0.issuedOpen + 1);
+    expect(admin.expiringThisWeek).toBe(admin0.expiringThisWeek + 1);
+    expect(aed(admin)).toBe(aed(admin0) + 500_000);
+    expect(admin.openValue.every((v) => v.currency === "AED")).toBe(true);
+    expect(sales.issuedOpen).toBe(sales0.issuedOpen);
+    expect(aed(sales)).toBe(aed(sales0));
+    // Another entity sees none of it, and an Admin cannot ask for an entity they lack.
+    expect(await stats("adminIndia", "india")).toEqual(india0);
+    expect((await call("adminUae", "get", "/api/quotes/stats/summary", undefined, "india")).status).toBe(403);
+  }, 60_000);
 });

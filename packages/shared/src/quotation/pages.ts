@@ -17,6 +17,7 @@ import type { PageBlock, PageSection, QuotePageSpec } from "./layout.js";
 import type { MasterContent, MasterRow } from "./masters.js";
 import { QUOTE_LOGO_DATA_URI, QUOTE_WATERMARK_DATA_URI } from "./pageAssets.js";
 import { inputFields } from "./rules.js";
+import type { RequirementAnnex } from "./annex.js";
 import type { QuotePartType, QuoteState } from "./types.js";
 
 export type QuotePagesInput = {
@@ -42,6 +43,8 @@ export type QuotePagesInput = {
   /** Off by default (owner question): print the old amount next to the new one on the revision page. */
   showOldPrices?: boolean;
   pages?: Partial<Record<"toc" | "profile" | "why", boolean>>;
+  /** Answered questions of each part's frozen requirement form; printed when the part's Annexure page is on. */
+  annex?: Partial<Record<QuotePartType, RequirementAnnex | null>>;
   images?: { logo?: string; watermark?: string };
 };
 
@@ -391,6 +394,15 @@ function changeText(c: QuoteChange, oldPrices: boolean): string {
   return priceOnly ? `${field}now ${c.to}` : `${field}${c.from || "—"} → ${c.to || "—"}`;
 }
 
+/** Pages the wizard can switch on or off: for the whole quotation (kept on every part), then per part. */
+export const QUOTE_PAGE_TOGGLES: ReadonlyArray<["toc" | "profile" | "why", string]> = [["toc", "Contents page"], ["profile", "Company Profile"], ["why", "Why Testron Engineering"]];
+export const PART_PAGES: Record<QuotePartType, ReadonlyArray<[string, string]>> = {
+  machine: [["req", "Project Requirement & Design Basis"], ["overview", "Machine Overview"], ["spec", "Technical Specification"], ["bom", "Bill of Materials & Scope of Supply"], ["makes", "Component Makes"], ["matrix", "Scope, Responsibilities & Exclusions"], ["project", "Project Schedule, Testing & Documentation"]],
+  spares: [["req", "Machine Identification"], ["bom", "Bill of Materials"], ["quality", "Quality, Delivery & Exclusions"], ["project", "Project Schedule"]],
+  rnd: [["req", "Development Brief"], ["trials", "Trial Plan & Deliverables"], ["bom", "Bill of Materials & Resources"], ["project", "Project Schedule"]],
+  service: [["req", "Machine & Service Request"], ["check", "Scope of Service"], ["bom", "Manpower, Travel & Spares"], ["matrix", "Responsibilities & Service Terms"], ["project", "Project Schedule"]],
+};
+
 /** The quotation's pages, ready for layoutQuotePages. */
 export function buildQuotePages(input: QuotePagesInput): QuotePages {
   const S = input.state;
@@ -535,7 +547,11 @@ export function buildQuotePages(input: QuotePagesInput): QuotePages {
   // While a rate is missing the totals are not real yet: say so rather than print a partial sum.
   const pending = offer.missingRates > 0;
   for (const t of document.totals) priceRows.push(`<tr class="${t.strong ? "gt" : "sum"}"><td></td><td colspan="5">${esc(t.label)}</td><td>${esc(pending && /\d/.test(t.text) ? "Pending" : t.text)}</td></tr>`);
-  const basis = allNotApplicable ? `The following prices are quoted in ${cur}.` : `The following prices are quoted in ${cur} on ${inco.split(" ")[0] ?? ""} basis.`;
+  // The basis is each part's own Incoterm (its first word, e.g. FOB); parts where it does not apply are left out.
+  const incoTerms = parts.map((D) => [D.type, text(D.f.inco)] as const).filter(([, v]) => v && !isNotApplicable(v)).map(([t, v]) => [t, v.split(" ")[0] ?? v] as const);
+  const incoWords = [...new Set(incoTerms.map(([, w]) => w))];
+  const basisText = incoWords.length === 1 ? `${incoWords[0]} basis` : incoTerms.map(([t, w]) => `${w} basis for ${SHORT[t]}`).join(", ").replace(/, ([^,]*)$/, " and $1");
+  const basis = allNotApplicable || !incoTerms.length ? `The following prices are quoted in ${cur}.` : `The following prices are quoted in ${cur} on ${basisText}.`;
   const taxNote = offer.tax.taxMinor > 0 ? " Tax is shown below the total." : " Prices are exclusive of taxes and duties applicable in the country of destination.";
   const site = parts.some((D) => D.type === "service" || (D.type === "machine" && D.at("in") === "T"));
   add("offer", "Commercial Offer", compact([
@@ -606,6 +622,20 @@ export function buildQuotePages(input: QuotePagesInput): QuotePages {
     ]),
     "flow",
   );
+
+  // 9. Annexure: the requirement answers, per part, when switched on (POC default: off)
+  for (const D of parts) {
+    const a = input.annex?.[D.type];
+    if (D.on.annex !== true || !a) continue;
+    add(
+      `${D.type}:annex`,
+      multi ? `${SHORT[D.type]}: Annexure: Requirement Record` : "Annexure: Requirement Record",
+      compact([
+        html(para(`Answers given in requirement form ${a.code} Rev ${a.revision}, ${a.title}.`)),
+        ...a.sections.map((sec) => kv(sec.rows.map(([l, v]) => [l, esc(v).replace(/\n/g, "<br>"), true] as [string, string, boolean]), h3(sec.title))),
+      ]),
+    );
+  }
 
   // Cover, page frame
   const logo = dataUri(input.images?.logo, QUOTE_LOGO_DATA_URI);

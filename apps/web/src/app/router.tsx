@@ -2,7 +2,7 @@ import { createBrowserRouter, type RouteObject } from "react-router";
 import type { ReactNode } from "react";
 import { ProtectedRoute } from "./protected-route";
 import { lazy, Suspense } from "react";
-import { COMPANIES_ITEM, ENQUIRIES_ITEM, LEADS_PATH, MASTERS_PATH, NAV_ITEMS, NEW_LEAD_PATH, PUBLIC_FORM_PATH, USERS_PATH, type NavItem } from "./nav-config";
+import { COMPANIES_ITEM, ENQUIRIES_ITEM, LEADS_PATH, MASTERS_PATH, NAV_ITEMS, NEW_LEAD_PATH, PUBLIC_FORM_PATH, QUOTATIONS_PATH, USERS_PATH, type NavItem } from "./nav-config";
 import { usePermissions } from "@/context/use-permissions";
 import { RouteErrorBoundary, RouteFallback } from "./route-boundary";
 
@@ -35,6 +35,9 @@ const MastersPage = lazy(() => import("@/pages/masters-page").then((m) => ({ def
 const EnquiriesPage = lazy(() => import("@/pages/enquiries-page").then((m) => ({ default: m.EnquiriesPage })));
 const EnquiryDetailPage = lazy(() => import("@/pages/enquiry-detail-page").then((m) => ({ default: m.EnquiryDetailPage })));
 const NewLeadPage = lazy(() => import("@/pages/new-lead-page").then((m) => ({ default: m.NewLeadPage })));
+const QuotationsPage = lazy(() => import("@/pages/quotations-page").then((m) => ({ default: m.QuotationsPage })));
+const QuoteNewPage = lazy(() => import("@/pages/quote-new-page").then((m) => ({ default: m.QuoteNewPage })));
+const QuoteWizardPage = lazy(() => import("@/pages/quote-wizard-page").then((m) => ({ default: m.QuoteWizardPage })));
 const ProfilePage = lazy(() => import("@/pages/profile-page").then((m) => ({ default: m.ProfilePage })));
 const NotFoundPage = lazy(() => import("@/pages/not-found-page").then((m) => ({ default: m.NotFoundPage })));
 const NoAccessPage = lazy(() => import("@/pages/not-found-page").then((m) => ({ default: m.NoAccessPage })));
@@ -122,6 +125,8 @@ if (import.meta.env.DEV) {
 // NAV_ITEMS. An authorized-but-unimplemented module routes to a clearly-labeled Coming Soon
 // placeholder (reachable from the sidebar, see shell.tsx); a module the user isn't granted
 // stays unreachable, by sidebar filtering and by ModuleRoute on direct URL navigation.
+const QUOTATIONS_ITEM = NAV_ITEMS.find((item) => item.path === QUOTATIONS_PATH)!;
+
 export const router = createBrowserRouter([
   ...devOnlyRoutes,
   { path: PUBLIC_FORM_PATH, element: routeElement("Loading your form…", <PublicFormPage />) },
@@ -162,6 +167,9 @@ export const router = createBrowserRouter([
       { path: `${LEADS_PATH}/:id`, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading lead…", <LeadDetailPage />)}</ModuleRoute> },
       { path: `${LEADS_PATH}/:id/requirements`, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading requirements…", <LeadRequirementsPage />)}</ModuleRoute> },
       { path: NEW_LEAD_PATH, element: <ModuleRoute item={COMPANIES_ITEM}>{routeElement("Loading…", <NewLeadPage />)}</ModuleRoute> },
+      { path: QUOTATIONS_PATH, element: <ModuleRoute item={QUOTATIONS_ITEM}>{routeElement("Loading quotations…", <QuotationsPage />)}</ModuleRoute> },
+      { path: `${QUOTATIONS_PATH}/new`, element: <ModuleRoute item={QUOTATIONS_ITEM}>{routeElement("Loading…", <QuoteNewPage />)}</ModuleRoute> },
+      { path: `${QUOTATIONS_PATH}/:id`, element: <ModuleRoute item={QUOTATIONS_ITEM}>{routeElement("Loading quotation…", <QuoteWizardPage />)}</ModuleRoute> },
       { path: "*", element: routeElement("Loading…", <NotFoundPage />) },
     ],
   },

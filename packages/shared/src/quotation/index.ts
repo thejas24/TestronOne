@@ -18,3 +18,6 @@ export * from "./layout.js";
 export * from "./pageAssets.js";
 export * from "./pageCss.js";
 export * from "./pages.js";
+export * from "./annex.js";
+export * from "./docContext.js";
+export * from "./printShell.js";

@@ -45,6 +45,8 @@ export const NEW_LEAD_PATH = "/leads/new";
 export const LEADS_PATH = "/leads";
 export const USERS_PATH = "/users";
 export const MASTERS_PATH = "/masters";
+/** SPEC-0005-ADD-002: quotations list, new quotation and the wizard. */
+export const QUOTATIONS_PATH = "/quotations";
 /** Public customer requirements form (SPEC-0004-ADD-002); outside the app shell and sign-in. */
 export const PUBLIC_FORM_PATH = "/form/:token";
 
@@ -54,7 +56,7 @@ export const NAV_ITEMS: NavItem[] = [
   ENQUIRIES_ITEM,
   { label: "Leads", path: "/leads", module: "leads", icon: Users, group: "Sales & CRM", implemented: true },
   { label: "Reminders", path: "/reminders", module: "reminders", icon: Bell, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3B" },
-  { label: "Quotations", path: "/quotations", module: "quotations", icon: FileText, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3D" },
+  { label: "Quotations", path: "/quotations", module: "quotations", icon: FileText, group: "Sales & CRM", implemented: true },
   { label: "Reports", path: "/reports", module: "reports", icon: BarChart3, group: "Insights", implemented: false, plannedPhase: "FE-0.3E" },
   { label: "Masters", path: "/masters", module: "masters", icon: Package, group: "Administration", implemented: true, roles: ["admin", "super_admin"] },
   { label: "Users", path: "/users", module: "users", icon: UserCog, group: "Administration", implemented: true },

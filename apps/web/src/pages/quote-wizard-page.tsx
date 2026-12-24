@@ -1,0 +1,294 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { AlertTriangle, ArrowLeft, ArrowRight, Check, CloudOff, Eye, FileDown, FileText, Loader2, PencilLine, RotateCcw, Target, Trash2, X } from "lucide-react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { buildQuotePages, quotePagesInputFrom, QUOTE_PART_TYPES, type QuoteDocContext, type QuotePartType } from "@testron/shared/quotation";
+import { ApiError } from "@/api/errors";
+import { discardQuoteDraft, fetchQuote, fetchQuoteDocument, quotePreviewUrl, startQuoteOver, type OpenRevision, type QuoteDetail } from "@/api/quotes";
+import { QUOTE_STATUS } from "@/components/quote/quote-meta";
+import { QuotePreview } from "@/components/quote/quote-preview";
+import { textareaClass } from "@/components/quote/quote-ui";
+import { useQuoteDraft, type SaveStatus } from "@/components/quote/use-quote-draft";
+import {
+  BomStep, CustomerStep, DrawingStep, InputsStep, LeadStep, PagesStep, PriceStep, ReviewStep, STEPS, ScopeStep, SectionsStep, TermsStep,
+  type StepKey, type WizardCtx,
+} from "@/components/quote/wizard-steps";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
+import { EmptyState, LoadingState } from "@/components/ui/empty-state";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { useSession } from "@/context/session-context";
+import { cn } from "@/lib/cn";
+import { formatDateTime } from "@/lib/format-date";
+import { notify } from "@/lib/notify";
+
+/**
+ * SPEC-0005-ADD-002 Phase 4 (SCR): the quotation wizard. The draft is saved as you work; leaving
+ * keeps it. Reopening offers Continue or Start Over. Browser Back moves to the previous step. The
+ * live A4 preview beside the form runs the same page code as the printed PDF.
+ */
+export function QuoteWizardPage() {
+  const id = Number(useParams().id);
+  const { activeEntityId } = useSession();
+  const entityId = activeEntityId!;
+  const detail = useQuery({ queryKey: ["quote", entityId, id], queryFn: ({ signal }) => fetchQuote(entityId, id, signal), enabled: activeEntityId !== undefined && Number.isInteger(id), staleTime: Infinity, refetchOnWindowFocus: false });
+  const doc = useQuery({ queryKey: ["quote-doc", entityId, id], queryFn: ({ signal }) => fetchQuoteDocument(entityId, id, signal), enabled: activeEntityId !== undefined && Number.isInteger(id), staleTime: Infinity, refetchOnWindowFocus: false });
+
+  if (detail.isLoading || doc.isLoading) return <LoadingState label="Loading quotation…" />;
+  const err = detail.error ?? doc.error;
+  if (err || !detail.data || !doc.data) {
+    return <EmptyState icon={FileText} title="Could not open this quotation" description={err instanceof ApiError ? err.message : "Try again."} />;
+  }
+  const quote = detail.data.quote;
+  if (!quote.open) return <NoDraft quote={quote} />;
+  return <Wizard key={`${quote.open.id}-${detail.dataUpdatedAt}`} entityId={entityId} quote={quote} open={quote.open} ctx={doc.data.context} />;
+}
+
+function NoDraft({ quote }: { quote: QuoteDetail }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <WizardHeader quote={quote} status={null} />
+      <EmptyState icon={FileText} title="No draft is open" description={quote.status === "cancelled" ? "This quotation was cancelled." : "This quotation has no draft to edit."} />
+      <div><Button asChild variant="secondary"><Link to={`/leads/${quote.lead.id}`}><Target aria-hidden />Open Lead</Link></Button></div>
+    </div>
+  );
+}
+
+function Wizard({ entityId, quote, open, ctx }: { entityId: number; quote: QuoteDetail; open: OpenRevision; ctx: QuoteDocContext }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const editable = open.status === "draft";
+  const draft = useQuoteDraft({ entityId, quoteId: quote.id, initial: open.state, lockVersion: open.lockVersion, step: open.wizardStep, editable });
+  const { state } = draft;
+  const [params, setParams] = useSearchParams();
+  const hasMachine = !!state.q.machine;
+  const steps = useMemo(() => STEPS.filter((s) => s.key !== "drawing" || hasMachine), [hasMachine]);
+  const stepKey = (params.get("step") as StepKey | null) ?? null;
+  const stepIndex = Math.max(0, steps.findIndex((s) => s.key === stepKey));
+  const step = steps[stepIndex]!;
+  const [part, setPartState] = useState<QuotePartType>(state.type);
+  const currentPart = state.q[part] ? part : (QUOTE_PART_TYPES.find((p) => state.q[p]) ?? state.type);
+  const [resume, setResume] = useState(editable && !stepKey && (open.lockVersion > 1 || open.wizardStep > 0));
+  const [discarding, setDiscarding] = useState(false);
+  const [confirmOver, setConfirmOver] = useState(false);
+  const [view, setView] = useState<"form" | "preview">("form");
+  const top = useRef<HTMLDivElement>(null);
+
+  // First visit: open the step the draft was left at, without adding a history entry.
+  useEffect(() => {
+    const saved = STEPS[Math.min(open.wizardStep, STEPS.length - 1)]?.key;
+    if (!stepKey) setParams({ step: saved && steps.some((x) => x.key === saved) ? saved : "lead" }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const { setStep } = draft;
+  useEffect(() => { setStep(STEPS.findIndex((s) => s.key === step.key)); }, [step.key, setStep]);
+
+  const goStep = useCallback((key: StepKey) => {
+    setParams({ step: key });
+    top.current?.scrollIntoView({ block: "start" });
+  }, [setParams]);
+
+  const built = useMemo(() => {
+    try {
+      return { ok: true as const, value: buildQuotePages(quotePagesInputFrom(ctx, state, { draft: true })) };
+    } catch (e) {
+      return { ok: false as const, error: e instanceof Error ? e.message : "The quotation could not be worked out." };
+    }
+  }, [ctx, state]);
+  const deferredSpec = useDeferredValue(built.ok ? built.value.spec : null);
+
+  const over = useMutation({
+    mutationFn: () => startQuoteOver(entityId, quote.id, draft.lockVersion()),
+    onSuccess: (r) => { draft.reset(r.revision.state, r.revision.lockVersion); setConfirmOver(false); setResume(false); setParams({ step: "lead" }, { replace: true }); notify.success("Started over from the requirement"); },
+    onError: (e) => notify.error("Could not start over", e instanceof Error ? e.message : undefined),
+  });
+
+  const close = async () => {
+    await draft.flush();
+    void qc.invalidateQueries({ queryKey: ["quotes"] });
+    navigate("/quotations");
+  };
+
+  if (!built.ok) {
+    return <EmptyState icon={AlertTriangle} title="The quotation could not be worked out" description={built.error} />;
+  }
+  const w: WizardCtx = { entityId, state, update: draft.update, part: currentPart, setPart: setPartState, D: built.value.derived[currentPart]!, built: built.value, ctx, quote, readOnly: !editable || draft.status === "conflict", goStep };
+  const target = step.target(currentPart);
+  const Body = { lead: LeadStep, customer: CustomerStep, inputs: InputsStep, scope: ScopeStep, bom: BomStep, drawing: DrawingStep, sections: SectionsStep, pages: PagesStep, price: PriceStep, terms: TermsStep, review: ReviewStep }[step.key];
+
+  return (
+    <div ref={top} className="flex scroll-mt-4 flex-col gap-4">
+      <WizardHeader
+        quote={quote}
+        status={<SaveBadge status={draft.status} savedAt={draft.savedAt} editable={editable} />}
+        actions={
+          <>
+            <Button asChild variant="secondary" size="sm"><a href={quotePreviewUrl(entityId, quote.id)} target="_blank" rel="noopener"><FileDown aria-hidden />Preview PDF</a></Button>
+            {editable ? <Button variant="secondary" size="sm" onClick={() => setConfirmOver(true)}><RotateCcw aria-hidden />Start Over</Button> : null}
+            {editable ? <Button variant="secondary" size="sm" onClick={() => setDiscarding(true)}><Trash2 aria-hidden />Discard Draft</Button> : null}
+            <Button size="sm" onClick={() => void close()}><X aria-hidden />Close</Button>
+          </>
+        }
+      />
+      {open.status === "awaiting_approval" ? <Banner icon={Eye}>This revision is waiting for approval and cannot be changed.</Banner> : null}
+      {draft.status === "conflict" ? (
+        <Banner icon={CloudOff} tone="danger" action={<Button size="sm" variant="secondary" onClick={() => window.location.reload()}><RotateCcw aria-hidden />Reload</Button>}>
+          {draft.error ?? "Someone else changed this draft."} Your last change was not saved.
+        </Banner>
+      ) : null}
+
+      <nav aria-label="Wizard steps" className="-mx-1 overflow-x-auto px-1">
+        <ol className="flex min-w-max gap-1">
+          {steps.map((s, i) => (
+            <li key={s.key}>
+              <button
+                type="button"
+                aria-current={s.key === step.key ? "step" : undefined}
+                onClick={() => goStep(s.key)}
+                className={cn("flex items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1.5 text-label font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", s.key === step.key && "border-border bg-card text-foreground shadow-subtle")}
+              >
+                <span className={cn("flex size-5 items-center justify-center rounded-full text-[11px] tabular-nums", s.key === step.key ? "bg-primary text-primary-foreground" : i < stepIndex ? "bg-primary/15 text-brand-foreground" : "bg-muted")}>{i < stepIndex ? <Check className="size-3" aria-hidden /> : i + 1}</span>
+                {s.label}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <div role="group" aria-label="View" className="inline-flex w-fit rounded-md border border-border bg-muted/40 p-0.5 xl:hidden">
+        {(["form", "preview"] as const).map((v) => (
+          <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)} className={cn("inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1.5 text-button font-medium text-muted-foreground", view === v && "bg-card text-foreground shadow-subtle")}>
+            {v === "form" ? <PencilLine className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}{v === "form" ? "Edit" : "Preview"}
+          </button>
+        ))}
+      </div>
+
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className={cn("min-w-0 flex-col gap-4", view === "form" ? "flex" : "hidden xl:flex")}>
+          <Body w={w} />
+          <div className="flex items-center justify-between gap-2 border-t border-border pt-4">
+            <Button variant="secondary" disabled={stepIndex === 0} onClick={() => goStep(steps[stepIndex - 1]!.key)}><ArrowLeft aria-hidden />Back</Button>
+            {stepIndex < steps.length - 1 ? <Button onClick={() => goStep(steps[stepIndex + 1]!.key)}>Next: {steps[stepIndex + 1]!.label}<ArrowRight aria-hidden /></Button> : null}
+          </div>
+        </div>
+        <aside aria-label="Live preview" className={cn("min-w-0 xl:sticky xl:top-4 xl:h-[calc(100vh-2rem)]", view === "preview" ? "block h-[80vh]" : "hidden xl:block")}>
+          {deferredSpec ? <QuotePreview spec={deferredSpec} title={`Draft quotation for ${quote.lead.leadNumber}`} scrollTo={target} /> : null}
+        </aside>
+      </div>
+
+      <Dialog
+        open={resume}
+        onClose={() => setResume(false)}
+        title="Continue this draft?"
+        description={`Last saved ${formatDateTime(open.updatedAt)}. Continue where it was left, or start over from the lead's requirement.`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => { setResume(false); setConfirmOver(true); }}><RotateCcw aria-hidden />Start Over</Button>
+            <Button onClick={() => setResume(false)}><ArrowRight aria-hidden />Continue</Button>
+          </>
+        }
+      >
+        <p className="text-table text-muted-foreground">Starting over replaces everything entered in this draft.</p>
+      </Dialog>
+      <Dialog
+        open={confirmOver}
+        onClose={() => setConfirmOver(false)}
+        title="Start over?"
+        description={open.revision > 0 ? "The draft is rebuilt from the last issued revision. Everything entered since is replaced." : "The draft is rebuilt from the lead's saved requirement. Everything entered in it is replaced."}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmOver(false)}>Cancel</Button>
+            <Button variant="destructive" disabled={over.isPending} onClick={async () => { await draft.flush(); over.mutate(); }}><RotateCcw aria-hidden />{over.isPending ? "Starting over…" : "Start Over"}</Button>
+          </>
+        }
+      >
+        <p className="text-table text-muted-foreground">This cannot be undone.</p>
+      </Dialog>
+      {discarding ? <DiscardDialog entityId={entityId} quote={quote} revision={open.revision} beforeDiscard={draft.flush} onClose={() => setDiscarding(false)} /> : null}
+    </div>
+  );
+}
+
+function DiscardDialog({ entityId, quote, revision, beforeDiscard, onClose }: { entityId: number; quote: QuoteDetail; revision: number; beforeDiscard: () => Promise<void>; onClose: () => void }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [reason, setReason] = useState("");
+  const discard = useMutation({
+    mutationFn: async () => { await beforeDiscard(); return discardQuoteDraft(entityId, quote.id, reason.trim() || undefined); },
+    onSuccess: (r) => {
+      notify.success(r.cancelled ? "Draft discarded. The lead is ready to quote again." : "Re-Quote draft discarded. The last issued revision stays valid.");
+      void qc.invalidateQueries({ queryKey: ["quotes"] });
+      void qc.invalidateQueries({ queryKey: ["lead", quote.lead.id] });
+      navigate(`/leads/${quote.lead.id}`);
+    },
+    onError: (e) => notify.error("Could not discard", e instanceof Error ? e.message : undefined),
+  });
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Discard this draft?"
+      description={revision > 0 ? "The last issued revision stays the valid offer." : "No quotation number was given, so none is used up. The lead goes back to Ready to Quote."}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button variant="destructive" disabled={discard.isPending} onClick={() => discard.mutate()}><Trash2 aria-hidden />{discard.isPending ? "Discarding…" : "Discard Draft"}</Button>
+        </>
+      }
+    >
+      <label htmlFor="discard-reason" className="text-table font-medium">Reason (optional)</label>
+      <textarea id="discard-reason" rows={3} maxLength={500} className={cn(textareaClass, "mt-1")} value={reason} onChange={(e) => setReason(e.target.value)} />
+    </Dialog>
+  );
+}
+
+function WizardHeader({ quote, status, actions }: { quote: QuoteDetail; status: React.ReactNode; actions?: React.ReactNode }) {
+  const current = quote.open ?? quote.revisions.at(-1);
+  const s = current ? QUOTE_STATUS[current.status] : null;
+  return (
+    <header className="flex flex-col gap-3 border-b border-border pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-brand-foreground"><FileText className="size-6" aria-hidden /></span>
+          <div className="min-w-0">
+            <h1 className="break-words text-lg font-semibold text-foreground">
+              {quote.number ? <span className="font-mono">{quote.number}</span> : <>Draft for <span className="font-mono">{quote.lead.leadNumber}</span></>}
+              {current ? <span className="font-normal text-muted-foreground">{` · Rev ${current.revision}`}</span> : null}
+            </h1>
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-label text-muted-foreground">
+              {s ? <StatusBadge tone={s.tone}>{s.label}</StatusBadge> : null}
+              <Link className="text-link-foreground hover:underline" to={`/leads/${quote.lead.id}`}>{quote.lead.leadNumber}</Link>
+              <span>{quote.lead.companyName}</span>
+              {status}
+            </p>
+          </div>
+        </div>
+        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+      </div>
+    </header>
+  );
+}
+
+function SaveBadge({ status, savedAt, editable }: { status: SaveStatus; savedAt: Date | null; editable: boolean }) {
+  if (!editable) return null;
+  const map: Record<SaveStatus, { icon: typeof Check; text: string; cls: string }> = {
+    saved: { icon: Check, text: savedAt ? `Saved ${formatDateTime(savedAt)}` : "All changes saved", cls: "text-success-foreground" },
+    pending: { icon: PencilLine, text: "Unsaved changes", cls: "text-muted-foreground" },
+    saving: { icon: Loader2, text: "Saving…", cls: "text-muted-foreground" },
+    error: { icon: CloudOff, text: "Not saved, retrying", cls: "text-warning-foreground" },
+    conflict: { icon: AlertTriangle, text: "Not saved", cls: "text-danger-foreground" },
+  };
+  const m = map[status];
+  return <span role="status" aria-live="polite" className={cn("inline-flex items-center gap-1", m.cls)}><m.icon className={cn("size-3.5", status === "saving" && "animate-spin")} aria-hidden />{m.text}</span>;
+}
+
+function Banner({ icon: Icon, tone = "warning", action, children }: { icon: typeof Eye; tone?: "warning" | "danger"; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <Card className={cn("flex flex-wrap items-center gap-3 py-3", tone === "danger" ? "border-danger-border/40 bg-danger-surface text-danger-foreground" : "border-warning-border/40 bg-warning-surface text-warning-foreground")}>
+      <Icon className="size-4 shrink-0" aria-hidden />
+      <p className="min-w-0 flex-1 text-table">{children}</p>
+      {action}
+    </Card>
+  );
+}
