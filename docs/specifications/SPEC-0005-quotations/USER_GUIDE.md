@@ -22,9 +22,9 @@ The steps run along the top. The A4 preview on the right shows the PDF as it wil
 |---|---|
 | Requirement & Parts | Check the saved answers and the parts |
 | Customer & Letter | Reference, subject and validity. Customer details come from the company record |
-| Inputs & Model | Key figures for each part, and the machine model |
+| Inputs & Model | Key figures for each part; pick a catalogue machine model (the lead's industry first) |
 | Scope of Supply | Who supplies each item: Testron, the customer, or not needed |
-| Bill of Materials | Check the lines; add items from the item list |
+| Bill of Materials | Check the lines; add products from the catalogue; reapply or take out the model |
 | Drawing | Machinery only |
 | Sections | The specification and technical text |
 | Pages | Which pages to print |
@@ -36,9 +36,11 @@ The steps run along the top. The A4 preview on the right shows the PDF as it wil
 
 **Two people editing at once.** If someone else saved the same draft first, your screen stops saving and asks you to reload. Nothing is overwritten.
 
+**Machine models.** **Use this model** fills the part's name, summary, specification and BOM. Lines you change are marked "Changed from model"; lines you took out can be added back. If the model has a newer version, **Reapply** shows what will change first. See [the catalogue guide](../SPEC-0012-products/CATALOGUE_GUIDE.md).
+
 ## 4. Submit for approval
 
-On **Review**, fix every item in the to-do list. **Submit for Approval** stays off until the list is clear. After you submit, the draft is locked.
+On **Review**, fix every item in the to-do list. An Unconfirmed model or product, or a bought-in line with no make, stays on the list until an Admin fixes it in the catalogue. **Submit for Approval** stays off until the list is clear. After you submit, the draft is locked.
 
 The approver either:
 - **returns** it with a comment, which you see at the top of the draft; or

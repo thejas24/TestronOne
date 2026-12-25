@@ -19,7 +19,7 @@ import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@/compone
 import { Tooltip, TooltipTrigger, TooltipContent } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 
-const DETAIL_LABELS: Record<string, string> = { "/leads": "Lead", "/companies": "Company", "/enquiries": "Enquiry", "/quotations": "Quotation" };
+const DETAIL_LABELS: Record<string, string> = { "/leads": "Lead", "/companies": "Company", "/enquiries": "Enquiry", "/quotations": "Quotation", "/catalogue/models": "Machine Model" };
 const DETAIL_QUERY_KEYS: Record<string, string> = { "/leads": "lead", "/companies": "company", "/enquiries": "enquiry" };
 
 /** Reads the record the detail page has already loaded, so the breadcrumb shows e.g. the lead
@@ -48,8 +48,11 @@ function buildBreadcrumb(pathname: string, detailLabel?: string): BreadcrumbItem
   const sections = [...NAV_ITEMS, COMPANIES_ITEM, ENQUIRIES_ITEM];
   const exact = sections.find((item) => item.path === pathname);
   if (exact) return [home, { label: exact.label }];
-  const base = `/${pathname.split("/")[1] ?? ""}`;
-  const section = sections.find((item) => item.path === base && base !== "/");
+  // The longest section path the page sits under, so two-level sections (/catalogue/models/1) match too.
+  const section = sections
+    .filter((item) => item.path !== "/" && pathname.startsWith(`${item.path}/`))
+    .sort((x, y) => y.path.length - x.path.length)[0];
+  const base = section?.path ?? "";
   if (!section) return [home, { label: "Page Not Found" }];
   const label = pathname === NEW_LEAD_PATH ? "New lead" : pathname === "/quotations/new" ? "New Quotation" : (detailLabel || DETAIL_LABELS[base] || "Details");
   return [home, { label: section.label, to: section.path }, { label }];

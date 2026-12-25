@@ -33,11 +33,16 @@ If printing fails, the quotation stays in Awaiting Approval and you can try agai
 
 **What blocks approval:**
 - a part with no model, or a line with no rate;
+- an Unconfirmed machine model or linked product, or a bought-in line with no make;
 - masters still marked Unconfirmed, or placeholder bank details;
 - no signatory chosen;
 - the customer's address or state missing (needed for tax).
 
-## 3. Masters (Super Admin)
+## 3. Cost and margin
+
+Admins and Super Admins see a **Cost & margin** panel on the Price step, on Review and on the issued quotation. It is worked out by the server from the linked products, frozen at Submit, and never printed. Charges are left out and currencies are never converted; missing costs are listed.
+
+## 4. Masters (Super Admin)
 
 Under **Masters**, each entity (Testron Engineering India and Testron Engineering FZC LLC) has its own:
 - company and letterhead;
@@ -46,16 +51,16 @@ Under **Masters**, each entity (Testron Engineering India and Testron Engineerin
 - tax;
 - clauses and terms;
 - commercial terms and charges;
-- component makes;
-- machine models;
 - the rule tables.
+
+Products, machine models, makes and product categories are kept under **Catalogue**: see [the catalogue guide](../SPEC-0012-products/CATALOGUE_GUIDE.md).
 
 - Every save makes a new version, marked **Unconfirmed**. Click **Confirm** once the content is right. Quotations can't be approved while a master they use is Unconfirmed.
 - Issued quotations never change when a master changes. A Re-Quote revision keeps the earlier versions until someone clicks **Use Current Masters**.
 - The values seeded from the POC (rule limits, bank details, terms) are samples. Replace them with Testron's real values before the first real approval.
 - **Numbering** (under Masters, per entity) sets the quotation number format. Numbers already given never change.
 
-## 4. Closed leads and reopening
+## 5. Closed leads and reopening
 
 Won and Lost leads are closed. Notes and file uploads still work. Everything else is refused, including for Super Admins, until the lead is reopened.
 
@@ -65,6 +70,6 @@ To reopen: open the lead, click **More**, then **Reopen Lead…**, and give a re
 
 The deal value is cleared. The activity log keeps what it was.
 
-## 5. The old quotation backend
+## 6. The old quotation backend
 
-The earlier quotation endpoints (`/api/quotations/...` and `/api/quotation-sheets/...`) have been removed. Their database tables are kept unchanged, read only, as history. Products management is still guarded by the Quotation sheets permission.
+The earlier quotation endpoints (`/api/quotations/...` and `/api/quotation-sheets/...`) have been removed. Their database tables are kept unchanged, read only, as history. Products are now managed under **Catalogue** by Admins and Super Admins.
