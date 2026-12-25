@@ -71,6 +71,8 @@ export type ReadyLead = {
   requirementTypes: RequirementType[];
   frozenAt: string | null;
   requirementVersion: number | null;
+  /** CHG-000072: the currency the customer asked for in the requirement form, if any. */
+  requestedCurrency?: string | null;
 };
 
 export type OpenRevision = { id: number; revision: number; status: QuoteRevisionStatus; state: QuoteState; wizardStep: number; lockVersion: number; updatedAt: string };
@@ -89,6 +91,8 @@ export type QuoteStatsSummary = {
   awaitingApproval: number;
   awaitingMyApproval: number;
   issuedOpen: number;
+  /** CHG-000072: issued offers past their validity date with no answer (not in openValue). */
+  expiredNoAnswer?: number;
   expiringThisWeek: number;
   openValue: Array<{ currency: string; beforeTaxMinor: number }>;
   /** SPEC-0005-ADD-004: the same in the entity's base currency at each quotation's frozen rate. */
@@ -157,7 +161,7 @@ export const REQUOTE_CATEGORIES = [["price", "Price"], ["scope", "Scope"], ["tec
 export type RequoteCategory = (typeof REQUOTE_CATEGORIES)[number][0];
 
 export type QuoteOutcomeBody =
-  | { outcome: "approved"; dealValue: string; dealCurrency: string; notes?: string }
+  | { outcome: "approved"; dealValue: string; dealCurrency: string; notes?: string; confirmExpired?: boolean }
   | { outcome: "declined"; lostReason: string; notes?: string }
   | { outcome: "requote"; category: RequoteCategory; reason: string; requirementChanged: boolean };
 

@@ -126,6 +126,8 @@ export function CostMarginPanel({ costing, note }: { costing: QuoteCosting; note
     <Card className="border-dashed">
       <CardTitle icon={Calculator}>Cost & margin <span className="ml-1 inline-flex items-center gap-1 text-label font-normal text-muted-foreground"><Lock className="size-3" aria-hidden />Internal, never printed</span></CardTitle>
       {note ? <p className="mt-1 text-label text-muted-foreground">{note}</p> : null}
+      {/* CHG-000072: say it plainly when the offer is priced below our cost. */}
+      {loss ? <p className="mt-2 flex items-center gap-1.5 text-table font-medium text-danger-foreground"><TrendingDown className="size-4" aria-hidden />Below cost: this offer loses {money(Math.abs(t.marginMinor), cur)} before charges.</p> : null}
       <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Figure label="Price before tax" value={money(t.priceMinor, cur)} hint="After discount; charges left out" />
         <Figure label="Our cost" value={money(t.costMinor, cur)} hint={t.unknownLines ? `${t.unknownLines} line${t.unknownLines === 1 ? "" : "s"} without a cost` : "All lines costed"} />

@@ -35,7 +35,10 @@ export function QuoteNewPage() {
   const [picked, setPicked] = useState<{ lead: number; parts: QuotePartType[] } | null>(null);
   // SPEC-0005-ADD-004: the base currency first, then those with a rate in Masters → Exchange Rates.
   const currencies = ready.data?.currencies ?? [];
-  const [currency, setCurrency] = useState("");
+  const [pickedCurrency, setPickedCurrency] = useState<{ lead: number; currency: string } | null>(null);
+  // CHG-000072: the customer's requested currency is chosen first when the company can quote in it.
+  const requested = lead?.requestedCurrency ?? null;
+  const currency = lead && pickedCurrency?.lead === lead.id ? pickedCurrency.currency : requested && currencies.includes(requested) ? requested : (currencies[0] ?? "");
   const defaults = (l: ReadyLead) => QUOTE_PART_TYPES.filter((p) => l.requirementTypes.some((t) => PART_OF_REQUIREMENT[t] === p));
   const parts = lead ? (picked?.lead === lead.id ? picked.parts : defaults(lead)) : [];
   const start = useMutation({
@@ -106,11 +109,14 @@ export function QuoteNewPage() {
           {currencies.length > 1 ? (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <label htmlFor="new-cur" className="flex items-center gap-2 text-table font-medium"><Coins className="size-4 text-brand-foreground" aria-hidden />Currency</label>
-              <select id="new-cur" className={cn(selectClass, "w-40")} value={currency || currencies[0]} onChange={(e) => setCurrency(e.target.value)}>
+              <select id="new-cur" className={cn(selectClass, "w-40")} value={currency} onChange={(e) => lead && setPickedCurrency({ lead: lead.id, currency: e.target.value })}>
                 {currencies.map((c, i) => <option key={c} value={c}>{c}{i === 0 ? " (base)" : ""}</option>)}
               </select>
-              <p className="text-label text-muted-foreground">Can be changed later on Customer & Letter.</p>
+              <p className="text-label text-muted-foreground">{requested && currencies.includes(requested) ? `The customer asked for ${requested}. ` : ""}Can be changed later on Customer & Letter.</p>
             </div>
+          ) : null}
+          {requested && !currencies.includes(requested) ? (
+            <p className="mt-3 text-label text-muted-foreground">The customer asked for {requested}. Add its rate under Masters → Exchange Rates, or type a rate for this quotation on Customer &amp; Letter.</p>
           ) : null}
           <div className="mt-4 flex items-center justify-end gap-3">
             {!parts.length ? <p className="text-label text-muted-foreground">Choose at least one part.</p> : null}

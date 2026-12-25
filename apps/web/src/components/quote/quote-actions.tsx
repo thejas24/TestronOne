@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CornerUpLeft, FileCheck2, Handshake, RefreshCcw, Send, ThumbsDown, XCircle } from "lucide-react";
+import { CheckCircle2, CornerUpLeft, FileCheck2, Handshake, RefreshCcw, Send, ThumbsDown, TimerOff, XCircle } from "lucide-react";
 import { useState } from "react";
 import { LOST_REASONS, LOST_REASON_LABELS, minorToInput } from "@testron/shared";
 import { ApiError } from "@/api/errors";
@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
+import { formatDate } from "@/lib/format-date";
 import { notify } from "@/lib/notify";
 import { Flag, Segmented, textareaClass } from "./quote-ui";
 
@@ -235,6 +236,9 @@ export function OutcomeDialog({ entityId, quote, issued, onClose, onRequote }: {
   const [category, setCategory] = useState<RequoteCategory>("price");
   const [reason, setReason] = useState("");
   const [changed, setChanged] = useState(false);
+  // CHG-000072: an Approved answer on an expired offer needs a tick.
+  const expired = !!issued.validUntil && new Date(issued.validUntil).getTime() < Date.now();
+  const [confirmExpired, setConfirmExpired] = useState(false);
   const lostReasons = useMasterValues("lostReason") ?? LOST_REASONS.map((code) => ({ code, label: LOST_REASON_LABELS[code] }));
   const dealError = answer === "approved" ? dealDraftError(deal, true) : null;
   const save = useMutation({
@@ -243,7 +247,7 @@ export function OutcomeDialog({ entityId, quote, issued, onClose, onRequote }: {
         entityId,
         quote.id,
         answer === "approved"
-          ? { outcome: "approved", dealValue: deal.value.trim(), dealCurrency: deal.currency, ...(notes.trim() ? { notes: notes.trim() } : {}) }
+          ? { outcome: "approved", dealValue: deal.value.trim(), dealCurrency: deal.currency, ...(notes.trim() ? { notes: notes.trim() } : {}), ...(expired ? { confirmExpired } : {}) }
           : answer === "declined"
             ? { outcome: "declined", lostReason, ...(notes.trim() ? { notes: notes.trim() } : {}) }
             : { outcome: "requote", category, reason: reason.trim(), requirementChanged: changed },
@@ -256,7 +260,7 @@ export function OutcomeDialog({ entityId, quote, issued, onClose, onRequote }: {
     },
     onError: (e) => notify.error("Could not save the answer", errorText(e)),
   });
-  const blocked = save.isPending || (answer === "approved" && !!dealError) || (answer === "declined" && !lostReason) || (answer === "requote" && !reason.trim());
+  const blocked = save.isPending || (answer === "approved" && (!!dealError || (expired && !confirmExpired))) || (answer === "declined" && !lostReason) || (answer === "requote" && !reason.trim());
   const ICON: Record<Answer, typeof Handshake> = { approved: Handshake, requote: RefreshCcw, declined: ThumbsDown };
   const Icon = ICON[answer];
   return (
@@ -279,6 +283,15 @@ export function OutcomeDialog({ entityId, quote, issued, onClose, onRequote }: {
           <>
             <p className="flex items-start gap-2 text-table text-muted-foreground"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success-foreground" aria-hidden />The lead is won with this deal value. It starts from the total before tax; change it if the final figure differs.</p>
             <DealValueFields draft={deal} onChange={setDeal} required error={dealError} idPrefix="outcome" />
+            {expired ? (
+              <label className="flex items-start gap-2 text-table">
+                <input type="checkbox" className="mt-1 accent-primary" checked={confirmExpired} onChange={(e) => setConfirmExpired(e.target.checked)} />
+                <span>
+                  <span className="flex items-center gap-1.5 font-medium text-danger-foreground"><TimerOff className="size-4" aria-hidden />This offer expired on {issued.validUntil ? formatDate(issued.validUntil) : "its validity date"}.</span>
+                  <span className="block text-label text-muted-foreground">Record the customer&apos;s approval anyway.</span>
+                </span>
+              </label>
+            ) : null}
           </>
         ) : null}
         {answer === "declined" ? (

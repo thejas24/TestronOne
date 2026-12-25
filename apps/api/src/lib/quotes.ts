@@ -5,6 +5,8 @@ import {
   applyHouseDefaults,
   quoteStateFromLead,
   ruleOptionsOf,
+  DEFAULT_RULE_MASTERS,
+  DEFAULT_RULE_TABLES,
   type MasterContent,
   type QuotePartType,
   type QuoteState,
@@ -59,6 +61,12 @@ export async function currentMaster(tx: Prisma.TransactionClient, entityId: numb
 async function ruleOptions(tx: Prisma.TransactionClient, entityId: number): Promise<{ rules?: RuleTables; masters?: RuleMasters }> {
   const row = await currentMaster(tx, entityId, "rules");
   return ruleOptionsOf(row?.content as MasterContent | null | undefined);
+}
+
+/** The engineering rule tables (state.m) from the entity's current rules master. */
+export async function currentRuleState(tx: Prisma.TransactionClient, entityId: number): Promise<QuoteState["m"]> {
+  const { rules, masters } = await ruleOptions(tx, entityId);
+  return { ...(masters ?? DEFAULT_RULE_MASTERS), rules: rules ?? DEFAULT_RULE_TABLES };
 }
 
 /**

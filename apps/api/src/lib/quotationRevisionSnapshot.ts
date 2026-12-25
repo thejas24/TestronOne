@@ -76,7 +76,7 @@ export async function deleteQuotationRevisionSnapshot(
 /**
  * Freeze commercial fields for this quotation's current revision. Upserts unique
  * (quotationId, revision). Accepts an optional transaction client (final-verification-
- * correction item 1) so `submitQuotation.ts`'s `finalizeSubmitRelease` can run this inside
+ * correction item 1) so the old `submitQuotation.ts` (removed in CHG-000072) can run this inside
  * the same authorized transaction as the release itself, rather than as a separate, earlier,
  * unguarded step.
  */

@@ -40,6 +40,10 @@ The steps run along the top. The A4 preview on the right shows the PDF as it wil
 
 **Machine models.** **Use this model** fills the part's name, summary, specification and BOM. Lines you change are marked "Changed from model"; lines you took out can be added back. If the model has a newer version, **Reapply** shows what will change first. See [the catalogue guide](../SPEC-0012-products/CATALOGUE_GUIDE.md).
 
+**The customer's currency.** When the requirement form names a currency, New Quotation chooses it for you if the company has a rate for it; otherwise it says which rate to add.
+
+**Expired offers.** An offer past its validity date no longer counts in the open quoted value; the dashboard shows it as "Expired, no answer". To record the customer's approval on it, tick the confirmation in the answer dialog.
+
 **Another currency.** On **Customer & Letter**, click **Change** next to the currency. Pick the currency. The exchange rate comes from Masters; click **Set for this quotation** to use a different rate on this quotation only. Leave **Convert every amount on this quotation** ticked: line rates, group and set prices, extra charges and packing/transport amounts are converted at the new rate in the same save, and lines linked to a product take the product's own rate in that currency when it has one. A currency that is not set up in Masters can still be used by typing a rate for this quotation. Currencies without 2 decimals (such as JPY, KWD, OMR) cannot be used for quotations. The PDF shows only the quotation's currency; the rate is never printed. The Price step shows the rate and the total in the company's own currency.
 
 ## 4. Submit for approval

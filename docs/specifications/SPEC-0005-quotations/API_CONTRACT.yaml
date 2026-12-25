@@ -432,6 +432,7 @@
     "/api/quotes/ready": {
       "get": {
         "operationId": "SPEC-0005-API-014",
+        "description": "Leads ready to quote and the currencies a quotation can start in. CHG-000072: each lead adds requestedCurrency (string | null), the 2-decimal ISO currency the customer named in the requirement form.",
         "x-source": "apps/api/src/routes/quotes.ts",
         "x-guard-hints": [
           "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"
@@ -664,6 +665,7 @@
     "/api/quotes/stats/summary": {
       "get": {
         "operationId": "SPEC-0005-API-023",
+        "description": "Quotation counts and open quoted value. CHG-000072: openValue and openValueBase leave out issued offers past their validity date; expiredNoAnswer (integer) counts those offers.",
         "x-source": "apps/api/src/routes/quotes.ts",
         "x-guard-hints": [
           "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"
@@ -789,6 +791,7 @@
     "/api/quotes/{id}/outcome": {
       "post": {
         "operationId": "SPEC-0005-API-028",
+        "description": "The customer's answer on the latest issued revision. CHG-000072: outcome \"approved\" accepts confirmExpired (boolean); on an offer past its validity date it is required, otherwise 409 with field \"confirmExpired\".",
         "x-source": "apps/api/src/routes/quotes.ts",
         "x-guard-hints": [
           "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"

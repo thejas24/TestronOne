@@ -42,7 +42,7 @@ export async function pipelineValueReport(
         owner: { select: { id: true, name: true } },
         quotes: {
           where: { status: "open" },
-          select: { revisions: { where: { status: "issued" }, select: { beforeTaxMinor: true, beforeTaxBaseMinor: true }, take: 1 } },
+          select: { revisions: { where: { status: "issued" }, select: { beforeTaxMinor: true, beforeTaxBaseMinor: true, validUntil: true }, take: 1 } },
           take: 1,
         },
       },
@@ -65,12 +65,15 @@ export async function pipelineValueReport(
     number,
     { ownerName: string; totalValue: number; weightedValue: number }
   >();
+  const now = new Date();
   let openPipelineValue = 0;
   let weightedForecast = 0;
 
   for (const lead of openLeads) {
     const issued = lead.quotes[0]?.revisions[0];
-    const amount = issued ? (issued.beforeTaxBaseMinor ?? issued.beforeTaxMinor) : null;
+    // CHG-000072: an offer past its validity date no longer counts as pipeline value.
+    const live = issued && !(issued.validUntil && issued.validUntil < now);
+    const amount = live ? (issued.beforeTaxBaseMinor ?? issued.beforeTaxMinor) : null;
     const grandTotal = amount != null ? fromMinor(Number(amount)) : 0;
     if (!isLeadStatus(lead.status)) {
       continue;

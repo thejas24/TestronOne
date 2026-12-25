@@ -134,7 +134,7 @@ export function registerLeadWorkspace(router: Router, moveCompany: RequestHandle
 
         if (freshLead.status !== nextRaw) {
           const fromStatus = isLeadStatus(freshLead.status) ? freshLead.status : null;
-          // CHG-000060: Won comes only from the Approved quotation outcome (lib/quotationOutcome.ts).
+          // CHG-000060: Won comes only from the Approved quotation outcome (POST /api/quotes/:id/outcome).
           if (nextRaw === "won") {
             throw new MutationAuthorizationError("A lead is won by marking its released quotation Approved.", 400, "status");
           }

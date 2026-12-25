@@ -2587,113 +2587,6 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
       }
     });
 
-    it("round-2 correction item 1: a failed/losing concurrent submission attempt cannot delete another, successful submission's own revision snapshot — exercises the actual finalizeSubmitRelease failure+cleanup path via two real, concurrent submitQuotation calls on the same quotation (SQLite serializes the two writes deterministically; one wins, one's finalizeSubmitRelease sees status no longer draft and fails); regression: would fail (losing submission's snapshot delete would wipe the winner's) if the unsafe deleteQuotationRevisionSnapshot(leadId, revision) call were reintroduced in submitQuotation.ts's catch block", async () => {
-      const { submitQuotation } = await import("../src/lib/submitQuotation.js");
-      const { toQuotationDetail, quotationDetailInclude, quotationDetailToDraftInput } = await import("../src/lib/quotation.js");
-      const { toPublicUser } = await import("../src/lib/publicUser.js");
-
-      const actorRow = await prisma.user.findUniqueOrThrow({ where: { id: ctx.userIds.adminIndia } });
-      const lead = await prisma.lead.create({
-        data: {
-          entityId: ctx.entityIds.india,
-          companyId: ctx.companyIds.india,
-          leadNumber: `TE-SECR2-${Date.now()}`,
-          customerName: "Round-2 Correction Contact",
-          companyName: "Round-2 Correction Pvt Ltd",
-          companyAddress: "123 Round-2 Street",
-          city: "Round-2 City",
-          state: "Round-2 State",
-          country: "india",
-          contactPerson: "Round-2 Contact",
-          contactPersonDesignation: "Procurement Manager",
-          email: `lead-round2-${Date.now()}@security-test.invalid`,
-          phone: "+000000000",
-          website: "https://security-test.invalid",
-          industryType: "Testing",
-          reference: "security-test-fixture",
-          status: "quotation",
-          ownerId: ctx.userIds.adminIndia,
-          notes: "Round-2 snapshot-rollback-race fixture lead.",
-        },
-      });
-      const quotation = await prisma.quotation.create({
-        data: {
-          leadId: lead.id,
-          quotationNumber: `TE-QTN-SECR2-${Date.now()}`,
-          revision: 1,
-          status: "draft",
-          currency: "INR",
-          incoterms: "EXW",
-          validityDays: 30,
-          paymentTerms: "Fixture terms",
-          deliveryTerms: "Fixture terms",
-          warrantyTerms: "Fixture terms",
-          packingTerms: "Fixture terms",
-          inspectionTerms: "Fixture terms",
-          originCountry: "india",
-          documentContent: {
-            companyProfileAbout: "Round-2 fixture company profile.",
-            companyProfileMission: "Round-2 fixture mission statement.",
-            companyProfileVision: "Round-2 fixture vision statement.",
-            coreCompetencies: "Round-2 fixture core competencies.",
-            manufacturingFacility: "Round-2 fixture manufacturing facility.",
-            industriesServed: "Round-2 fixture industries served.",
-            whyTestronPoints: ["Round-2 reliability", "Round-2 quality"],
-          },
-          preparedById: ctx.userIds.adminIndia,
-          issuingEntityCode: "india",
-        },
-      });
-      await prisma.quotationLineItem.create({
-        data: {
-          quotationId: quotation.id,
-          sortOrder: 0,
-          description: "Round-2 fixture line item",
-          material: "N/A",
-          hsnCode: "0000",
-          qty: 1,
-          unit: "pcs",
-          unitPrice: 100,
-          lineTotal: 100,
-        },
-      });
-
-      const row = await prisma.quotation.findUniqueOrThrow({ where: { id: quotation.id }, include: quotationDetailInclude() });
-      const detail = await toQuotationDetail(row);
-      const input = quotationDetailToDraftInput(detail);
-      const options = {
-        leadId: lead.id,
-        input,
-        actor: toPublicUser(actorRow),
-        activeEntityId: ctx.entityIds.india,
-      };
-
-      const [first, second] = await Promise.allSettled([submitQuotation(options), submitQuotation(options)]);
-      const outcomes = [first, second];
-      const fulfilled = outcomes.filter((o) => o.status === "fulfilled");
-      const rejected = outcomes.filter((o) => o.status === "rejected");
-      // Exactly one of the two concurrent attempts actually releases the quotation — SQLite's
-      // single-writer transaction serialization makes this deterministic, not flaky.
-      expect(fulfilled.length).toBe(1);
-      expect(rejected.length).toBe(1);
-
-      const releasedQuotation = await prisma.quotation.findUniqueOrThrow({ where: { id: quotation.id } });
-      expect(releasedQuotation.status).toBe("released");
-
-      const snapshot = await prisma.quotationRevisionSnapshot.findUnique({
-        where: { quotationId_revision: { quotationId: quotation.id, revision: 1 } },
-      });
-      // The actual regression assertion: the winning submission's snapshot must exist and must
-      // NOT have been removed by the losing submission's failure-cleanup path.
-      expect(snapshot).not.toBeNull();
-
-      // The losing attempt's OWN document (uniquely identified by its own row id) is correctly
-      // rolled back by its cleanup; the winning attempt's document is correctly kept — exactly
-      // one document remains for this lead.
-      const remainingDocuments = await prisma.leadDocument.count({ where: { leadId: lead.id } });
-      expect(remainingDocuments).toBe(1);
-    });
-
   });
 });
 
@@ -4912,7 +4805,7 @@ describe("SPEC-0019 Masters first slice", () => {
     expect((await prisma.lead.findUniqueOrThrow({ where: { id: res.body.lead.id } })).source).toBe("website");
   }, 60_000);
 
-  it("lost reason comes from the list on leads, while quotation rejection keeps its fixed reasons", async () => {
+  it("lost reason comes from the list on leads", async () => {
     await call("adminUae", "post", "/api/master-lists/lostReason", { code: "project_cancelled", label: "Project cancelled" });
     const co = (await uaeCompany("Lost Reason Co")).body.company as { id: number };
     const lead = (await call("adminUae", "post", "/api/leads", leadBody(co.id), inUae)).body.lead as { id: number };
@@ -4923,9 +4816,6 @@ describe("SPEC-0019 Masters first slice", () => {
     expect(row.lostReason).toBe("project_cancelled");
     const activity = await prisma.activity.findFirstOrThrow({ where: { leadId: lead.id, type: "status_change" }, orderBy: { id: "desc" } });
     expect(activity.summary).toContain("Lost reason: Project cancelled");
-    const { recordQuotationOutcomeSchema } = await import("../src/lib/quotationOutcome.js");
-    expect(recordQuotationOutcomeSchema.safeParse({ status: "rejected", outcomeReason: "project_cancelled" }).success).toBe(false);
-    expect(recordQuotationOutcomeSchema.safeParse({ status: "rejected", outcomeReason: "competitor" }).success).toBe(true);
   }, 60_000);
 
   it("company country must come from the list (stored in its listed spelling); a legacy value is kept when unchanged; public intake is not checked", async () => {
@@ -7013,6 +6903,69 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     await prisma.lead.update({ where: { id: l.id }, data: { status: "won", dealValueMinor: 100_000n, dealCurrency: "USD", dealValueBaseMinor: 367_250n } });
     expect((await call("adminUae", "patch", `/api/leads/${l.id}/deal-value`, { dealValue: "2000", dealCurrency: "EUR" })).status).toBe(200);
     expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).dealValueBaseMinor).toBeNull();
+    await prisma.exchangeRate.updateMany({ where: { entityId: uae }, data: { active: false } });
+  }, 120_000);
+  // CHG-000072: quotation flow review fixes.
+  it("quotation flow fixes: Start Over keeps the draft's currency, rules stay the server's, expired offers", async () => {
+    await makeEntityApprovable();
+    const uae = ctx.entityIds.uae;
+    const rates = `/api/quote-masters/${uae}/exchange-rates`;
+    await prisma.exchangeRate.updateMany({ where: { entityId: uae }, data: { active: false } });
+    expect((await call("superAdmin", "put", `${rates}/USD`, { rate: "3.6725" })).status).toBe(200);
+    const l = await readyLead("salesUae");
+    const created = await call("salesUae", "post", "/api/quotes", { leadId: l.id });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.quote.id as number;
+    const rev0 = created.body.revision.id as number;
+
+    // A crafted rule table in an autosave is ignored; the currency in the state follows the revision.
+    const detail = await call("salesUae", "get", `/api/quotes/${id}`);
+    const open = detail.body.quote.open as { state: { m: { doDi: string }; f: Record<string, string> }; lockVersion: number };
+    const realDoDi = open.state.m.doDi;
+    open.state.m.doDi = "99";
+    open.state.f.currency = "EUR";
+    const saved = await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: open.lockVersion, state: open.state });
+    expect(saved.status).toBe(200);
+    let stored = (await prisma.quoteRevision.findUniqueOrThrow({ where: { id: rev0 } })).state as { m: { doDi: string }; f: Record<string, string> };
+    expect(stored.m.doDi).toBe(realDoDi);
+    expect(stored.f.currency).toBe("AED");
+
+    // Use Current Masters refreshes the rule tables.
+    await prisma.quoteRevision.update({ where: { id: rev0 }, data: { state: { ...stored, m: { ...stored.m, doDi: "77" } } as object } });
+    const lv = (await prisma.quoteRevision.findUniqueOrThrow({ where: { id: rev0 } })).lockVersion;
+    expect((await call("salesUae", "post", `/api/quotes/${id}/update-masters`, { lockVersion: lv })).status).toBe(200);
+    stored = (await prisma.quoteRevision.findUniqueOrThrow({ where: { id: rev0 } })).state as typeof stored;
+    expect(stored.m.doDi).toBe(realDoDi);
+
+    // Rev 0 in AED, issued with a validity date already past (issued revisions are frozen, so the
+    // date is set as it is issued; the PDF is not needed here).
+    const lock = await priceDraft("salesUae", id, "36725");
+    expect((await submit("salesUae", id, lock)).status).toBe(200);
+    await prisma.quoteRevision.update({ where: { id: rev0 }, data: { status: "issued", approvedById: ctx.userIds.adminUae, approvedAt: new Date(), beforeTaxMinor: 3_672_500n, totalMinor: 3_672_500n, validUntil: new Date(Date.now() - 2 * 86_400_000) } });
+    await prisma.quote.update({ where: { id }, data: { number: `${tag}-EXP` } });
+    await prisma.lead.update({ where: { id: l.id }, data: { status: "quotation_released" } });
+
+    // Expired offer: left out of open value, counted apart; Approved needs a confirmation.
+    const stats = await call("salesUae", "get", "/api/quotes/stats/summary");
+    expect(stats.body.summary.expiredNoAnswer).toBeGreaterThanOrEqual(1);
+    const refused = await call("salesUae", "post", `/api/quotes/${id}/outcome`, { outcome: "approved", dealValue: "1000", dealCurrency: "AED" });
+    expect(refused.status).toBe(409);
+    expect(refused.body.field).toBe("confirmExpired");
+
+    // Re-Quote, switch the draft to USD, Start Over: the issued AED amounts come back in USD.
+    const rq = await call("salesUae", "post", `/api/quotes/${id}/outcome`, { outcome: "requote", category: "price", reason: "Wants USD", requirementChanged: false });
+    expect(rq.status, JSON.stringify(rq.body)).toBe(200);
+    const rev1 = rq.body.revisionId as number;
+    let r1 = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: rev1 } });
+    const toUsd = await call("salesUae", "post", `/api/quotes/${id}/currency`, { lockVersion: r1.lockVersion, currency: "USD" });
+    expect(toUsd.status, JSON.stringify(toUsd.body)).toBe(200);
+    const over = await call("salesUae", "post", `/api/quotes/${id}/start-over`, { lockVersion: toUsd.body.revision.lockVersion });
+    expect(over.status, JSON.stringify(over.body)).toBe(200);
+    r1 = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: rev1 } });
+    const st = r1.state as { f: Record<string, string>; q: Record<string, { gp: Record<string, string> }> };
+    expect(r1.currency).toBe("USD");
+    expect(st.f.currency).toBe("USD");
+    expect(Object.values(st.q)[0]!.gp[SET_ROW]).toBe("10000.00");
     await prisma.exchangeRate.updateMany({ where: { entityId: uae }, data: { active: false } });
   }, 120_000);
 });

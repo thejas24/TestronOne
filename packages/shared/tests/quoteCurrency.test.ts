@@ -120,3 +120,15 @@ describe("review fixes (SPEC-0005-ADD-004)", async () => {
     expect(amountInWords(125050, "OMR")).not.toContain("Baisa");
   });
 });
+
+describe("requested currency from the requirement form (CHG-000072)", async () => {
+  const { formCurrencyCode } = await import("../src/quotation/formMapping.js");
+  it("finds any 2-decimal ISO code in the answer", () => {
+    expect(formCurrencyCode("USD")).toBe("USD");
+    expect(formCurrencyCode("Price in gbp please")).toBe("GBP");
+    expect(formCurrencyCode("CAD or USD")).toBe("CAD");
+    expect(formCurrencyCode("KWD")).toBeNull();
+    expect(formCurrencyCode("Dollars")).toBeNull();
+    expect(formCurrencyCode("THE")).toBeNull();
+  });
+});

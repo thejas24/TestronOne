@@ -259,6 +259,8 @@ function QuotationsCard({ entityId, isApprover }: { entityId: number; isApprover
             {s.openValueBase.notConverted ? ` (${s.openValueBase.notConverted} not converted)` : ""}
           </span>
         ) : null}
+        {/* CHG-000072: expired offers are not open value; they are counted apart. */}
+        {s.expiredNoAnswer ? <span className="text-danger-foreground">Expired, no answer: {s.expiredNoAnswer}</span> : null}
       </p>
     </Card>
   );

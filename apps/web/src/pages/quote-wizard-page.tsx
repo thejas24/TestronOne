@@ -167,6 +167,12 @@ function Wizard({ entityId, quote, open, ctx, currency }: { entityId: number; qu
           <div className="text-foreground"><ApprovalActions entityId={entityId} quote={quote} open={open} userId={user?.id} approver={approver} /></div>
         </Card>
       ) : null}
+      {/* CHG-000072: a Re-Quote whose requirement changed starts as a copy of the old offer; say so. */}
+      {editable && open.revision > 0 && current?.requirementChanged ? (
+        <Banner icon={AlertTriangle} action={step.key !== "lead" ? <Button size="sm" variant="secondary" onClick={() => setParams({ step: "lead" })}>See the requirement</Button> : null}>
+          The customer&apos;s requirement changed since Rev {open.revision - 1}{quote.requirement ? ` (now version ${quote.requirement.version})` : ""}. This draft is a copy of Rev {open.revision - 1}: update the inputs, scope and prices to match.
+        </Banner>
+      ) : null}
       {editable && current?.returnComment && current.returnedAt ?<Banner icon={CornerUpLeft}>Returned for changes on {formatDateTime(current.returnedAt)}: {current.returnComment}</Banner> : null}
       {draft.status === "conflict" ? (
         <Banner icon={CloudOff} tone="danger" action={<Button size="sm" variant="secondary" onClick={() => window.location.reload()}><RotateCcw aria-hidden />Reload</Button>}>

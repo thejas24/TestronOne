@@ -5,7 +5,9 @@
  * takes requirements from the lead (owner decision 2026-12-24).
  */
 import { PART_FORMATS } from "./formats.js";
-import { REQUIREMENT_OF_CODE, checkLabel, formAtoms, type FormCode } from "./formFields.js";
+import { REQUIREMENT_OF_CODE, answersToFormValues, checkLabel, formAtoms, FORM_CODE_OF, type FormCode } from "./formFields.js";
+import { isTwoDecimalCurrency } from "./fx.js";
+import type { RequirementAnswers, RequirementType } from "../requirementForms.js";
 import { DEFAULT_RULE_TABLES, SCREW_DIAMETERS, nearest } from "./rules.js";
 import type { Deliverables, FormBomRow, Inputs, InputValue, Note, QuotePartType, RuleTables, ScopeEvidence, Supply } from "./types.js";
 
@@ -117,7 +119,7 @@ export function mapFormValues(code: FormCode, vals: Record<string, string>, toda
   f.reference = [V(2) && "RFQ " + V(2), `Form TE-QF-${code}`].filter(Boolean).join(", ");
   const cm = { "001": 137, "002": 713, "004": 109, "005": 115 }[code];
   const C = code === "002" ? { dl: V(713), del: V(715), cur: V(719), inco: V(720), war: V(723) } : { dl: V(cm), del: V(cm + 2), cur: V(cm + 4), inco: V(cm + 5), war: V(cm + 6) };
-  const cur = (C.cur.toUpperCase().match(/USD|AED|INR|EUR|SAR/) ?? [])[0];
+  const cur = formCurrencyCode(C.cur);
   if (cur) f.currency = cur;
   else if (C.cur) note(`Currency "${C.cur}" is not in the list. Choose it by hand.`);
   if (C.inco) {
@@ -403,4 +405,33 @@ export function mapFormValues(code: FormCode, vals: Record<string, string>, toda
   for (const k of Object.keys(f)) if (!f[k]) delete f[k];
   const filled = Object.keys(vals).filter((k) => !isBlankAnswer(String(vals[k]))).length;
   return { type, v, x, f, t, sp, notes, from, rows, fb, pre, deliver, dates, filled };
+}
+
+const ISO_CODES: ReadonlySet<string> = new Set(typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency").map((c) => c.toUpperCase()) : []);
+
+/**
+ * CHG-000072: the currency named in a form answer ("USD", "Price in GBP please"), when it is an
+ * ISO 4217 code with 2 decimals; null otherwise.
+ */
+export function formCurrencyCode(text: string): string | null {
+  for (const token of String(text ?? "").toUpperCase().match(/\b[A-Z]{3}\b/g) ?? []) {
+    if (ISO_CODES.has(token) && isTwoDecimalCurrency(token)) return token;
+  }
+  return null;
+}
+
+/** The PDF field holding the commercial "currency" question of each form. */
+const CURRENCY_FIELD: Partial<Record<FormCode, string>> = { "001": "001_141", "002": "f0719", "004": "004_113", "005": "005_119" };
+
+/** CHG-000072: the currency the customer asked for in the requirement form, first one found. */
+export function requestedCurrency(types: readonly RequirementType[], answers: RequirementAnswers): string | null {
+  for (const type of types) {
+    if (!FORM_CODE_OF[type]) continue;
+    const { code, vals } = answersToFormValues(type, answers[type]);
+    const field = CURRENCY_FIELD[code];
+    const text = field ? String(vals[field] ?? "").trim() : "";
+    const found = text && !isBlankAnswer(text) ? formCurrencyCode(text) : null;
+    if (found) return found;
+  }
+  return null;
 }

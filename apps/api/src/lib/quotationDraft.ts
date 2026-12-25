@@ -46,7 +46,7 @@ export function quotationEntityReseedData(code: EntityCode) {
  * Ensure a draft quotation exists when a lead enters Quotation status.
  * Creates a new draft, no-ops if one is already in draft (unless the issuing
  * entity changes, in which case entity-derived fields are re-seeded).
- * Released quotations are left unchanged until createQuotationRevision runs.
+ * Released quotations are left unchanged (createQuotationRevision was removed in CHG-000072).
  */
 export async function ensureDraftQuotation(
   lead: Pick<Lead, "id" | "leadNumber" | "entityId">,

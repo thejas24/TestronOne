@@ -64,7 +64,7 @@ export function validUntilOf(date: string, days: string): Date | null {
 /** Works out a revision as it would be issued now (or reviewed as a draft). */
 export async function evaluateRevision(tx: Prisma.TransactionClient, quote: QuoteRow, revision: RevisionRow, opts: { draft: boolean; date?: string }) {
   const stored = checkDraftState(revision.state);
-  const state: QuoteState = { ...stored, f: { ...stored.f, rev: String(revision.revision), ...(opts.date ? { date: opts.date } : {}) } };
+  const state: QuoteState = { ...stored, f: { ...stored.f, currency: revision.currency, rev: String(revision.revision), ...(opts.date ? { date: opts.date } : {}) } };
   const { context, masterVersionIds } = await quoteDocContext(tx, quote, revision);
   const input = quotePagesInputFrom(context, state, { draft: opts.draft });
   const built: QuotePages = buildQuotePages(input);

@@ -928,7 +928,12 @@ export function ReviewStep({ w }: { w: WizardCtx }) {
   // Linked products are looked up for everyone (an Unconfirmed one blocks approval); costs only reach Admins.
   const costing = useLiveCosting(w.entityId, w.state, w.built, true, w.ctx.fx);
   const canSeeCost = useCanSeeCost();
-  const issues = [...quoteReview(w.ctx, w.state, w.built), ...(costing ? catalogueReviewIssues(costing) : [])];
+  const issues = [
+    ...quoteReview(w.ctx, w.state, w.built),
+    ...(costing ? catalogueReviewIssues(costing) : []),
+    // CHG-000072: a below-cost warning for Admins only (Sales never see costs); it does not block.
+    ...(canSeeCost && costing && costing.total.costMinor > 0 && costing.total.marginMinor < 0 ? [{ code: "below_cost", message: "The offer is priced below our cost. See Cost & margin.", blocking: false }] : []),
+  ];
   const blocking = issues.filter((i) => i.blocking);
   const warnings = issues.filter((i) => !i.blocking);
   const reviewed = parts(w.state).every((p) => w.state.q[p]?.ok);
