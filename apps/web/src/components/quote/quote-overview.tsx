@@ -37,6 +37,7 @@ const EVENT_LABELS: Record<string, string> = {
   outcome_requote: "Customer asked for a Re-Quote",
   revision_started: "New revision started",
   masters_updated: "Updated to the current masters",
+  currency_changed: "Currency or exchange rate changed",
 };
 
 export function QuoteOverview({ entityId, quote, onRequote }: { entityId: number; quote: QuoteDetail; onRequote: () => void }) {
@@ -60,6 +61,11 @@ export function QuoteOverview({ entityId, quote, onRequote }: { entityId: number
             <Stat icon={FileCheck2} label={issued.approvedBy ? `Issued by ${issued.approvedBy.name}` : "Issued"} value={issued.approvedAt ? formatDate(issued.approvedAt) : "—"} />
             <Stat icon={CalendarClock} label="Valid until" value={issued.validUntil ? formatDate(issued.validUntil) : "—"} />
           </div>
+          {issued.exchangeRate && issued.baseCurrency && issued.currency !== issued.baseCurrency ? (
+            <p className="mt-2 text-label text-muted-foreground">
+              At 1 {issued.currency} = {issued.exchangeRate} {issued.baseCurrency} (frozen when issued): {money(issued.beforeTaxBaseMinor, issued.baseCurrency)} before tax, {money(issued.totalBaseMinor, issued.baseCurrency)} in all. Internal, never printed.
+            </p>
+          ) : null}
           <div className="mt-3 flex flex-wrap items-center gap-2 text-table text-muted-foreground">
             {isExpired(issued) && !quote.outcome ? <StatusBadge tone="danger"><TimerOff className="size-3.5" aria-hidden />Expired. It can still be re-quoted.</StatusBadge> : null}
             {issued.sentAt ? <span className="inline-flex items-center gap-1"><Send className="size-4" aria-hidden />Sent {formatDate(issued.sentAt)}{issued.sentChannel ? ` by ${CHANNEL[issued.sentChannel] ?? issued.sentChannel}` : ""}</span> : <span className="inline-flex items-center gap-1"><Send className="size-4" aria-hidden />Not marked as sent</span>}

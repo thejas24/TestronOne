@@ -12,6 +12,7 @@ import type { DerivedPart } from "./engine.js";
 import { REQUIREMENT_OF_PART } from "./formFields.js";
 import { chargesOf, labelValueLines, machineModelsOf, missingRequired, taxSettingsOf, type MasterContent, type MasterRow } from "./masters.js";
 import { makeRowsOf } from "./models.js";
+import { fromBaseText, isForeign, type QuoteFx } from "./fx.js";
 import { buildQuotePages, type QuotePages, type QuotePagesInput } from "./pages.js";
 import { placeOfSupply, type IssuingEntity } from "./quoteTax.js";
 import { reviewChecks, type ReviewIssue } from "./review.js";
@@ -27,6 +28,8 @@ export type QuoteDocContext = {
   number: string;
   revision: number;
   currency: string;
+  /** SPEC-0005-ADD-004: the quote currency against the entity's base currency and the revision's rate. */
+  fx?: QuoteFx | null;
   /** Where the enquiry came from, when set on the quote itself. */
   enquiryRef: string;
   /** Who started this revision (default "Prepared by"). */
@@ -124,7 +127,7 @@ export function quotePagesInputFrom(ctx: QuoteDocContext, state: QuoteState, opt
   const makes: MasterContent = machine?.mm ? { makes: makeRowsOf(machine) } : (ctx.masters.component_makes ?? {});
   const signer = choices.signatory ? quoteSignatories(ctx).find((p) => p.name === choices.signatory) : undefined;
   const f = state.f;
-  const charges = ctx.masters.charges ?? {};
+  const charges = chargesInQuoteCurrency(ctx.masters.charges ?? {}, ctx.fx);
   const c = ctx.customer;
   const settings: QuotePagesInput["settings"] = { currency: ctx.currency, discountPercent: f.discount || "0", charges: choices.charges ?? chargesOf(charges), place, tax };
   const changes = quoteChanges(ctx, state, settings);
@@ -146,6 +149,22 @@ export function quotePagesInputFrom(ctx: QuoteDocContext, state: QuoteState, opt
     ...(changes ? { changes: changes.changes, history: ctx.history ?? [] } : {}),
     annex: quoteAnnex(ctx, state),
   };
+}
+
+/**
+ * The charges master with its amounts (fixed charges, engineer day rate) turned into the quote
+ * currency, since the master keeps them in the base currency. Unchanged when no rate is set.
+ */
+export function chargesInQuoteCurrency(content: MasterContent, fx: QuoteFx | null | undefined): MasterContent {
+  if (!isForeign(fx) || !fx.rate) return content;
+  const rate = fx.rate;
+  const out: MasterContent = { ...content };
+  const day = str(content, "engineerDayRate");
+  if (day.trim()) out.engineerDayRate = fromBaseText(day, rate);
+  if (Array.isArray(content.charges)) {
+    out.charges = content.charges.map((r) => (String(r.amount ?? "").trim() ? { ...r, amount: fromBaseText(r.amount, rate) } : r));
+  }
+  return out;
 }
 
 /** Screw diameter and L/D written in a model name such as "TSE 40/48". */
@@ -183,6 +202,9 @@ export function quoteReview(ctx: QuoteDocContext, state: QuoteState, built: Quot
     signatory,
     uncheckedNotes,
   });
+  if (isForeign(ctx.fx) && !ctx.fx.rate) {
+    issues.push({ code: "no_exchange_rate", message: `No exchange rate for ${ctx.fx.currency}. Add one under Masters → Exchange Rates, or set the rate on this quotation (Price step).`, blocking: true });
+  }
   const machine = built.derived.machine;
   const name = state.doc?.models?.machine;
   const model = name ? quoteModels(ctx).find((m) => m.name === name) : undefined;

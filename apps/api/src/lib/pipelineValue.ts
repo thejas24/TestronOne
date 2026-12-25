@@ -21,9 +21,9 @@ function roundMoney(value: number) {
 /**
  * SPEC-0005-ADD-002 Phase 6: reads the new quotation tables. A lead's value is its live quotation's
  * issued total before tax (drafts carry no stored totals, so they count as 0 until issued); "released
- * by month" is each issued revision's total before tax in the month it was approved. Values are in
- * the quote's currency and still summed across currencies (P0-R05, unchanged; the dashboard
- * withholds the totals).
+ * by month" is each issued revision's total before tax in the month it was approved. SPEC-0005-ADD-004:
+ * values are in the entity's base currency, from each revision's frozen base-currency amount (a
+ * revision issued before CHG-000071 was always in the base currency).
  */
 export async function pipelineValueReport(
   user: PublicUser,
@@ -42,7 +42,7 @@ export async function pipelineValueReport(
         owner: { select: { id: true, name: true } },
         quotes: {
           where: { status: "open" },
-          select: { revisions: { where: { status: "issued" }, select: { beforeTaxMinor: true }, take: 1 } },
+          select: { revisions: { where: { status: "issued" }, select: { beforeTaxMinor: true, beforeTaxBaseMinor: true }, take: 1 } },
           take: 1,
         },
       },
@@ -53,7 +53,7 @@ export async function pipelineValueReport(
         approvedAt: { not: null, ...(releasedRange ?? {}) },
         quote: { lead: where },
       },
-      select: { beforeTaxMinor: true, approvedAt: true },
+      select: { beforeTaxMinor: true, beforeTaxBaseMinor: true, approvedAt: true },
     }),
   ]);
 
@@ -70,7 +70,8 @@ export async function pipelineValueReport(
 
   for (const lead of openLeads) {
     const issued = lead.quotes[0]?.revisions[0];
-    const grandTotal = issued?.beforeTaxMinor != null ? fromMinor(Number(issued.beforeTaxMinor)) : 0;
+    const amount = issued ? (issued.beforeTaxBaseMinor ?? issued.beforeTaxMinor) : null;
+    const grandTotal = amount != null ? fromMinor(Number(amount)) : 0;
     if (!isLeadStatus(lead.status)) {
       continue;
     }
@@ -104,7 +105,7 @@ export async function pipelineValueReport(
       continue;
     }
     const period = yearMonthKey(revision.approvedAt, timezone);
-    byMonthMap.set(period, (byMonthMap.get(period) ?? 0) + (revision.beforeTaxMinor != null ? fromMinor(Number(revision.beforeTaxMinor)) : 0));
+    byMonthMap.set(period, (byMonthMap.get(period) ?? 0) + ((revision.beforeTaxBaseMinor ?? revision.beforeTaxMinor) != null ? fromMinor(Number(revision.beforeTaxBaseMinor ?? revision.beforeTaxMinor)) : 0));
   }
 
   return {

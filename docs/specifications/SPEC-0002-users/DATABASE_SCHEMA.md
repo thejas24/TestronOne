@@ -50,6 +50,8 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - machineModelsUpdated → MachineModel[] (SPEC-0012-TBL-004) @relation("MachineModelUpdatedBy")
 
 - machineModelAudits → MachineModelAudit[] (SPEC-0012-TBL-006) @relation("MachineModelAuditAuthor")
+- exchangeRatesUpdated → ExchangeRate[] (SPEC-0019-TBL-007) @relation("ExchangeRateUpdatedBy")
+- exchangeRateAudits → ExchangeRateAudit[] (SPEC-0019-TBL-008) @relation("ExchangeRateAuditAuthor")
 
 ## SPEC-0002-TBL-002 · AdministratorProvisioningAuditLog
 

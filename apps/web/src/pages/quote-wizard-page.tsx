@@ -4,7 +4,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { buildQuotePages, quotePagesInputFrom, QUOTE_PART_TYPES, type QuoteDocContext, type QuotePartType } from "@testron/shared/quotation";
 import { ApiError } from "@/api/errors";
-import { discardQuoteDraft, fetchQuote, fetchQuoteDocument, quotePreviewUrl, startQuoteOver, updateQuoteMasters, type OpenRevision, type QuoteDetail } from "@/api/quotes";
+import { discardQuoteDraft, fetchQuote, fetchQuoteDocument, quotePreviewUrl, startQuoteOver, updateQuoteMasters, type OpenRevision, type QuoteCurrencyInfo, type QuoteDetail } from "@/api/quotes";
 import { ApprovalActions, SubmitPanel, useQuoteRefresh } from "@/components/quote/quote-actions";
 import { QuoteOverview } from "@/components/quote/quote-overview";
 import { QUOTE_STATUS } from "@/components/quote/quote-meta";
@@ -44,7 +44,7 @@ export function QuoteWizardPage() {
   }
   const quote = detail.data.quote;
   if (!quote.open) return <NoDraft entityId={entityId} quote={quote} />;
-  return <Wizard key={`${quote.open.id}-${detail.dataUpdatedAt}`} entityId={entityId} quote={quote} open={quote.open} ctx={doc.data.context} />;
+  return <Wizard key={`${quote.open.id}-${detail.dataUpdatedAt}-${doc.dataUpdatedAt}`} entityId={entityId} quote={quote} open={quote.open} ctx={doc.data.context} currency={doc.data.currency} />;
 }
 
 function NoDraft({ entityId, quote }: { entityId: number; quote: QuoteDetail }) {
@@ -62,7 +62,7 @@ function NoDraft({ entityId, quote }: { entityId: number; quote: QuoteDetail }) 
   );
 }
 
-function Wizard({ entityId, quote, open, ctx }: { entityId: number; quote: QuoteDetail; open: OpenRevision; ctx: QuoteDocContext }) {
+function Wizard({ entityId, quote, open, ctx, currency }: { entityId: number; quote: QuoteDetail; open: OpenRevision; ctx: QuoteDocContext; currency: QuoteCurrencyInfo }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const editable = open.status === "draft";
@@ -130,6 +130,7 @@ function Wizard({ entityId, quote, open, ctx }: { entityId: number; quote: Quote
     return <EmptyState icon={AlertTriangle} title="The quotation could not be worked out" description={built.error} />;
   }
   const w: WizardCtx = { entityId, state, update: draft.update, part: currentPart, setPart: setPartState, D: built.value.derived[currentPart]!, built: built.value, ctx, quote, readOnly: !editable || draft.status === "conflict", goStep,
+    money: { info: currency, flush: draft.flush, lockVersion: draft.lockVersion, refresh },
     review: editable ? (todo: number) => (
       <>
         {open.revision > 0 ? (
@@ -166,7 +167,7 @@ function Wizard({ entityId, quote, open, ctx }: { entityId: number; quote: Quote
           <div className="text-foreground"><ApprovalActions entityId={entityId} quote={quote} open={open} userId={user?.id} approver={approver} /></div>
         </Card>
       ) : null}
-      {editable && current?.returnComment && current.returnedAt ? <Banner icon={CornerUpLeft}>Returned for changes on {formatDateTime(current.returnedAt)}: {current.returnComment}</Banner> : null}
+      {editable && current?.returnComment && current.returnedAt ?<Banner icon={CornerUpLeft}>Returned for changes on {formatDateTime(current.returnedAt)}: {current.returnComment}</Banner> : null}
       {draft.status === "conflict" ? (
         <Banner icon={CloudOff} tone="danger" action={<Button size="sm" variant="secondary" onClick={() => window.location.reload()}><RotateCcw aria-hidden />Reload</Button>}>
           {draft.error ?? "Someone else changed this draft."} Your last change was not saved.

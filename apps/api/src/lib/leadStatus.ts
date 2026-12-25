@@ -79,7 +79,7 @@ export async function transitionStatus(
           ? { lostReason: null, lostReasonNotes: null }
           : {}),
       ...(deal !== undefined && (nextStatus === "won" || nextStatus === "lost")
-        ? { dealValueMinor: deal ? BigInt(deal.minor) : null, dealCurrency: deal ? deal.currency : null }
+        ? { dealValueMinor: deal ? BigInt(deal.minor) : null, dealCurrency: deal ? deal.currency : null, dealValueBaseMinor: null }
         : {}),
     },
   });

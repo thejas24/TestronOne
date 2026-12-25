@@ -8,6 +8,22 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 
 |Column ID|Name|Type|Attributes|
 |---|---|---|---|
+|SPEC-0019-TBL-008-COL-001|id|Int|@id @default(autoincrement())|
+|SPEC-0019-TBL-008-COL-002|entityId|Int||
+|SPEC-0019-TBL-008-COL-003|exchangeRateId|Int||
+|SPEC-0019-TBL-008-COL-004|currency|String||
+|SPEC-0019-TBL-008-COL-005|rateBefore|String?||
+|SPEC-0019-TBL-008-COL-006|rateAfter|String?||
+|SPEC-0019-TBL-008-COL-007|changedById|Int||
+|SPEC-0019-TBL-008-COL-008|createdAt|DateTime|@default(now())|
+|SPEC-0019-TBL-007-COL-001|id|Int|@id @default(autoincrement())|
+|SPEC-0019-TBL-007-COL-002|entityId|Int||
+|SPEC-0019-TBL-007-COL-003|currency|String||
+|SPEC-0019-TBL-007-COL-004|rate|String||
+|SPEC-0019-TBL-007-COL-005|active|Boolean|@default(true)|
+|SPEC-0019-TBL-007-COL-006|updatedById|Int||
+|SPEC-0019-TBL-007-COL-007|createdAt|DateTime|@default(now())|
+|SPEC-0019-TBL-007-COL-008|updatedAt|DateTime|@updatedAt|
 |SPEC-0019-TBL-006-COL-001|id|Int|@id @default(autoincrement())|
 |SPEC-0019-TBL-006-COL-002|entityId|Int||
 |SPEC-0019-TBL-006-COL-003|kind|String||
@@ -29,10 +45,19 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 |SPEC-0019-TBL-001-COL-010|updatedAt|DateTime|@updatedAt|
 
 ### Relations and model constraints
+- SPEC-0019-REL-011 exchangeRate → ExchangeRate (SPEC-0019-TBL-007) @relation(fields: [exchangeRateId], references: [id], onDelete: Restrict)
+- SPEC-0019-REL-012 changedBy → User (SPEC-0002-TBL-001) @relation("ExchangeRateAuditAuthor", fields: [changedById], references: [id], onDelete: Restrict)
+- Constraint: @@index([exchangeRateId])
+- SPEC-0019-REL-009 entity → Entity (SPEC-0003-TBL-001) @relation(fields: [entityId], references: [id], onDelete: Restrict)
+- SPEC-0019-REL-010 updatedBy → User (SPEC-0002-TBL-001) @relation("ExchangeRateUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+- audits → ExchangeRateAudit[] (SPEC-0019-TBL-008) 
+- Constraint: @@unique([entityId, currency])
 - SPEC-0019-REL-007 entity → Entity (SPEC-0003-TBL-001) @relation(fields: [entityId], references: [id], onDelete: Restrict)
 - SPEC-0019-REL-008 changedBy → User (SPEC-0002-TBL-001) @relation("QuoteMasterVersionAuthor", fields: [changedById], references: [id], onDelete: Restrict)
 - Constraint: @@unique([entityId, kind, version])
 - Constraint: @@index([entityId, kind])
+
+## SPEC-0019-TBL-007 · ExchangeRate
 
 - SPEC-0019-REL-001 entity → Entity? (SPEC-0003-TBL-001) @relation(fields: [entityId], references: [id])
 
@@ -41,6 +66,8 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - Constraint: @@index([category])
 
 - Constraint: @@index([entityId])
+
+## SPEC-0019-TBL-008 · ExchangeRateAudit
 
 ## SPEC-0019-TBL-002 · RequirementCategory
 

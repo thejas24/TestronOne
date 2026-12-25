@@ -36,6 +36,7 @@ export function DealValueFields({ draft, onChange, required, error, idPrefix }: 
     <div className="flex flex-col gap-1">
       <span className="flex items-end gap-2">
         <select aria-label="Currency" className="h-9 rounded-md border border-input bg-background px-2 text-table" value={draft.currency} onChange={(e) => onChange({ ...draft, currency: e.target.value })}>
+          {(DEAL_CURRENCIES as readonly string[]).includes(draft.currency) ? null : <option value={draft.currency}>{draft.currency}</option>}
           {DEAL_CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
         <Input id={`${idPrefix}-deal`} aria-label={label} placeholder={label} inputMode="decimal" className="w-48" value={draft.value} aria-invalid={error ? true : undefined} onChange={(e) => onChange({ ...draft, value: e.target.value })} />

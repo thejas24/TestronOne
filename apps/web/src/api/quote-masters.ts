@@ -27,3 +27,16 @@ export const saveQuoteMaster = (entityId: number, kind: QuoteMasterKind, body: {
 
 export const confirmQuoteMaster = (entityId: number, kind: QuoteMasterKind, expectedVersion: number) =>
   apiRequest<{ version: number; status: string | null }>(`/api/quote-masters/${entityId}/${kind}/confirm`, { method: "POST", body: { expectedVersion } });
+
+/** SPEC-0019-ADD-006: exchange rates per entity, "1 currency = rate base currency". */
+export type ExchangeRateView = { id: number; currency: string; rate: string; active: boolean; updatedAt: string; updatedBy: { id: number; name: string } };
+export type ExchangeRateChange = { id: number; rateBefore: string | null; rateAfter: string | null; changedBy: { id: number; name: string }; createdAt: string };
+
+export const fetchExchangeRates = (entityId: number, signal?: AbortSignal) =>
+  apiRequest<{ baseCurrency: string | null; rates: ExchangeRateView[] }>(`/api/quote-masters/${entityId}/exchange-rates`, { signal });
+
+export const saveExchangeRate = (entityId: number, currency: string, body: { rate?: string; active?: boolean }) =>
+  apiRequest<{ currency: string; rate: string; active: boolean; updatedAt: string }>(`/api/quote-masters/${entityId}/exchange-rates/${encodeURIComponent(currency)}`, { method: "PUT", body });
+
+export const fetchExchangeRateHistory = (entityId: number, currency: string, signal?: AbortSignal) =>
+  apiRequest<{ history: ExchangeRateChange[] }>(`/api/quote-masters/${entityId}/exchange-rates/${encodeURIComponent(currency)}/history`, { signal });

@@ -508,6 +508,8 @@ export type Lead = {
   /** SPEC-0004-ADD-006: deal value in minor units, asked at Won (required) and Lost (optional); null when not recorded. */
   dealValueMinor: number | null;
   dealCurrency: string | null;
+  /** SPEC-0005-ADD-004: the deal in the entity's base currency at a won quotation's frozen rate; null otherwise. */
+  dealValueBaseMinor?: number | null;
   /** SPEC-0019-ADD-001 R2: a code from the `leadSource` master list, "" when not set. */
   source: string;
   createdAt: string;

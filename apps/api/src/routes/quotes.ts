@@ -2,7 +2,9 @@ import { Prisma } from "@prisma/client";
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import type { PublicUser } from "@testron/shared";
-import { buildQuotePages, quotePdfFileName } from "@testron/shared/quotation";
+import { buildQuotePages, isTwoDecimalCurrency, normalizeRate, quotePdfFileName, toBaseMinor, type QuoteState } from "@testron/shared/quotation";
+import { convertDraftAmounts } from "../lib/quoteCurrencyConvert.js";
+import { activeRate, quoteCurrencies } from "../lib/exchangeRates.js";
 import { fieldError } from "../lib/http.js";
 import { canAccessLead, parseLeadId, visibleLeadWhere } from "../lib/leadAccess.js";
 import { recordActivity, transitionStatus } from "../lib/leadStatus.js";
@@ -146,8 +148,12 @@ quotesRouter.get("/ready", async (_req, res) => {
       requirementVersions: { orderBy: { version: "desc" }, take: 1, select: { version: true, requirementTypes: true, createdAt: true } },
     },
   });
+  // SPEC-0005-ADD-004: the currencies a new quotation can be started in.
+  const base = await prisma.entityConfiguration.findUnique({ where: { entityId: activeEntityId(res) }, select: { baseCurrency: true } });
+  const currencies = base?.baseCurrency ? await quoteCurrencies(prisma, activeEntityId(res), base.baseCurrency) : [];
   res.setHeader("Cache-Control", "no-store");
   res.json({
+    currencies,
     leads: leads.map((l) => {
       const frozen = l.requirementVersions[0];
       return {
@@ -198,8 +204,32 @@ const startSchema = z
     leadId: z.number().int().positive(),
     parts: z.array(z.string().refine(isQuotePartType, "Unknown part")).min(1).max(4).optional(),
     enquiryRef: z.string().trim().max(200).optional(),
+    /** SPEC-0005-ADD-004: the quote currency; the entity's base currency when left out. */
+    currency: z.string().trim().toUpperCase().length(3).optional(),
   })
   .strict();
+
+/**
+ * SPEC-0005-ADD-004: the currency fields of a revision. A rate typed for this quotation is used as
+ * it is (source "manual", Masters need not have the currency); otherwise the currency must have an
+ * active rate in Masters (copied, source "master"). The base currency needs no rate. Only
+ * currencies with 2 decimals can be quoted, as all amounts are kept in hundredths.
+ */
+async function currencyFields(tx: Prisma.TransactionClient, entityId: number, base: string, currency: string, typedRate?: string | null) {
+  if (currency === base) return { currency, baseCurrency: base, exchangeRate: null, exchangeRateSource: null };
+  if (!ISO_CODES.has(currency)) throw new MutationAuthorizationError("Choose a valid currency code (ISO 4217), e.g. USD.", 400, "currency");
+  if (!isTwoDecimalCurrency(currency)) throw new MutationAuthorizationError(`${currency} amounts do not have 2 decimals, so quotations cannot use it yet.`, 400, "currency");
+  const master = await activeRate(tx, entityId, currency);
+  if (typedRate !== undefined && typedRate !== null) {
+    const rate = normalizeRate(typedRate);
+    if (!rate) throw new MutationAuthorizationError("Enter a positive rate with at most 6 decimal places.", 400, "rate");
+    return { currency, baseCurrency: base, exchangeRate: rate, exchangeRateSource: master && rate === master.rate ? "master" : "manual" };
+  }
+  if (!master) throw new MutationAuthorizationError(`${currency} has no rate in Masters. Add it under Masters → Exchange Rates, or type a rate for this quotation.`, 409, "currency");
+  return { currency, baseCurrency: base, exchangeRate: master.rate, exchangeRateSource: "master" };
+}
+
+const ISO_CODES: ReadonlySet<string> = new Set(Intl.supportedValuesOf("currency").map((c) => c.toUpperCase()));
 
 /**
  * Starts the quotation for a ready lead: re-checks the lead (Quotation stage, visible, no quotation
@@ -229,12 +259,14 @@ quotesRouter.post("/", async (req, res) => {
         (await tx.requirementVersion.findFirst({ where: { leadId: lead.id }, orderBy: { version: "desc" } })) ??
         (await freezeRequirement(tx, lead, authorized.actor.id, "quotation_stage"));
       const parts = parsed.data.parts?.filter(isQuotePartType) ?? partsFromRequirement(frozenTypesOf(version));
-      const { state, currency } = await buildDraftState(tx, lead.entityId, [...new Set(parts)], answersOfVersion(version));
+      const { state, currency: base } = await buildDraftState(tx, lead.entityId, [...new Set(parts)], answersOfVersion(version));
+      const money = await currencyFields(tx, lead.entityId, base, parsed.data.currency ?? base);
+      state.f.currency = money.currency;
       const quote = await tx.quote.create({
         data: { entityId: lead.entityId, leadId: lead.id, companyId: lead.companyId, enquiryRef: parsed.data.enquiryRef ?? "", createdById: authorized.actor.id },
       });
       const revision = await tx.quoteRevision.create({
-        data: { entityId: lead.entityId, quoteId: quote.id, revision: 0, requirementVersionId: version.id, state: state as object, currency, createdById: authorized.actor.id },
+        data: { entityId: lead.entityId, quoteId: quote.id, revision: 0, requirementVersionId: version.id, state: state as object, ...money, createdById: authorized.actor.id },
       });
       await tx.quoteEvent.create({
         data: { entityId: lead.entityId, quoteId: quote.id, quoteRevisionId: revision.id, type: "created", actorId: authorized.actor.id, data: { parts: partsOfState(state), requirementVersion: version.version } },
@@ -488,8 +520,22 @@ quotesRouter.get("/:id/document", async (req, res) => {
   }
   try {
     const { context } = await quoteDocContext(prisma, quote, revision);
+    const base = revision.baseCurrency ?? revision.currency;
+    const [choices, master] = await Promise.all([quoteCurrencies(prisma, quote.entityId, base), revision.currency === base ? null : activeRate(prisma, quote.entityId, revision.currency)]);
     res.setHeader("Cache-Control", "no-store");
-    res.json({ revision: { id: revision.id, revision: revision.revision, status: revision.status }, context });
+    res.json({
+      revision: { id: revision.id, revision: revision.revision, status: revision.status },
+      context,
+      currency: {
+        base,
+        current: revision.currency,
+        rate: revision.exchangeRate,
+        source: revision.exchangeRateSource,
+        masterRate: master?.rate ?? null,
+        masterRateAt: master?.updatedAt.toISOString() ?? null,
+        choices: choices.includes(revision.currency) ? choices : [...choices, revision.currency],
+      },
+    });
   } catch (error) {
     if (error instanceof MutationAuthorizationError) {
       sendError(res, error);
@@ -522,12 +568,19 @@ quotesRouter.get("/stats/summary", async (_req, res) => {
       : Promise.resolve(0),
     prisma.quoteRevision.findMany({
       where: { entityId, status: "issued", quote: { status: { not: "cancelled" }, outcome: null, lead: visible } },
-      select: { currency: true, beforeTaxMinor: true, validUntil: true },
+      select: { currency: true, beforeTaxMinor: true, beforeTaxBaseMinor: true, baseCurrency: true, validUntil: true },
     }),
   ]);
   const value = new Map<string, number>();
+  // SPEC-0005-ADD-004: also the total in the base currency, from each issued revision's frozen base amount.
+  const base = await prisma.entityConfiguration.findUnique({ where: { entityId }, select: { baseCurrency: true } });
+  let baseTotal = 0;
+  let baseMissing = 0;
   for (const r of issued) {
     if (r.beforeTaxMinor != null) value.set(r.currency, (value.get(r.currency) ?? 0) + Number(r.beforeTaxMinor));
+    if (r.beforeTaxBaseMinor != null && r.baseCurrency === base?.baseCurrency) baseTotal += Number(r.beforeTaxBaseMinor);
+    else if (r.currency === base?.baseCurrency && r.beforeTaxMinor != null) baseTotal += Number(r.beforeTaxMinor);
+    else if (r.beforeTaxMinor != null) baseMissing += 1;
   }
   res.setHeader("Cache-Control", "no-store");
   res.json({
@@ -539,6 +592,7 @@ quotesRouter.get("/stats/summary", async (_req, res) => {
       issuedOpen: issued.length,
       expiringThisWeek: issued.filter((r) => r.validUntil && r.validUntil >= now && r.validUntil <= week).length,
       openValue: [...value.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([currency, beforeTaxMinor]) => ({ currency, beforeTaxMinor })),
+      openValueBase: base?.baseCurrency ? { currency: base.baseCurrency, beforeTaxMinor: baseTotal, notConverted: baseMissing } : null,
     },
   });
 });
@@ -619,6 +673,9 @@ async function approveQuote(req: Request, res: Response, id: number, lockVersion
     if (!open || open.status !== "awaiting_approval") throw new MutationAuthorizationError("This quotation is not waiting for approval.", 409);
     if (open.lockVersion !== lockVersion) throw new MutationAuthorizationError("This quotation changed. Reload and check it again.", 409, "lockVersion");
     if (open.submittedById === user.id) throw new MutationAuthorizationError("You submitted this quotation, so another Admin or Super Admin must approve it.", 403);
+    if (open.baseCurrency && open.currency !== open.baseCurrency && !open.exchangeRate) {
+      throw new MutationAuthorizationError(`Set the exchange rate for ${open.currency} before approving.`, 409, "currency");
+    }
     const date = await entityToday(tx, quote.entityId);
     const before = await evaluateRevision(tx, quote, open, { draft: false, date });
     assertNoBlockingIssues(before.issues, "approved");
@@ -662,6 +719,10 @@ async function approveQuote(req: Request, res: Response, id: number, lockVersion
       });
       const lines = quoteLinesOf(built);
       if (lines.length) await tx.quoteLine.createMany({ data: lines.map((l) => ({ ...l, entityId: fresh.entityId, quoteRevisionId: open.id })) });
+      // SPEC-0005-ADD-004: a foreign-currency revision is never approved without its rate, so the
+      // base amounts below are never quote-currency amounts under the base currency's name.
+      const foreign = !!open.baseCurrency && open.currency !== open.baseCurrency;
+      if (foreign && !open.exchangeRate) throw new MutationAuthorizationError(`Set the exchange rate for ${open.currency} before approving.`, 409, "currency");
       await tx.quoteRevision.updateMany({ where: { quoteId: fresh.id, status: "issued" }, data: { status: "superseded" } });
       await tx.quoteRevision.update({
         where: { id: open.id },
@@ -669,6 +730,9 @@ async function approveQuote(req: Request, res: Response, id: number, lockVersion
           status: "issued", approvedById: user.id, approvedAt: now, state: state as object, snapshot: snapshot as object, masterVersionIds: masterVersionIds as object,
           placeOfSupply: offer.tax.place, subtotalMinor: BigInt(offer.goodsMinor), discountMinor: BigInt(offer.discountMinor), chargesMinor: BigInt(offer.chargesMinor),
           beforeTaxMinor: BigInt(offer.beforeTaxMinor), taxMinor: BigInt(offer.tax.taxMinor), totalMinor: BigInt(offer.totalMinor), taxLines: offer.tax.lines as object,
+          ...(foreign && open.exchangeRate
+            ? { beforeTaxBaseMinor: BigInt(toBaseMinor(offer.beforeTaxMinor, open.exchangeRate)), totalBaseMinor: BigInt(toBaseMinor(offer.totalMinor, open.exchangeRate)) }
+            : open.baseCurrency ? { beforeTaxBaseMinor: BigInt(offer.beforeTaxMinor), totalBaseMinor: BigInt(offer.totalMinor) } : {}),
           validUntil: validUntilOf(date, input.validityDays), customer: context.customer as object,
           changeList: changes ? ({ ...changes, summary: state.doc?.summary?.trim() ?? "" } as object) : Prisma.DbNull,
         },
@@ -795,6 +859,13 @@ quotesRouter.post("/:id/outcome", async (req, res) => {
       await tx.quote.update({ where: { id: quote.id }, data: { status: "won", outcome: "approved", outcomeAt: now, outcomeById: user.id, outcomeNotes: body.notes || null } });
       await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: issued.id, type: "outcome_approved", actorId: user.id, comment: body.notes || null, data: { dealMinor: deal.minor, currency: deal.currency } } });
       await transitionStatus(lead, "won", user, `${label} approved by the customer.${body.notes ? ` ${body.notes}` : ""}`, null, tx, deal);
+      // SPEC-0005-ADD-004: the deal in the base currency at the quotation's frozen rate. A later
+      // manual edit or reopen clears it (leadStatus, leadDealValue), as the rate no longer applies.
+      if (issued.baseCurrency && deal.currency === issued.baseCurrency) {
+        await tx.lead.update({ where: { id: lead.id }, data: { dealValueBaseMinor: BigInt(deal.minor) } });
+      } else if (issued.exchangeRate && issued.baseCurrency && deal.currency === issued.currency) {
+        await tx.lead.update({ where: { id: lead.id }, data: { dealValueBaseMinor: BigInt(toBaseMinor(deal.minor, issued.exchangeRate)) } });
+      }
       return { outcome: "approved" as const };
     }
     if (body.outcome === "declined") {
@@ -818,6 +889,7 @@ quotesRouter.post("/:id/outcome", async (req, res) => {
       data: {
         entityId: quote.entityId, quoteId: quote.id, revision: nextRevision, requirementVersionId: version?.id ?? issued.requirementVersionId, state: state as object,
         masterVersionIds: (issued.masterVersionIds ?? Prisma.DbNull) as Prisma.InputJsonValue, currency: issued.currency,
+        baseCurrency: issued.baseCurrency, exchangeRate: issued.exchangeRate, exchangeRateSource: issued.exchangeRateSource,
         requoteCategory: body.category, requoteReason: body.reason, requirementChanged: body.requirementChanged, createdById: user.id,
       },
     });
@@ -841,9 +913,17 @@ quotesRouter.post("/:id/update-masters", async (req, res) => {
   const result = await quoteMutation(req, res, async (tx, { quote, user }) => {
     const open = await openRevision(tx, quote.id);
     if (!open || open.status !== "draft") throw new MutationAuthorizationError("This quotation has no draft to update.", 409);
-    const saved = await tx.quoteRevision.updateMany({ where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion }, data: { masterVersionIds: Prisma.DbNull, lockVersion: { increment: 1 } } });
+    // SPEC-0005-ADD-004: a rate taken from Masters moves to the current one too; a typed rate stays.
+    // When Masters no longer has the currency, the rate is kept but marked as this quotation's own.
+    const fromMasters = !!open.baseCurrency && open.currency !== open.baseCurrency && open.exchangeRateSource !== "manual";
+    const master = fromMasters ? await activeRate(tx, quote.entityId, open.currency) : null;
+    const rateData = master ? { exchangeRate: master.rate, exchangeRateSource: "master" } : fromMasters && open.exchangeRate ? { exchangeRateSource: "manual" } : {};
+    const saved = await tx.quoteRevision.updateMany({
+      where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion },
+      data: { masterVersionIds: Prisma.DbNull, ...rateData, lockVersion: { increment: 1 } },
+    });
     if (saved.count === 0) throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
-    await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: open.id, type: "masters_updated", actorId: user.id } });
+    await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: open.id, type: "masters_updated", actorId: user.id, ...(fromMasters && !master ? { data: { rateNoLongerInMasters: open.currency } } : {}) } });
     return tx.quoteRevision.findUniqueOrThrow({ where: { id: open.id } });
   });
   if (result) res.json({ revision: { id: result.id, lockVersion: result.lockVersion } });
@@ -925,4 +1005,61 @@ quotesRouter.get("/:id/costing", async (req, res) => {
   }
   const frozen = await prisma.quoteRevisionCosting.findUnique({ where: { quoteRevisionId: revision.id } });
   res.json({ revisionId: revision.id, frozen: true, frozenAt: frozen?.frozenAt.toISOString() ?? null, costing: frozen?.costing ?? null });
+});
+
+// ------------------------------------------------------------------------------------------------
+// SPEC-0005-ADD-004 (CHG-000071): the quote currency and its exchange rate.
+
+const currencySchema = z
+  .object({
+    lockVersion: z.number().int().positive(),
+    currency: z.string().trim().toUpperCase().length(3),
+    /** A rate typed for this quotation; left out (or null) to take the rate from Masters. */
+    rate: z.union([z.string(), z.number()]).nullable().optional(),
+    /** Convert the draft's amounts to the new currency or rate in the same save (default true). */
+    convert: z.boolean().optional(),
+  })
+  .strict();
+
+/**
+ * Changes a draft's currency or exchange rate. The rate is kept on the revision: issued revisions
+ * never change when Masters changes. Unless `convert` is false, every amount in the draft moves to
+ * the new currency or rate in the same transaction (convertDraftAmounts), so a failure changes nothing.
+ */
+quotesRouter.post("/:id/currency", async (req, res) => {
+  const parsed = currencySchema.safeParse(req.body);
+  if (!parsed.success) {
+    fieldError(res, String(parsed.error.issues[0]?.path[0] ?? "currency"), "Invalid currency");
+    return;
+  }
+  const result = await quoteMutation(req, res, async (tx, { quote, user }) => {
+    const open = await openRevision(tx, quote.id);
+    if (!open || open.status !== "draft") throw new MutationAuthorizationError("This quotation has no draft to change.", 409);
+    const base = open.baseCurrency ?? open.currency;
+    const rate = parsed.data.rate === undefined || parsed.data.rate === null ? undefined : String(parsed.data.rate);
+    const money = await currencyFields(tx, quote.entityId, base, parsed.data.currency, rate);
+    const state = open.state as unknown as QuoteState;
+    const from = { base, currency: open.currency, rate: open.currency === base ? null : open.exchangeRate };
+    const to = { base, currency: money.currency, rate: money.exchangeRate };
+    const moved = from.currency !== to.currency || from.rate !== to.rate;
+    if (parsed.data.convert !== false && moved && from.currency !== base && !from.rate) {
+      throw new MutationAuthorizationError(`The amounts cannot be converted because ${open.currency} has no rate yet. Untick conversion or set the rate first.`, 409, "rate");
+    }
+    const next = parsed.data.convert !== false && moved
+      ? await convertDraftAmounts(tx, quote.entityId, state, from, to)
+      : { state: { ...state, f: { ...(state.f ?? {}), currency: money.currency } }, changed: 0 };
+    const saved = await tx.quoteRevision.updateMany({
+      where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion },
+      data: { ...money, state: next.state as object, lockVersion: { increment: 1 } },
+    });
+    if (saved.count === 0) throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
+    await tx.quoteEvent.create({
+      data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: open.id, type: "currency_changed", actorId: user.id, data: { from: { currency: open.currency, rate: open.exchangeRate }, to: { currency: money.currency, rate: money.exchangeRate, source: money.exchangeRateSource }, converted: next.changed } },
+    });
+    return { revision: await tx.quoteRevision.findUniqueOrThrow({ where: { id: open.id } }), converted: next.changed };
+  });
+  if (result) {
+    const r = result.revision;
+    res.json({ revision: { id: r.id, lockVersion: r.lockVersion, currency: r.currency, baseCurrency: r.baseCurrency, exchangeRate: r.exchangeRate, exchangeRateSource: r.exchangeRateSource }, converted: result.converted });
+  }
 });

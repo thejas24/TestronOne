@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { computeCosting, linkedProductIds, QUOTE_PART_TYPES, type CostingProduct, type ProductLinks, type QuoteCosting, type QuotePages, type QuoteState } from "@testron/shared/quotation";
+import { computeCosting, linkedProductIds, QUOTE_PART_TYPES, type CostingProduct, type ProductLinks, type QuoteCosting, type QuoteFx, type QuotePages, type QuoteState } from "@testron/shared/quotation";
 import { parseProductPrices } from "./products.js";
 
 /** BOM line → product links kept in each part of the draft (PartState.pl). */
@@ -19,7 +19,7 @@ export function productLinksOf(state: QuoteState): ProductLinks {
  * entity's own products (a link to another entity's product id simply finds nothing). The
  * browser never sends costs.
  */
-export async function costingOf(tx: Prisma.TransactionClient, entityId: number, state: QuoteState, built: Pick<QuotePages, "offer" | "derived">): Promise<QuoteCosting> {
+export async function costingOf(tx: Prisma.TransactionClient, entityId: number, state: QuoteState, built: Pick<QuotePages, "offer" | "derived">, fx?: QuoteFx | null): Promise<QuoteCosting> {
   const links = productLinksOf(state);
   const ids = linkedProductIds(links);
   const rows = ids.length ? await tx.product.findMany({ where: { entityId, id: { in: ids } } }) : [];
@@ -41,7 +41,7 @@ export async function costingOf(tx: Prisma.TransactionClient, entityId: number, 
       },
     ]),
   );
-  return computeCosting(built, links, products);
+  return computeCosting(built, links, products, fx);
 }
 
 /** Freezes the costing of a revision that has just been submitted (replaces an earlier one). */
@@ -51,6 +51,7 @@ export async function freezeCosting(tx: Prisma.TransactionClient, revision: { id
       quoteRevisionId: revision.id,
       entityId: revision.entityId,
       currency: costing.currency,
+      exchangeRate: costing.base?.rate ?? null,
       costing: costing as unknown as Prisma.InputJsonValue,
       priceMinor: BigInt(costing.total.priceMinor),
       costMinor: BigInt(costing.total.costMinor),

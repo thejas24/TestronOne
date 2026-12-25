@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, CheckCircle2, ClipboardList, FilePlus2, X } from "lucide-react";
+import { ArrowRight, CheckCircle2, ClipboardList, Coins, FilePlus2, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { REQUIREMENT_TYPE_LABELS } from "@testron/shared";
 import { PART_FORMATS, PART_OF_REQUIREMENT, QUOTE_PART_TYPES, type QuotePartType } from "@testron/shared/quotation";
 import { ApiError } from "@/api/errors";
 import { fetchReadyLeads, startQuote, type ReadyLead } from "@/api/quotes";
+import { selectClass } from "@/components/company-fields";
 import { CardTitle } from "@/components/company/card-title";
 import { PART_ICONS } from "@/components/quote/quote-meta";
 import { Button } from "@/components/ui/button";
@@ -32,10 +33,13 @@ export function QuoteNewPage() {
   const ready = useQuery({ queryKey: ["quotes", "ready", entityId], queryFn: ({ signal }) => fetchReadyLeads(entityId, signal), enabled: activeEntityId !== undefined });
   const lead = ready.data?.leads.find((l) => l.id === leadId) ?? null;
   const [picked, setPicked] = useState<{ lead: number; parts: QuotePartType[] } | null>(null);
+  // SPEC-0005-ADD-004: the base currency first, then those with a rate in Masters → Exchange Rates.
+  const currencies = ready.data?.currencies ?? [];
+  const [currency, setCurrency] = useState("");
   const defaults = (l: ReadyLead) => QUOTE_PART_TYPES.filter((p) => l.requirementTypes.some((t) => PART_OF_REQUIREMENT[t] === p));
   const parts = lead ? (picked?.lead === lead.id ? picked.parts : defaults(lead)) : [];
   const start = useMutation({
-    mutationFn: () => startQuote(entityId, { leadId: lead!.id, parts }),
+    mutationFn: () => startQuote(entityId, { leadId: lead!.id, parts, ...(currency && currency !== currencies[0] ? { currency } : {}) }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ["quotes"] });
       void qc.invalidateQueries({ queryKey: ["lead", lead!.id] });
@@ -99,6 +103,15 @@ export function QuoteNewPage() {
               );
             })}
           </div>
+          {currencies.length > 1 ? (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <label htmlFor="new-cur" className="flex items-center gap-2 text-table font-medium"><Coins className="size-4 text-brand-foreground" aria-hidden />Currency</label>
+              <select id="new-cur" className={cn(selectClass, "w-40")} value={currency || currencies[0]} onChange={(e) => setCurrency(e.target.value)}>
+                {currencies.map((c, i) => <option key={c} value={c}>{c}{i === 0 ? " (base)" : ""}</option>)}
+              </select>
+              <p className="text-label text-muted-foreground">Can be changed later on Customer & Letter.</p>
+            </div>
+          ) : null}
           <div className="mt-4 flex items-center justify-end gap-3">
             {!parts.length ? <p className="text-label text-muted-foreground">Choose at least one part.</p> : null}
             <Button disabled={!parts.length || start.isPending} onClick={() => start.mutate()}>{start.isPending ? "Starting…" : "Start Quotation"}<ArrowRight aria-hidden /></Button>

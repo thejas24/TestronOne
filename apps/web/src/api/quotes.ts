@@ -14,6 +14,12 @@ export type QuoteRevisionSummary = {
   currency: string;
   totalMinor: number | null;
   beforeTaxMinor: number | null;
+  /** SPEC-0005-ADD-004: base currency, the revision's rate ("1 currency = rate base") and the totals in the base currency. */
+  baseCurrency: string | null;
+  exchangeRate: string | null;
+  exchangeRateSource: "master" | "manual" | null;
+  totalBaseMinor: number | null;
+  beforeTaxBaseMinor: number | null;
   validUntil: string | null;
   sentAt: string | null;
   sentChannel: string | null;
@@ -85,11 +91,24 @@ export type QuoteStatsSummary = {
   issuedOpen: number;
   expiringThisWeek: number;
   openValue: Array<{ currency: string; beforeTaxMinor: number }>;
+  /** SPEC-0005-ADD-004: the same in the entity's base currency at each quotation's frozen rate. */
+  openValueBase: { currency: string; beforeTaxMinor: number; notConverted: number } | null;
+};
+
+/** SPEC-0005-ADD-004: the quote currency of the open (or last) revision, as the document endpoint gives it. */
+export type QuoteCurrencyInfo = {
+  base: string;
+  current: string;
+  rate: string | null;
+  source: "master" | "manual" | null;
+  masterRate: string | null;
+  masterRateAt: string | null;
+  choices: string[];
 };
 
 const q = (entityId: number) => `entityId=${entityId}`;
 
-export const fetchReadyLeads = (entityId: number, signal?: AbortSignal) => apiRequest<{ leads: ReadyLead[] }>(`/api/quotes/ready?${q(entityId)}`, { signal });
+export const fetchReadyLeads = (entityId: number, signal?: AbortSignal) => apiRequest<{ leads: ReadyLead[]; currencies: string[] }>(`/api/quotes/ready?${q(entityId)}`, { signal });
 
 export const fetchQuotes = (entityId: number, opts: { leadId?: number; includeCancelled?: boolean } = {}, signal?: AbortSignal) =>
   apiRequest<{ quotes: QuoteListItem[] }>(
@@ -100,11 +119,11 @@ export const fetchQuotes = (entityId: number, opts: { leadId?: number; includeCa
 export const fetchQuote = (entityId: number, id: number, signal?: AbortSignal) => apiRequest<{ quote: QuoteDetail }>(`/api/quotes/${id}?${q(entityId)}`, { signal });
 
 export const fetchQuoteDocument = (entityId: number, id: number, signal?: AbortSignal) =>
-  apiRequest<{ revision: { id: number; revision: number; status: QuoteRevisionStatus }; context: QuoteDocContext }>(`/api/quotes/${id}/document?${q(entityId)}`, { signal });
+  apiRequest<{ revision: { id: number; revision: number; status: QuoteRevisionStatus }; context: QuoteDocContext; currency: QuoteCurrencyInfo }>(`/api/quotes/${id}/document?${q(entityId)}`, { signal });
 
 export const fetchQuoteStats = (entityId: number, signal?: AbortSignal) => apiRequest<{ summary: QuoteStatsSummary }>(`/api/quotes/stats/summary?${q(entityId)}`, { signal });
 
-export const startQuote = (entityId: number, body: { leadId: number; parts?: QuotePartType[] }) =>
+export const startQuote = (entityId: number, body: { leadId: number; parts?: QuotePartType[]; currency?: string }) =>
   apiRequest<{ quote: QuoteSummary; revision: QuoteRevisionSummary & { state: QuoteState; wizardStep: number; lockVersion: number } }>(`/api/quotes?${q(entityId)}`, { method: "POST", body });
 
 export const saveQuoteDraft = (entityId: number, id: number, body: { lockVersion: number; state: QuoteState; wizardStep?: number }) =>
@@ -173,3 +192,10 @@ export const searchProducts = (entityId: number, search: string, signal?: AbortS
 export type QuoteCostingResponse = { revisionId: number; frozen: boolean; frozenAt: string | null; costing: QuoteCosting | null };
 export const fetchQuoteCosting = (entityId: number, quoteId: number, revisionId?: number, signal?: AbortSignal) =>
   apiRequest<QuoteCostingResponse>(`/api/quotes/${quoteId}/costing?${q(entityId)}${revisionId ? `&revisionId=${revisionId}` : ""}`, { signal });
+
+/** SPEC-0005-ADD-004: changes a draft's currency, or its rate (null = take the rate from Masters). */
+export const changeQuoteCurrency = (entityId: number, id: number, body: { lockVersion: number; currency: string; rate?: string | null; convert?: boolean }) =>
+  apiRequest<{ revision: { id: number; lockVersion: number; currency: string; baseCurrency: string | null; exchangeRate: string | null; exchangeRateSource: "master" | "manual" | null }; converted: number }>(
+    `/api/quotes/${id}/currency?${q(entityId)}`,
+    { method: "POST", body },
+  );

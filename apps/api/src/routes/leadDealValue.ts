@@ -39,7 +39,7 @@ export function registerLeadDealValue(router: Router) {
         const before = dealText(lead.dealValueMinor, lead.dealCurrency);
         const after = dealText(deal ? BigInt(deal.minor) : null, deal?.currency ?? null);
         if (before === after) return;
-        await tx.lead.update({ where: { id }, data: { dealValueMinor: deal ? BigInt(deal.minor) : null, dealCurrency: deal?.currency ?? null } });
+        await tx.lead.update({ where: { id }, data: { dealValueMinor: deal ? BigInt(deal.minor) : null, dealCurrency: deal?.currency ?? null, dealValueBaseMinor: null } });
         await recordActivity({ leadId: id, type: "note", summary: `Deal value changed from ${before} to ${after}`, actorId: user.id }, tx);
       });
       res.json({ lead: await reloadWorkspace(id, user.id) });
@@ -91,7 +91,7 @@ export function registerLeadDealValue(router: Router) {
         const reason = parsed.data.reason.trim();
         const before = dealText(lead.dealValueMinor, lead.dealCurrency);
         await transitionStatus(lead, previous, user, `Reopened by a Super Admin: ${reason}${lead.dealValueMinor != null ? `. Deal value was ${before}` : ""}`, null, tx);
-        await tx.lead.update({ where: { id }, data: { dealValueMinor: null, dealCurrency: null } });
+        await tx.lead.update({ where: { id }, data: { dealValueMinor: null, dealCurrency: null, dealValueBaseMinor: null } });
         if (closedQuote) {
           await tx.quote.update({ where: { id: closedQuote.id }, data: { status: "open", outcome: null, outcomeAt: null, outcomeById: null, outcomeReason: null, outcomeNotes: null } });
           await tx.quoteEvent.create({

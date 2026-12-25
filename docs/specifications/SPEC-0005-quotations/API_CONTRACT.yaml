@@ -908,6 +908,32 @@
           }
         }
       }
+    },
+    "/api/quotes/{id}/currency": {
+      "post": {
+        "operationId": "SPEC-0005-API-032",
+        "description": "Changes a draft's currency or rate. Body: lockVersion, currency (2-decimal ISO code), rate (typed rate for this quotation, optional), convert (boolean, default true: every draft amount is converted in the same transaction). Response adds converted (number of amounts changed).",
+        "x-source": "apps/api/src/routes/quotes.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
     }
   }
 }

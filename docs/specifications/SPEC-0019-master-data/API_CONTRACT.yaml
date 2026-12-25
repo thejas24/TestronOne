@@ -371,6 +371,97 @@
           }
         }
       }
+    },
+    "/api/quote-masters/{entityId}/exchange-rates": {
+      "get": {
+        "operationId": "SPEC-0019-API-014",
+        "x-source": "apps/api/src/routes/quoteMasters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"super_admin\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/quote-masters/{entityId}/exchange-rates/{currency}": {
+      "put": {
+        "operationId": "SPEC-0019-API-015",
+        "x-source": "apps/api/src/routes/quoteMasters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"super_admin\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/quote-masters/{entityId}/exchange-rates/{currency}/history": {
+      "get": {
+        "operationId": "SPEC-0019-API-016",
+        "x-source": "apps/api/src/routes/quoteMasters.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"super_admin\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "entityId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
     }
   }
 }

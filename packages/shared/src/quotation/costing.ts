@@ -4,11 +4,14 @@
  *
  * Margin = price before tax (goods less discount, charges left out on both sides because
  * packing, transport and insurance pass through) minus the cost of the BOM lines Testron
- * supplies (quantity × the product's unit cost in the quote currency). Costs are never converted
- * between currencies (P0-R05): a product with no cost in the quote currency counts as unknown.
+ * supplies (quantity × the product's unit cost in the quote currency). SPEC-0005-ADD-004: when the
+ * quote is in a foreign currency, a product's own cost in that currency wins, else its base-currency
+ * cost is converted at the quote's rate; the totals are also given in the base currency. With no
+ * rate, a product with no cost in the quote currency counts as unknown.
  * All money is integer minor units.
  */
 import { lineAmountMinor, toMinor } from "./decimal.js";
+import { fromBaseMinor, isForeign, toBaseMinor, type QuoteFx } from "./fx.js";
 import type { QuotePages } from "./pages.js";
 import type { QuotePartType } from "./types.js";
 
@@ -39,6 +42,8 @@ export type CostingLine = {
   make: string;
   model: string;
   unitCostMinor: number | null;
+  /** The unit cost was converted from the base currency (SPEC-0005-ADD-004). */
+  converted?: boolean;
   costMinor: number | null;
   missing: CostingMissing | null;
   /** The linked product is still Unconfirmed (blocks approval). */
@@ -63,6 +68,8 @@ export type QuoteCosting = {
   currency: string;
   parts: CostingPart[];
   total: CostingFigures;
+  /** SPEC-0005-ADD-004: the totals in the entity's base currency at the quote's rate (foreign-currency quotes with a rate only). */
+  base?: { currency: string; rate: string; priceMinor: number; costMinor: number; marginMinor: number };
   /** Every line has a cost: the margin is final. */
   complete: boolean;
 };
@@ -91,8 +98,9 @@ function discountShares(goods: number[], discount: number): number[] {
 }
 
 /** The cost and margin of a priced quotation. */
-export function computeCosting(built: Pick<QuotePages, "offer" | "derived">, links: ProductLinks, products: ReadonlyMap<number, CostingProduct>): QuoteCosting {
+export function computeCosting(built: Pick<QuotePages, "offer" | "derived">, links: ProductLinks, products: ReadonlyMap<number, CostingProduct>, fx?: QuoteFx | null): QuoteCosting {
   const currency = built.offer.currency;
+  const rate = isForeign(fx) && fx.currency === currency ? fx.rate : null;
   const shares = discountShares(built.offer.parts.map((p) => p.goodsMinor), built.offer.discountMinor);
   const parts: CostingPart[] = built.offer.parts.map((offerPart, i) => {
     const derived = built.derived[offerPart.type];
@@ -100,7 +108,9 @@ export function computeCosting(built: Pick<QuotePages, "offer" | "derived">, lin
     const lines: CostingLine[] = (derived?.lines ?? []).map((l) => {
       const productId = partLinks[l.key] ?? null;
       const product = productId != null ? products.get(productId) ?? null : null;
-      const unitCostMinor = product ? productCostMinor(product.costs, currency) : null;
+      const own = product ? productCostMinor(product.costs, currency) : null;
+      const baseCost = product && own == null && rate && fx ? productCostMinor(product.costs, fx.base) : null;
+      const unitCostMinor = own ?? (baseCost != null && rate ? fromBaseMinor(baseCost, rate) : null);
       const costMinor = unitCostMinor != null ? lineAmountMinor(l.qty, (unitCostMinor / 100).toFixed(2)) : null;
       return {
         key: l.key,
@@ -113,6 +123,7 @@ export function computeCosting(built: Pick<QuotePages, "offer" | "derived">, lin
         make: product?.make ?? "",
         model: product?.model ?? "",
         unitCostMinor,
+        ...(own == null && unitCostMinor != null ? { converted: true } : {}),
         costMinor,
         missing: !product ? "no_product" : costMinor == null ? "no_cost" : null,
         unconfirmed: !!product && !product.confirmed,
@@ -125,7 +136,9 @@ export function computeCosting(built: Pick<QuotePages, "offer" | "derived">, lin
   const price = parts.reduce((s, p) => s + p.priceMinor, 0);
   const cost = parts.reduce((s, p) => s + p.costMinor, 0);
   const unknown = parts.reduce((s, p) => s + p.unknownLines, 0);
-  return { currency, parts, total: figures(price, cost, unknown), complete: unknown === 0 && parts.some((p) => p.lines.length > 0) };
+  const total = figures(price, cost, unknown);
+  const base = rate && fx ? { currency: fx.base, rate, priceMinor: toBaseMinor(price, rate), costMinor: toBaseMinor(cost, rate), marginMinor: toBaseMinor(price, rate) - toBaseMinor(cost, rate) } : undefined;
+  return { currency, parts, total, ...(base ? { base } : {}), complete: unknown === 0 && parts.some((p) => p.lines.length > 0) };
 }
 
 /** Ids of every product a quotation links to. */

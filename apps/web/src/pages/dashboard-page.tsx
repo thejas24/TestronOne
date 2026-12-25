@@ -252,6 +252,13 @@ function QuotationsCard({ entityId, isApprover }: { entityId: number; isApprover
       <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-table">
         <span className="text-muted-foreground">Open quoted value, before tax:</span>
         {s.openValue.length ? s.openValue.map((v) => <span key={v.currency} className="font-semibold tabular-nums">{formatMinor(v.beforeTaxMinor, v.currency)} {v.currency}</span>) : <span className="text-muted-foreground">None yet</span>}
+        {/* SPEC-0005-ADD-004: with more than one currency, the total in the base currency at each quotation's frozen rate. */}
+        {s.openValueBase && (s.openValue.length > 1 || (s.openValue[0] && s.openValue[0].currency !== s.openValueBase.currency)) ? (
+          <span className="text-muted-foreground">
+            In {s.openValueBase.currency}: <span className="font-semibold tabular-nums text-foreground">{formatMinor(s.openValueBase.beforeTaxMinor, s.openValueBase.currency)} {s.openValueBase.currency}</span>
+            {s.openValueBase.notConverted ? ` (${s.openValueBase.notConverted} not converted)` : ""}
+          </span>
+        ) : null}
       </p>
     </Card>
   );

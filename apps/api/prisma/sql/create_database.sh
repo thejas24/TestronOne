@@ -187,7 +187,13 @@ run_acceptance_checks() {
     "MachineModelLine_entity_update" \
     "MachineModelAudit_reject_update" \
     "MachineModelAudit_reject_delete" \
-    "MachineModelAudit_reject_replace"; do
+    "MachineModelAudit_reject_replace" \
+    "ExchangeRate_reject_delete" \
+    "ExchangeRate_key_fixed" \
+    "ExchangeRateAudit_reject_update" \
+    "ExchangeRateAudit_reject_delete" \
+    "ExchangeRateAudit_reject_replace" \
+    "ExchangeRateAudit_matches_rate"; do
     sqlite3 "${SQLITE_RO[@]}" "$TARGET" "SELECT name FROM sqlite_master WHERE type='trigger' AND name='$required_trigger';" | grep -q "$required_trigger" \
       || fail "required trigger '$required_trigger' is missing."
   done

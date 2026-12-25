@@ -5,7 +5,7 @@
 -- crm_p0_db_initial_constraints.sql (partial indexes + triggers Prisma cannot express) +
 -- numbering_allocation_immutability.sql (append-only protection, DB-C01 §6).
 --
--- Generated: 2026-12-25T03:58:21Z from Prisma 6.19.3.
+-- Generated: 2026-12-25T07:19:14Z from Prisma 6.19.3.
 
 -- CreateTable
 CREATE TABLE "Session" (
@@ -429,6 +429,7 @@ CREATE TABLE "Lead" (
     "source" TEXT NOT NULL DEFAULT '',
     "dealValueMinor" BIGINT,
     "dealCurrency" TEXT,
+    "dealValueBaseMinor" BIGINT,
     CONSTRAINT "Lead_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "Lead_entityId_companyId_fkey" FOREIGN KEY ("entityId", "companyId") REFERENCES "Company" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "Lead_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
@@ -828,6 +829,11 @@ CREATE TABLE "QuoteRevision" (
     "discardedAt" DATETIME,
     "discardReason" TEXT,
     "lockVersion" INTEGER NOT NULL DEFAULT 1,
+    "baseCurrency" TEXT,
+    "exchangeRate" TEXT,
+    "exchangeRateSource" TEXT,
+    "beforeTaxBaseMinor" BIGINT,
+    "totalBaseMinor" BIGINT,
     CONSTRAINT "QuoteRevision_entityId_quoteId_fkey" FOREIGN KEY ("entityId", "quoteId") REFERENCES "Quote" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "QuoteRevision_entityId_requirementVersionId_fkey" FOREIGN KEY ("entityId", "requirementVersionId") REFERENCES "RequirementVersion" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "QuoteRevision_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -883,6 +889,7 @@ CREATE TABLE "QuoteRevisionCosting" (
     "unknownLines" INTEGER NOT NULL,
     "frozenById" INTEGER NOT NULL,
     "frozenAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "exchangeRate" TEXT,
     CONSTRAINT "QuoteRevisionCosting_entityId_quoteRevisionId_fkey" FOREIGN KEY ("entityId", "quoteRevisionId") REFERENCES "QuoteRevision" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
@@ -899,6 +906,34 @@ CREATE TABLE "QuoteMasterVersion" (
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT "QuoteMasterVersion_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "QuoteMasterVersion_changedById_fkey" FOREIGN KEY ("changedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "ExchangeRate" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "currency" TEXT NOT NULL,
+    "rate" TEXT NOT NULL,
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "updatedById" INTEGER NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "ExchangeRate_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "ExchangeRate_updatedById_fkey" FOREIGN KEY ("updatedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "ExchangeRateAudit" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "exchangeRateId" INTEGER NOT NULL,
+    "currency" TEXT NOT NULL,
+    "rateBefore" TEXT,
+    "rateAfter" TEXT,
+    "changedById" INTEGER NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ExchangeRateAudit_exchangeRateId_fkey" FOREIGN KEY ("exchangeRateId") REFERENCES "ExchangeRate" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "ExchangeRateAudit_changedById_fkey" FOREIGN KEY ("changedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateIndex
@@ -1221,6 +1256,18 @@ CREATE INDEX "QuoteMasterVersion_entityId_kind_idx" ON "QuoteMasterVersion"("ent
 
 -- CreateIndex
 CREATE UNIQUE INDEX "QuoteMasterVersion_entityId_kind_version_key" ON "QuoteMasterVersion"("entityId", "kind", "version");
+
+-- CreateIndex
+CREATE INDEX "ExchangeRate_entityId_idx" ON "ExchangeRate"("entityId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ExchangeRate_entityId_currency_key" ON "ExchangeRate"("entityId", "currency");
+
+-- CreateIndex
+CREATE INDEX "ExchangeRateAudit_exchangeRateId_idx" ON "ExchangeRateAudit"("exchangeRateId");
+
+-- CreateIndex
+CREATE INDEX "ExchangeRateAudit_entityId_idx" ON "ExchangeRateAudit"("entityId");
 
 -- ===== Custom constraints (crm_p0_db_initial_constraints.sql) =====
 
@@ -1669,6 +1716,48 @@ BEFORE INSERT ON "MachineModelAudit"
 WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "MachineModelAudit" WHERE "id" = NEW."id")
 BEGIN
   SELECT RAISE(ABORT, 'MachineModelAudit is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+-- SPEC-0019-ADD-006: exchange rates are made inactive, never deleted; their entity and currency
+-- never change; their history is insert-only.
+CREATE TRIGGER IF NOT EXISTS "ExchangeRate_reject_delete"
+BEFORE DELETE ON "ExchangeRate"
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRate: a rate is made inactive, never deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ExchangeRate_key_fixed"
+BEFORE UPDATE ON "ExchangeRate"
+WHEN NEW."entityId" IS NOT OLD."entityId" OR NEW."currency" IS NOT OLD."currency"
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRate: the entity and currency of a rate cannot change');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ExchangeRateAudit_reject_update"
+BEFORE UPDATE ON "ExchangeRateAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRateAudit is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ExchangeRateAudit_reject_delete"
+BEFORE DELETE ON "ExchangeRateAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRateAudit is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ExchangeRateAudit_reject_replace"
+BEFORE INSERT ON "ExchangeRateAudit"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "ExchangeRateAudit" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRateAudit is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+-- A history row belongs to the same entity, and records the same currency, as its rate.
+CREATE TRIGGER IF NOT EXISTS "ExchangeRateAudit_matches_rate"
+BEFORE INSERT ON "ExchangeRateAudit"
+WHEN NOT EXISTS (SELECT 1 FROM "ExchangeRate" WHERE "id" = NEW."exchangeRateId" AND "entityId" = NEW."entityId" AND "currency" = NEW."currency")
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRateAudit: the entity and currency must match the rate');
 END;
 
 -- ===== NumberingAllocation append-only protection (DB-C01 §6) =====

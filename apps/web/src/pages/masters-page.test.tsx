@@ -49,6 +49,8 @@ function stub(role: "super_admin" | "admin", calls: Call[] = []) {
     if (url.startsWith("/api/master-lists/registrationType")) return jsonResponse(200, { values: regTypes });
     if (url.startsWith("/api/master-lists/")) return jsonResponse(200, { values: [] });
     if (url === "/api/quote-masters/1") return jsonResponse(200, quoteMasters(role));
+    if (url === "/api/quote-masters/1/exchange-rates") return jsonResponse(200, { baseCurrency: "AED", rates: [{ id: 1, currency: "USD", rate: "3.6725", active: true, updatedAt: "2026-12-25T00:00:00.000Z", updatedBy: by }] });
+    if (url.startsWith("/api/quote-masters/1/exchange-rates/") && init?.method === "PUT") return jsonResponse(200, { currency: "EUR", rate: "4.05", active: true, updatedAt: "2026-12-25T00:00:00.000Z" });
     if (url.startsWith("/api/quote-masters/1/")) return jsonResponse(200, { version: 2, status: "unconfirmed" });
     return jsonResponse(200, {});
   }));
@@ -136,7 +138,7 @@ describe("Masters page", () => {
     view();
     expect(await screen.findByText("Identity")).toBeInTheDocument();
     expect(screen.getByText("uae")).toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Entities", "Lists", "Countries", "Quotations", "Products"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Entities", "Lists", "Countries", "Quotations", "Products", "Exchange Rates"]);
     // One entity: no entity picker.
     expect(screen.queryByRole("group", { name: "Entity" })).not.toBeInTheDocument();
     // Counted from the country list (Oman is UAE), not the entity rows (which also hold routing spellings).
@@ -201,5 +203,29 @@ describe("Masters page", () => {
     await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/quote-masters/1/bank" && c.method === "PUT")).toBe(true));
     const body = JSON.parse(calls.find((c) => c.url === "/api/quote-masters/1/bank")!.body!);
     expect(body).toMatchObject({ expectedVersion: 1, content: { beneficiary: "Testron", bankName: "Mashreq" } });
+  });
+
+  it("SPEC-0019-ADD-006: Exchange Rates lists each rate against the base currency; Admin reads only; a Super Admin adds one", async () => {
+    stub("admin");
+    const first = view();
+    await userEvent.click(await screen.findByRole("tab", { name: "Exchange Rates" }));
+    expect(await screen.findByText("1 USD = 3.6725 AED")).toBeInTheDocument();
+    expect(screen.getByText(/Only a Super Admin can change exchange rates/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add Currency" })).not.toBeInTheDocument();
+    first.unmount();
+    vi.unstubAllGlobals();
+    const calls: Call[] = [];
+    stub("super_admin", calls);
+    view();
+    await userEvent.click(await screen.findByRole("tab", { name: "Exchange Rates" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Add Currency" }));
+    await userEvent.type(screen.getByLabelText("Currency"), "USD");
+    expect(screen.getByText("Already in the list")).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText("Currency"));
+    await userEvent.type(screen.getByLabelText("Currency"), "EUR");
+    await userEvent.type(screen.getByLabelText(/1 EUR = \? AED/), "4.05");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await vi.waitFor(() => expect(calls.some((c) => c.url === "/api/quote-masters/1/exchange-rates/EUR" && c.method === "PUT")).toBe(true));
+    expect(JSON.parse(calls.find((c) => c.url === "/api/quote-masters/1/exchange-rates/EUR")!.body!)).toEqual({ rate: "4.05", active: true });
   });
 });

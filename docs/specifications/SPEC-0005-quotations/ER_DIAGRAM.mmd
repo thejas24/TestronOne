@@ -107,6 +107,11 @@ erDiagram
         DateTime discardedAt
         String discardReason
         Int lockVersion
+        String baseCurrency
+        String exchangeRate
+        String exchangeRateSource
+        BigInt beforeTaxBaseMinor
+        BigInt totalBaseMinor
     }
     Quote ||--o{ QuoteRevision : quote
     RequirementVersion |o--o{ QuoteRevision : requirementVersion
@@ -156,5 +161,6 @@ erDiagram
         Int unknownLines
         Int frozenById
         DateTime frozenAt
+        String exchangeRate
     }
     QuoteRevision ||--o| QuoteRevisionCosting : quoteRevision

@@ -1,16 +1,30 @@
+import { isTwoDecimalCurrency } from "./quotation/fx.js";
+
 /**
  * SPEC-0004-ADD-006 / SPEC-0017-ADD-005: the deal value asked when a lead is marked Won
  * (required) or Lost (optional), and the company "Business With Us" summary.
  *
  * Values are kept as whole minor units (fils / paise / cents, two decimals). Totals are only
- * ever per currency, never converted or added across currencies (SPEC-0004-RULE-009, P0-R05).
+ * ever per currency, never converted or added across currencies (SPEC-0004-RULE-009, P0-R05);
+ * SPEC-0005-ADD-004 adds a base-currency equivalent at a quotation's frozen rate.
  */
 
-export const DEAL_CURRENCIES = ["AED", "INR", "USD", "EUR", "GBP", "SAR", "OMR", "QAR"] as const;
-export type DealCurrency = (typeof DEAL_CURRENCIES)[number];
+/** The currencies offered first; SPEC-0005-ADD-004 accepts any ISO 4217 code. */
+export const DEAL_CURRENCIES = ["AED", "INR", "USD", "EUR", "GBP", "CAD", "SAR", "OMR", "QAR"] as const;
+export type DealCurrency = string;
 
+const ISO_CURRENCIES: ReadonlySet<string> = new Set(
+  typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("currency").map((c) => c.toUpperCase()) : DEAL_CURRENCIES,
+);
+
+/**
+ * An upper-case ISO 4217 code with 2 decimals (values are kept in hundredths). The currencies
+ * offered first stay accepted as before, OMR included.
+ */
 export function isDealCurrency(value: unknown): value is DealCurrency {
-  return typeof value === "string" && (DEAL_CURRENCIES as readonly string[]).includes(value);
+  if (typeof value !== "string") return false;
+  if ((DEAL_CURRENCIES as readonly string[]).includes(value)) return true;
+  return ISO_CURRENCIES.has(value) && isTwoDecimalCurrency(value);
 }
 
 /** 999,999,999,999.99 in minor units; still well inside a safe JavaScript integer. */

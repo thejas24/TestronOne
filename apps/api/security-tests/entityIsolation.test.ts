@@ -26,7 +26,7 @@ import { buildTestApp, closeTestServer, loginAs, refreshCsrfToken } from "./setu
 import { createHash } from "node:crypto";
 import { allocateQuoteNumber, ensureQuotationNumbering } from "../src/lib/quotes.js";
 import { closeQuotationPdfBrowser } from "../src/lib/quotationPdf/htmlRenderer.js";
-import { SET_ROW } from "@testron/shared/quotation";
+import { SET_ROW, toBaseMinor } from "@testron/shared/quotation";
 
 let ctx: SeededContext;
 let app: Server;
@@ -6845,5 +6845,174 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     const lines = (issued.snapshot as { parts: Array<{ lines: Array<{ key: string; make?: string }> }> }).parts[0]!.lines;
     expect(lines.find((x) => x.key === key)?.make).toBe(`${tag} Make G75`);
     expect(JSON.stringify(issued.state)).toContain("Main motor: 75 kW");
+  }, 120_000);
+  // SPEC-0005-ADD-004 / SPEC-0019-ADD-006 (CHG-000071): quotations in another currency.
+  it("quote currency: rates by Super Admin only, per entity, insert-only history; a USD quote keeps its rate, freezes it and gives AED totals", async () => {
+    await makeEntityApprovable();
+    const uae = ctx.entityIds.uae;
+    const rates = `/api/quote-masters/${uae}/exchange-rates`;
+    await prisma.exchangeRate.updateMany({ where: { entityId: uae }, data: { active: false } });
+    // Only a Super Admin sets rates; Sales cannot read them; another entity's admin cannot see them.
+    expect((await call("adminUae", "put", `${rates}/USD`, { rate: "3.6725" })).status).toBe(403);
+    expect((await call("salesUae", "get", rates)).status).toBe(403);
+    expect((await call("adminIndia", "get", rates, undefined, "india")).status).toBe(404);
+    expect((await call("superAdmin", "put", `${rates}/XYZ`, { rate: "1" })).body.field).toBe("currency");
+    expect((await call("superAdmin", "put", `${rates}/USD`, { rate: "-1" })).body.field).toBe("rate");
+    expect((await call("superAdmin", "put", `${rates}/USD`, { rate: "1.1234567" })).body.field).toBe("rate");
+    expect((await call("superAdmin", "put", `${rates}/AED`, { rate: "1" })).status).toBe(409);
+    const set = await call("superAdmin", "put", `${rates}/USD`, { rate: "3.672500" });
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(set.body).toMatchObject({ currency: "USD", rate: "3.6725", active: true });
+    const listed = await call("adminUae", "get", rates);
+    expect(listed.body.baseCurrency).toBe("AED");
+    expect((listed.body.rates as Array<{ currency: string }>).map((r) => r.currency)).toContain("USD");
+    const row = await prisma.exchangeRate.findUniqueOrThrow({ where: { entityId_currency: { entityId: uae, currency: "USD" } } });
+    await expect(prisma.exchangeRate.delete({ where: { id: row.id } })).rejects.toThrow();
+    await expect(prisma.exchangeRate.update({ where: { id: row.id }, data: { entityId: ctx.entityIds.india } })).rejects.toThrow();
+    const audit = await prisma.exchangeRateAudit.findFirstOrThrow({ where: { exchangeRateId: row.id }, orderBy: { id: "desc" } });
+    expect(audit.rateAfter).toBe("3.6725");
+    await expect(prisma.exchangeRateAudit.update({ where: { id: audit.id }, data: { rateAfter: "9" } })).rejects.toThrow();
+    await expect(prisma.exchangeRateAudit.delete({ where: { id: audit.id } })).rejects.toThrow();
+
+    // Only the entity's own currencies: GBP has no rate in UAE; India has no USD rate.
+    const l = await readyLead("salesUae");
+    expect((await call("salesUae", "post", "/api/quotes", { leadId: l.id, currency: "GBP" })).body.field).toBe("currency");
+    const ready = await call("salesUae", "get", "/api/quotes/ready");
+    expect(ready.body.currencies).toEqual(expect.arrayContaining(["AED", "USD"]));
+    expect(ready.body.currencies[0]).toBe("AED");
+    const il = await readyLead("adminIndia", "india");
+    expect((await call("adminIndia", "post", "/api/quotes", { leadId: il.id, currency: "USD" }, "india")).body.field).toBe("currency");
+
+    // A USD quote takes the Masters rate.
+    const created = await call("salesUae", "post", "/api/quotes", { leadId: l.id, currency: "USD" });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.quote.id as number;
+    const revId = created.body.revision.id as number;
+    expect(await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } })).toMatchObject({ currency: "USD", baseCurrency: "AED", exchangeRate: "3.6725", exchangeRateSource: "master" });
+    const doc = await call("salesUae", "get", `/api/quotes/${id}/document`);
+    expect(doc.body.currency).toMatchObject({ base: "AED", current: "USD", rate: "3.6725", source: "master", masterRate: "3.6725" });
+    expect(doc.body.context.fx).toEqual({ base: "AED", currency: "USD", rate: "3.6725" });
+
+    // A rate typed on the quotation (Sales may prepare); a later Masters change and Use Current Masters leave it.
+    let detail = await call("salesUae", "get", `/api/quotes/${id}`);
+    const typed = await call("salesUae", "post", `/api/quotes/${id}/currency`, { lockVersion: detail.body.quote.open.lockVersion, currency: "USD", rate: "3.7" });
+    expect(typed.status, JSON.stringify(typed.body)).toBe(200);
+    expect(typed.body.revision).toMatchObject({ currency: "USD", exchangeRate: "3.7", exchangeRateSource: "manual" });
+    expect((await call("salesUae", "post", `/api/quotes/${id}/currency`, { lockVersion: detail.body.quote.open.lockVersion, currency: "USD" })).status).toBe(409);
+    expect((await call("salesUae", "post", `/api/quotes/${id}/currency`, { lockVersion: typed.body.revision.lockVersion, currency: "GBP" })).body.field).toBe("currency");
+    expect((await call("adminIndia", "post", `/api/quotes/${id}/currency`, { lockVersion: typed.body.revision.lockVersion, currency: "USD" }, "india")).status).toBe(404);
+    expect((await call("superAdmin", "put", `${rates}/USD`, { rate: "3.8" })).status).toBe(200);
+    expect((await call("salesUae", "post", `/api/quotes/${id}/update-masters`, { lockVersion: typed.body.revision.lockVersion })).status).toBe(200);
+    expect((await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } })).exchangeRate).toBe("3.7");
+
+    // An AED-costed product linked to a line: its cost is converted at the quote's rate.
+    const prod = await call("adminUae", "post", "/api/products", { code: `${tag}-FX1`, description: "Feeder", prices: { AED: 3700 }, costs: { AED: 1850 }, source: "in_house", confirmed: true });
+    expect(prod.status).toBe(201);
+    await priceDraft("salesUae", id, "10000");
+    detail = await call("salesUae", "get", `/api/quotes/${id}`);
+    const open = detail.body.quote.open as { state: { q: Record<string, { add: object[]; pl?: Record<string, number> }> }; lockVersion: number };
+    const part = Object.values(open.state.q)[0]!;
+    part.add.push({ key: "cat-fx", item: "Feeder", spec: "", m: "none", moc: "Not applicable", qty: 1, unit: "no." });
+    part.pl = { ...(part.pl ?? {}), "cat-fx": prod.body.product.id };
+    const saved = await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: open.lockVersion, state: open.state });
+    expect(saved.status).toBe(200);
+    const live = await call("adminUae", "get", `/api/quotes/${id}/costing`);
+    expect(live.body.costing.base).toMatchObject({ currency: "AED", rate: "3.7" });
+    expect(live.body.costing.total.costMinor).toBe(500_00);
+
+    // Submit and approve: the costing and the AED totals are frozen at 3.7.
+    expect((await call("salesUae", "post", `/api/quotes/${id}/submit`, { lockVersion: saved.body.revision.lockVersion })).status).toBe(200);
+    expect((await prisma.quoteRevisionCosting.findUniqueOrThrow({ where: { quoteRevisionId: revId } })).exchangeRate).toBe("3.7");
+    const approved = await approve("adminUae", id);
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    const issued = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } });
+    expect(issued.currency).toBe("USD");
+    expect(issued.beforeTaxBaseMinor).toBe(BigInt(toBaseMinor(Number(issued.beforeTaxMinor), "3.7")));
+    expect(issued.totalBaseMinor).toBe(BigInt(toBaseMinor(Number(issued.totalMinor), "3.7")));
+    expect(JSON.stringify(issued.snapshot)).toContain("US Dollars");
+    expect(JSON.stringify(issued.snapshot)).not.toContain("3.7");
+    // No draft: the currency cannot change; a Masters change does not touch the issued revision.
+    expect((await call("salesUae", "post", `/api/quotes/${id}/currency`, { lockVersion: issued.lockVersion, currency: "AED" })).status).toBe(409);
+    expect((await call("superAdmin", "put", `${rates}/USD`, { rate: "4" })).status).toBe(200);
+    expect((await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } })).exchangeRate).toBe("3.7");
+    // The open value also comes in AED.
+    const stats = await call("salesUae", "get", "/api/quotes/stats/summary");
+    expect(stats.body.summary.openValueBase.currency).toBe("AED");
+    // Won in USD: the deal is also kept in AED at the frozen rate.
+    const won = await call("salesUae", "post", `/api/quotes/${id}/outcome`, { outcome: "approved", dealValue: "1000", dealCurrency: "USD" });
+    expect(won.status, JSON.stringify(won.body)).toBe(200);
+    expect(await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).toMatchObject({ dealCurrency: "USD", dealValueMinor: 100_000n, dealValueBaseMinor: 370_000n });
+    await prisma.exchangeRate.updateMany({ where: { entityId: uae }, data: { active: false } });
+  }, 120_000);
+  // CHG-000071 review fixes: typed rate without Masters, 2-decimal currencies only, conversion in
+  // one save, stale Masters rate, approval guard, rate history tied to its entity, deal base cleared.
+  it("quote currency review fixes: typed rates, conversion in one save, guards", async () => {
+    await makeEntityApprovable();
+    const uae = ctx.entityIds.uae;
+    const rates = `/api/quote-masters/${uae}/exchange-rates`;
+    await prisma.exchangeRate.updateMany({ where: { entityId: uae }, data: { active: false } });
+    // Currencies without 2 decimals are refused in Masters and on quotations.
+    expect((await call("superAdmin", "put", `${rates}/JPY`, { rate: "0.025" })).body.field).toBe("currency");
+    expect((await call("superAdmin", "put", `${rates}/USD`, { rate: "3.6725" })).status).toBe(200);
+    const l = await readyLead("salesUae");
+    const created = await call("salesUae", "post", "/api/quotes", { leadId: l.id });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.quote.id as number;
+    const revId = created.body.revision.id as number;
+    let lock = await priceDraft("salesUae", id, "36725");
+    expect((await call("salesUae", "post", `/api/quotes/${id}/currency`, { lockVersion: lock, currency: "KWD", rate: "12" })).body.field).toBe("currency");
+
+    // AED → USD converts every amount in the same save.
+    const toUsd = await call("salesUae", "post", `/api/quotes/${id}/currency`, { lockVersion: lock, currency: "USD" });
+    expect(toUsd.status, JSON.stringify(toUsd.body)).toBe(200);
+    expect(toUsd.body.converted).toBeGreaterThan(0);
+    let rev = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } });
+    let parts = Object.values((rev.state as { q: Record<string, { gp: Record<string, string>; ex: string[][] }> }).q);
+    expect(parts[0]!.gp[SET_ROW]).toBe("10000.00");
+    if (parts[0]!.ex.length) expect(parts[0]!.ex[0]![5]).toBe("136.15");
+    lock = toUsd.body.revision.lockVersion;
+
+    // A typed rate for a currency Masters does not have is accepted as this quotation's own.
+    const toGbp = await call("salesUae", "post", `/api/quotes/${id}/currency`, { lockVersion: lock, currency: "GBP", rate: "4.5" });
+    expect(toGbp.status, JSON.stringify(toGbp.body)).toBe(200);
+    expect(toGbp.body.revision).toMatchObject({ currency: "GBP", exchangeRate: "4.5", exchangeRateSource: "manual" });
+    rev = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } });
+    parts = Object.values((rev.state as { q: Record<string, { gp: Record<string, string>; ex: string[][] }> }).q);
+    expect(parts[0]!.gp[SET_ROW]).toBe("8161.11");
+    // Without a typed rate, GBP still needs Masters.
+    expect((await call("salesUae", "post", `/api/quotes/${id}/currency`, { lockVersion: toGbp.body.revision.lockVersion, currency: "GBP" })).body.field).toBe("currency");
+    // convert: false leaves the amounts.
+    const kept = await call("salesUae", "post", `/api/quotes/${id}/currency`, { lockVersion: toGbp.body.revision.lockVersion, currency: "USD", convert: false });
+    expect(kept.status).toBe(200);
+    expect(kept.body.converted).toBe(0);
+    lock = kept.body.revision.lockVersion;
+    expect((await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } })).exchangeRateSource).toBe("master");
+
+    // Use Current Masters after USD is deactivated: the rate stays, marked as this quotation's own.
+    expect((await call("superAdmin", "put", `${rates}/USD`, { active: false })).status).toBe(200);
+    expect((await call("salesUae", "post", `/api/quotes/${id}/update-masters`, { lockVersion: lock })).status).toBe(200);
+    rev = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } });
+    expect(rev).toMatchObject({ exchangeRate: "3.6725", exchangeRateSource: "manual" });
+
+    // Approval refuses a foreign revision with no rate, before any PDF is made.
+    expect((await submit("salesUae", id, rev.lockVersion)).status).toBe(200);
+    await prisma.quoteRevision.update({ where: { id: revId }, data: { exchangeRate: null } });
+    const refused = await approve("adminUae", id);
+    expect(refused.status).toBe(409);
+    expect(refused.body.field).toBe("currency");
+    expect(await prisma.leadDocument.count({ where: { quoteRevisionId: revId } })).toBe(0);
+
+    // A rate history row must match its rate's entity and currency.
+    expect((await call("superAdmin", "put", `${rates}/USD`, { rate: "3.6725" })).status).toBe(200);
+    const usd = await prisma.exchangeRate.findUniqueOrThrow({ where: { entityId_currency: { entityId: uae, currency: "USD" } } });
+    const someone = await prisma.user.findFirstOrThrow();
+    await expect(prisma.exchangeRateAudit.create({ data: { entityId: ctx.entityIds.india, exchangeRateId: usd.id, currency: "USD", rateAfter: "1", changedById: someone.id } })).rejects.toThrow();
+    await expect(prisma.exchangeRateAudit.create({ data: { entityId: uae, exchangeRateId: usd.id, currency: "EUR", rateAfter: "1", changedById: someone.id } })).rejects.toThrow();
+
+    // The deal's base value is cleared when the deal value is edited by hand.
+    await prisma.lead.update({ where: { id: l.id }, data: { status: "won", dealValueMinor: 100_000n, dealCurrency: "USD", dealValueBaseMinor: 367_250n } });
+    expect((await call("adminUae", "patch", `/api/leads/${l.id}/deal-value`, { dealValue: "2000", dealCurrency: "EUR" })).status).toBe(200);
+    expect((await prisma.lead.findUniqueOrThrow({ where: { id: l.id } })).dealValueBaseMinor).toBeNull();
+    await prisma.exchangeRate.updateMany({ where: { entityId: uae }, data: { active: false } });
   }, 120_000);
 });

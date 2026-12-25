@@ -14,6 +14,8 @@ For everyone who prepares quotations (Sales, Admin and Super Admin). Approvers a
 
 Untick any parts you don't need (Machinery, Spares, Service, R&D), then click **Start Quotation**. One quotation covers every part of the lead.
 
+**Currency.** When the company has other currencies set up (for example USD for the UAE company), choose the quotation's currency here. It starts in the company's own currency (AED or INR) otherwise. You can change it later.
+
 ## 3. Fill in the wizard
 
 The steps run along the top. The A4 preview on the right shows the PDF as it will print. On a phone, the preview has its own tab.
@@ -21,7 +23,7 @@ The steps run along the top. The A4 preview on the right shows the PDF as it wil
 | Step | What you do |
 |---|---|
 | Requirement & Parts | Check the saved answers and the parts |
-| Customer & Letter | Reference, subject and validity. Customer details come from the company record |
+| Customer & Letter | Reference, subject, validity and currency. Customer details come from the company record |
 | Inputs & Model | Key figures for each part; pick a catalogue machine model (the lead's industry first) |
 | Scope of Supply | Who supplies each item: Testron, the customer, or not needed |
 | Bill of Materials | Check the lines; add products from the catalogue; reapply or take out the model |
@@ -37,6 +39,8 @@ The steps run along the top. The A4 preview on the right shows the PDF as it wil
 **Two people editing at once.** If someone else saved the same draft first, your screen stops saving and asks you to reload. Nothing is overwritten.
 
 **Machine models.** **Use this model** fills the part's name, summary, specification and BOM. Lines you change are marked "Changed from model"; lines you took out can be added back. If the model has a newer version, **Reapply** shows what will change first. See [the catalogue guide](../SPEC-0012-products/CATALOGUE_GUIDE.md).
+
+**Another currency.** On **Customer & Letter**, click **Change** next to the currency. Pick the currency. The exchange rate comes from Masters; click **Set for this quotation** to use a different rate on this quotation only. Leave **Convert every amount on this quotation** ticked: line rates, group and set prices, extra charges and packing/transport amounts are converted at the new rate in the same save, and lines linked to a product take the product's own rate in that currency when it has one. A currency that is not set up in Masters can still be used by typing a rate for this quotation. Currencies without 2 decimals (such as JPY, KWD, OMR) cannot be used for quotations. The PDF shows only the quotation's currency; the rate is never printed. The Price step shows the rate and the total in the company's own currency.
 
 ## 4. Submit for approval
 

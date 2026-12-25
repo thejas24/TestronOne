@@ -98,6 +98,12 @@ const REQUIRED_TRIGGERS = [
   "MachineModelAudit_reject_update",
   "MachineModelAudit_reject_delete",
   "MachineModelAudit_reject_replace",
+  "ExchangeRate_reject_delete",
+  "ExchangeRate_key_fixed",
+  "ExchangeRateAudit_reject_update",
+  "ExchangeRateAudit_reject_delete",
+  "ExchangeRateAudit_reject_replace",
+  "ExchangeRateAudit_matches_rate",
 ] as const;
 
 /**

@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Banknote, BookOpen, Boxes, Building2, Check, CheckCircle2, CircleSlash, ClipboardList, Cog, FileText,
+  AlertTriangle, ArrowLeft, Coins, ArrowRight, Banknote, BookOpen, Boxes, Building2, Check, CheckCircle2, CircleSlash, ClipboardList, Cog, FileText,
   Files, GitCompare, Layers, ListChecks, MapPin, Package, PencilRuler, Plus, Receipt, RotateCcw, ScrollText, ShieldCheck, SlidersHorizontal,
   Sparkles, Trash2, Undo2, UserRound, X, type LucideIcon,
 } from "lucide-react";
@@ -9,7 +9,7 @@ import { REQUIREMENT_FORMS, REQUIREMENT_TYPE_LABELS } from "@testron/shared";
 import {
   DRAWING_PARTS, MATERIALS, PART_FORMATS, PART_NAMES, PART_PAGES, PLACE_OF_SUPPLY_LABELS, QUOTE_PAGE_TOGGLES, QUOTE_PART_TYPES,
   REQUIREMENT_OF_PART, SCOPE_PRESETS, SET_ROW, barrelPurposes, canApprove, chargesOf, drawExtruder, formatMinor, inputFields,
-  quoteAnnex, quoteModels, quotePagesInputFrom, quotePlace, quoteReview, catalogueReviewIssues, quoteSignatories, quoteStateFromAnswers, applyHouseDefaults,
+  chargesInQuoteCurrency, productRateIn, toBaseMinor, quoteAnnex, quoteModels, quotePagesInputFrom, quotePlace, quoteReview, catalogueReviewIssues, quoteSignatories, quoteStateFromAnswers, applyHouseDefaults,
   type DerivedLine, type DerivedPart, type PartState, type QuoteCharge, type QuoteDocContext, type QuotePages, type QuotePartType,
   type QuoteState, type Supply,
 } from "@testron/shared/quotation";
@@ -25,6 +25,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/format-date";
 import { CostMarginPanel, ProductLink, ProductPicker, QuoteCostingCard, productDisplay, useCanSeeCost, useLiveCosting } from "./catalogue-bits";
+import { QuoteCurrencyField, rateLine, type QuoteMoney } from "./currency-bits";
 import { changedFromModel, ModelBomPanel, ModelChooser, useModelDiff } from "./model-bits";
 import { PART_ICONS } from "./quote-meta";
 import { Flag, Segmented, Stat, StepHead, Tag, WField, textareaClass } from "./quote-ui";
@@ -49,6 +50,8 @@ export type WizardCtx = {
   goStep: (key: StepKey) => void;
   /** Phase 5: Submit for Approval (or the approver's actions), shown at the end of the Review step. */
   review?: (todo: number) => ReactNode;
+  /** SPEC-0005-ADD-004: the quote currency and how to change it. */
+  money?: QuoteMoney;
 };
 
 export type StepKey = "lead" | "customer" | "inputs" | "scope" | "bom" | "drawing" | "sections" | "pages" | "price" | "terms" | "review";
@@ -245,9 +248,13 @@ export function CustomerStep({ w }: { w: WizardCtx }) {
               {signatories.map((p) => <option key={p.name} value={p.name}>{p.name}{p.title ? `, ${p.title}` : ""}</option>)}
             </select>
           </WField>
-          <WField id="q-cur" label="Currency" tag="master">
-            <Input id="q-cur" disabled value={w.ctx.currency} />
-          </WField>
+          {w.money ? (
+            <QuoteCurrencyField entityId={w.entityId} quoteId={w.quote.id} state={w.state} money={w.money} readOnly={w.readOnly} />
+          ) : (
+            <WField id="q-cur" label="Currency" tag="master">
+              <Input id="q-cur" disabled value={w.ctx.currency} />
+            </WField>
+          )}
         </div>
         <p className="mt-3 text-label text-muted-foreground">The quotation number and date are given when the quotation is approved. Drafts print "Draft".</p>
       </Card>
@@ -589,16 +596,18 @@ function ItemList({ w }: { w: WizardCtx }) {
   return (
     <Card>
       <CardTitle icon={Package}>Item list</CardTitle>
-      <p className="mt-1 text-label text-muted-foreground">Added items join the bill of materials under Additional items, linked to their product, with their default rate in {cur} when one is set.</p>
+      <p className="mt-1 text-label text-muted-foreground">Added items join the bill of materials under Additional items, linked to their product, with their rate in {cur}: the product's own {cur} rate, else {w.ctx.fx && w.ctx.fx.currency !== w.ctx.fx.base ? `its ${w.ctx.fx.base} rate converted at this quotation's rate` : "none"}.</p>
       <div className="mt-3">
         <ProductPicker
           entityId={w.entityId}
           currency={cur}
+          fx={w.ctx.fx}
           actionLabel="Add"
           picked={added}
           onPick={(p) => {
             const key = uid("cat-");
-            const rate = p.prices[cur];
+            const priced = productRateIn(p.prices, w.ctx.fx && w.ctx.fx.currency === cur ? w.ctx.fx : { base: cur, currency: cur, rate: null });
+            const rate = priced?.rate;
             up((x) => {
               x.add.push({ key, item: p.description, spec: [p.code, p.source === "bought_in" ? [makeLabel(p.makeCode), p.model].filter(Boolean).join(" ") : ""].filter(Boolean).join(" · "), m: "none", moc: p.material || MATERIALS.none[0] || "Not applicable", qty: 1, unit: p.unit });
               if (rate !== undefined) x.pr[key] = String(rate);
@@ -766,7 +775,7 @@ export function PriceStep({ w }: { w: WizardCtx }) {
   const D = w.D;
   const offer = w.built.offer;
   const cur = offer.currency;
-  const charges: QuoteCharge[] = w.state.doc?.charges ?? chargesOf(w.ctx.masters.charges);
+  const charges: QuoteCharge[] = w.state.doc?.charges ?? chargesOf(chargesInQuoteCurrency(w.ctx.masters.charges ?? {}, w.ctx.fx));
   const setCharges = (next: QuoteCharge[]) => w.update((s) => { s.doc ??= {}; s.doc.charges = next; });
   const rateKey = (k: string) => (q.mode === "item" ? q.pr : q.gp)[k] ?? "";
   const hsnKey = (k: string) => (q.mode === "item" ? k : q.mode === "set" ? SET_ROW : `g:${k}`);
@@ -839,7 +848,7 @@ export function PriceStep({ w }: { w: WizardCtx }) {
 function LiveCosting({ w }: { w: WizardCtx }) {
   const canSee = useCanSeeCost();
   const frozen = !!w.quote.open && w.quote.open.status !== "draft";
-  const costing = useLiveCosting(w.entityId, w.state, w.built, canSee && !frozen);
+  const costing = useLiveCosting(w.entityId, w.state, w.built, canSee && !frozen, w.ctx.fx);
   if (canSee && frozen && w.quote.open) return <QuoteCostingCard entityId={w.entityId} quoteId={w.quote.id} revisionId={w.quote.open.id} />;
   if (!costing) return null;
   return <CostMarginPanel costing={costing} note="Worked out from the linked products while you edit. It is frozen when the quotation is submitted. Link BOM lines to products to cost them." />;
@@ -870,6 +879,14 @@ function Totals({ w }: { w: WizardCtx }) {
         ))}
       </dl>
       {pending ? <p className="mt-2 text-label text-warning-foreground">{o.missingRates} {o.missingRates === 1 ? "rate is" : "rates are"} still to be entered. The totals print as Pending.</p> : o.totalInWords ? <p className="mt-2 text-label text-muted-foreground">{o.totalInWords}</p> : null}
+      {w.ctx.fx && w.ctx.fx.currency !== w.ctx.fx.base ? (
+        <p className="mt-2 flex items-center gap-1.5 text-label text-muted-foreground">
+          <Coins className="size-3.5" aria-hidden />
+          {w.ctx.fx.rate
+            ? <>{rateLine(w.ctx.fx.currency, w.ctx.fx.rate, w.ctx.fx.base)}{!pending ? ` · about ${money(toBaseMinor(o.beforeTaxMinor, w.ctx.fx.rate), w.ctx.fx.base)} before tax` : ""}. Internal, never printed; change it on Customer & Letter.</>
+            : <>No exchange rate for {w.ctx.fx.currency}. Set one on Customer & Letter.</>}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -909,7 +926,7 @@ export function TermsStep({ w }: { w: WizardCtx }) {
 
 export function ReviewStep({ w }: { w: WizardCtx }) {
   // Linked products are looked up for everyone (an Unconfirmed one blocks approval); costs only reach Admins.
-  const costing = useLiveCosting(w.entityId, w.state, w.built, true);
+  const costing = useLiveCosting(w.entityId, w.state, w.built, true, w.ctx.fx);
   const canSeeCost = useCanSeeCost();
   const issues = [...quoteReview(w.ctx, w.state, w.built), ...(costing ? catalogueReviewIssues(costing) : [])];
   const blocking = issues.filter((i) => i.blocking);

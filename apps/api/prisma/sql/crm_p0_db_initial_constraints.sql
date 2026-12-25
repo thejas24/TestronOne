@@ -444,3 +444,45 @@ WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "MachineModelAudit" WHERE "i
 BEGIN
   SELECT RAISE(ABORT, 'MachineModelAudit is insert-only: REPLACE of an existing row is not permitted');
 END;
+
+-- SPEC-0019-ADD-006: exchange rates are made inactive, never deleted; their entity and currency
+-- never change; their history is insert-only.
+CREATE TRIGGER IF NOT EXISTS "ExchangeRate_reject_delete"
+BEFORE DELETE ON "ExchangeRate"
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRate: a rate is made inactive, never deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ExchangeRate_key_fixed"
+BEFORE UPDATE ON "ExchangeRate"
+WHEN NEW."entityId" IS NOT OLD."entityId" OR NEW."currency" IS NOT OLD."currency"
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRate: the entity and currency of a rate cannot change');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ExchangeRateAudit_reject_update"
+BEFORE UPDATE ON "ExchangeRateAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRateAudit is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ExchangeRateAudit_reject_delete"
+BEFORE DELETE ON "ExchangeRateAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRateAudit is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ExchangeRateAudit_reject_replace"
+BEFORE INSERT ON "ExchangeRateAudit"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "ExchangeRateAudit" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRateAudit is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+-- A history row belongs to the same entity, and records the same currency, as its rate.
+CREATE TRIGGER IF NOT EXISTS "ExchangeRateAudit_matches_rate"
+BEFORE INSERT ON "ExchangeRateAudit"
+WHEN NOT EXISTS (SELECT 1 FROM "ExchangeRate" WHERE "id" = NEW."exchangeRateId" AND "entityId" = NEW."entityId" AND "currency" = NEW."currency")
+BEGIN
+  SELECT RAISE(ABORT, 'ExchangeRateAudit: the entity and currency must match the rate');
+END;

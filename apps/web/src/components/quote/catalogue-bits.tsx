@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Calculator, Check, CircleDashed, Factory, Link2, Link2Off, Lock, Package, Plus, Search, TrendingDown, TrendingUp, Truck, X } from "lucide-react";
 import { useState } from "react";
 import type { Product } from "@testron/shared";
-import { computeCosting, formatMinor, linkedProductIds, PART_NAMES, QUOTE_PART_TYPES, type CostingProduct, type ProductLinks, type QuoteCosting, type QuotePages, type QuoteState } from "@testron/shared/quotation";
+import { computeCosting, formatMinor, linkedProductIds, PART_NAMES, productRateIn, QUOTE_PART_TYPES, type CostingProduct, type ProductLinks, type QuoteCosting, type QuoteFx, type QuotePages, type QuoteState } from "@testron/shared/quotation";
 import { fetchProductsByIds } from "@/api/products";
 import { fetchQuoteCosting, searchProducts } from "@/api/quotes";
 import { useMasterLabel } from "@/components/company-fields";
@@ -30,7 +30,13 @@ export function productDisplay(p: Product, makeLabel: (code: string) => string):
   return [p.code, p.source === "bought_in" ? ["Bought in", makeLabel(p.makeCode), p.model].filter(Boolean).join(" ") : "In house"].join(" · ");
 }
 
-export function ProductPicker({ entityId, currency, actionLabel, onPick, picked = [] }: { entityId: number; currency: string; actionLabel: string; onPick: (p: Product) => void; picked?: number[] }) {
+/** The selling rate shown for a product: its own rate in the currency, else (SPEC-0005-ADD-004) its base rate converted. */
+export function rateText(p: Product, currency: string, fx?: QuoteFx | null): string {
+  const r = productRateIn(p.prices, fx && fx.currency === currency ? fx : { base: currency, currency, rate: null });
+  return r ? `${r.rate} ${currency} / ${p.unit}${r.converted ? ` (from ${fx?.base})` : ""}` : `No ${currency} rate`;
+}
+
+export function ProductPicker({ entityId, currency, fx, actionLabel, onPick, picked = [] }: { entityId: number; currency: string; fx?: QuoteFx | null; actionLabel: string; onPick: (p: Product) => void; picked?: number[] }) {
   const [search, setSearch] = useState("");
   const makeLabel = useMasterLabel("make");
   const products = useQuery({ queryKey: ["quote-products", entityId, search], queryFn: ({ signal }) => searchProducts(entityId, search, signal), staleTime: 30_000 });
@@ -42,7 +48,6 @@ export function ProductPicker({ entityId, currency, actionLabel, onPick, picked 
       </div>
       <ul className="mt-2 max-h-72 divide-y divide-border overflow-y-auto" aria-label="Products">
         {(products.data?.products ?? []).map((p) => {
-          const rate = p.prices[currency];
           const Icon = p.source === "bought_in" ? Truck : Factory;
           const extra = Object.entries(p.customValues).map(([, v]) => (typeof v === "boolean" ? (v ? "Yes" : "No") : String(v))).filter(Boolean);
           return (
@@ -51,7 +56,7 @@ export function ProductPicker({ entityId, currency, actionLabel, onPick, picked 
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 truncate text-table font-medium">{p.description}{!p.confirmed ? <span className="inline-flex items-center gap-1 text-label font-normal text-warning-foreground"><CircleDashed className="size-3" aria-hidden />Unconfirmed</span> : null}</p>
                 <p className="truncate text-label text-muted-foreground">
-                  {[p.code, p.source === "bought_in" ? [makeLabel(p.makeCode), p.model].filter(Boolean).join(" ") : "", p.material, p.hsnCode && `HSN ${p.hsnCode}`, rate !== undefined ? `${rate} ${currency} / ${p.unit}` : `No ${currency} rate`, ...extra].filter(Boolean).join(" · ")}
+                  {[p.code, p.source === "bought_in" ? [makeLabel(p.makeCode), p.model].filter(Boolean).join(" ") : "", p.material, p.hsnCode && `HSN ${p.hsnCode}`, rateText(p, currency, fx), ...extra].filter(Boolean).join(" · ")}
                 </p>
               </div>
               <Button size="sm" variant="secondary" onClick={() => onPick(p)}>
@@ -93,7 +98,7 @@ export function ProductLink({ entityId, currency, item, linked, text, readOnly, 
 const productLinks = (state: QuoteState): ProductLinks => Object.fromEntries(QUOTE_PART_TYPES.filter((t) => state.q[t]?.pl).map((t) => [t, state.q[t]!.pl!]));
 
 /** The live cost and margin of the draft being edited, worked out from the linked products. */
-export function useLiveCosting(entityId: number, state: QuoteState, built: Pick<QuotePages, "offer" | "derived">, enabled: boolean): QuoteCosting | null {
+export function useLiveCosting(entityId: number, state: QuoteState, built: Pick<QuotePages, "offer" | "derived">, enabled: boolean, fx?: QuoteFx | null): QuoteCosting | null {
   const links = productLinks(state);
   const ids = linkedProductIds(links).sort((a, b) => a - b);
   const makeLabel = useMasterLabel("make");
@@ -107,7 +112,7 @@ export function useLiveCosting(entityId: number, state: QuoteState, built: Pick<
   const map = new Map<number, CostingProduct>(
     (products.data?.products ?? []).map((p) => [p.id, { id: p.id, code: p.code, description: p.description, source: p.source, make: makeLabel(p.makeCode), model: p.model, costs: p.costs ?? {}, confirmed: p.confirmed, active: p.active }]),
   );
-  return computeCosting(built, links, map);
+  return computeCosting(built, links, map, fx);
 }
 
 const money = (minor: number, cur: string) => `${formatMinor(minor, cur)} ${cur}`;
@@ -127,6 +132,12 @@ export function CostMarginPanel({ costing, note }: { costing: QuoteCosting; note
         <Figure label={loss ? "Loss" : "Profit"} value={money(Math.abs(t.marginMinor), cur)} tone={loss ? "loss" : "profit"} icon={loss ? TrendingDown : TrendingUp} />
         <Figure label="Margin" value={t.marginPercent === null ? "—" : `${t.marginPercent.toFixed(1)}%`} tone={loss ? "loss" : "profit"} />
       </dl>
+      {costing.base ? (
+        <p className="mt-2 text-label text-muted-foreground">
+          In {costing.base.currency} at 1 {cur} = {costing.base.rate} {costing.base.currency}: price {money(costing.base.priceMinor, costing.base.currency)}, cost {money(costing.base.costMinor, costing.base.currency)}, {costing.base.marginMinor < 0 ? "loss" : "profit"} {money(Math.abs(costing.base.marginMinor), costing.base.currency)}.
+        </p>
+      ) : null}
+      {costing.parts.some((p) => p.lines.some((l) => l.converted)) ? <p className="mt-1 text-label text-muted-foreground">Costs with no {cur} value are converted from {costing.base?.currency ?? "the base currency"}.</p> : null}
       {costing.parts.length > 1 ? (
         <table className="mt-3 w-full text-table">
           <thead className="text-label text-muted-foreground"><tr><th className="py-1 text-left">Part</th><th className="text-right">Price</th><th className="text-right">Cost</th><th className="text-right">Margin</th></tr></thead>

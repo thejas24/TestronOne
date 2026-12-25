@@ -138,6 +138,12 @@ export const CURRENCY_WORDS: Record<string, { major: string; minor: string; indi
   USD: { major: "US Dollars", minor: "Cents", indian: false },
   EUR: { major: "Euros", minor: "Cents", indian: false },
   SAR: { major: "Saudi Riyals", minor: "Halalas", indian: false },
+  GBP: { major: "Pounds Sterling", minor: "Pence", indian: false },
+  CAD: { major: "Canadian Dollars", minor: "Cents", indian: false },
+  QAR: { major: "Qatari Riyals", minor: "Dirhams", indian: false },
+  AUD: { major: "Australian Dollars", minor: "Cents", indian: false },
+  SGD: { major: "Singapore Dollars", minor: "Cents", indian: false },
+  CHF: { major: "Swiss Francs", minor: "Centimes", indian: false },
 };
 
 /** "Rupees Thirty Five Lakh Only", "US Dollars One Thousand and Cents Fifty Only". */

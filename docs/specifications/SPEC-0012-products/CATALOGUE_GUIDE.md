@@ -20,7 +20,7 @@ Each entity (Testron Engineering India and Testron Engineering FZC LLC) has its 
 Each product has:
 - **Source**: In house or Bought in. A bought-in product needs a **Make** before a quotation using it can be submitted.
 - code, description, material, HSN / SAC, unit, make, model, category and assembly;
-- **Cost and selling rate** per currency, with the margin worked out. Costs are typed by hand, also for in-house items;
+- **Cost and selling rate** per currency, with the margin worked out. Costs are typed by hand, also for in-house items. The AED (or INR) rate is enough: a USD quotation converts it at the quotation's exchange rate. Type a USD rate only when the USD price should be different from the converted one;
 - the extra fields set up under **Masters → Products**;
 - a **Confirmed** flag. A quotation with an Unconfirmed linked product can't be submitted.
 

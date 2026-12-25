@@ -71,6 +71,11 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 |SPEC-0005-TBL-005-COL-039|discardedAt|DateTime?||
 |SPEC-0005-TBL-005-COL-040|discardReason|String?||
 |SPEC-0005-TBL-005-COL-041|lockVersion|Int|@default(1)|
+|SPEC-0005-TBL-005-COL-042|baseCurrency|String?||
+|SPEC-0005-TBL-005-COL-043|exchangeRate|String?||
+|SPEC-0005-TBL-005-COL-044|exchangeRateSource|String?||
+|SPEC-0005-TBL-005-COL-045|beforeTaxBaseMinor|BigInt?||
+|SPEC-0005-TBL-005-COL-046|totalBaseMinor|BigInt?||
 |SPEC-0005-TBL-004-COL-001|id|Int|@id @default(autoincrement())|
 |SPEC-0005-TBL-004-COL-002|entityId|Int||
 |SPEC-0005-TBL-004-COL-003|leadId|Int||
@@ -200,6 +205,7 @@ None declared.
 |SPEC-0005-TBL-008-COL-008|unknownLines|Int||
 |SPEC-0005-TBL-008-COL-009|frozenById|Int||
 |SPEC-0005-TBL-008-COL-010|frozenAt|DateTime|@default(now())|
+|SPEC-0005-TBL-008-COL-011|exchangeRate|String?||
 
 ### Relations and model constraints
 

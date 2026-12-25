@@ -42,7 +42,19 @@ If printing fails, the quotation stays in Awaiting Approval and you can try agai
 
 Admins and Super Admins see a **Cost & margin** panel on the Price step, on Review and on the issued quotation. It is worked out by the server from the linked products, frozen at Submit, and never printed. Charges are left out and currencies are never converted; missing costs are listed.
 
-## 4. Masters (Super Admin)
+## 4. Currencies and exchange rates
+
+Each company keeps its accounts in its own currency (AED for the UAE company, INR for India). A quotation can also go out in any currency that has a rate under **Masters → Exchange Rates**.
+
+- **Rates** read "1 USD = 3.6725 AED". Only a Super Admin adds, changes or deactivates them; Admins can read them. Every change is kept in the history.
+- A quotation takes the rate when it starts or changes currency. The preparer can type a different rate for that quotation only.
+- The rate is fixed when the quotation is approved. A later change in Masters never touches an issued quotation. On a Re-Quote draft, **Use Current Masters** also moves a Masters rate to the current one (a typed rate stays).
+- **Cost & margin** uses a product's cost in the quotation's currency when it has one, otherwise converts its AED or INR cost, and also shows price, cost and profit in AED or INR.
+- The dashboard's open quoted value and the pipeline report are also given in the company's own currency, at each quotation's fixed rate. A deal Won in another currency also stores its value in the company's own currency (not shown on screen yet).
+- A foreign-currency quotation with no rate can't be submitted.
+- Bank details are still one account per company. If customers should pay a USD account, add those details to the bank master text for now.
+
+## 5. Masters (Super Admin)
 
 Under **Masters**, each entity (Testron Engineering India and Testron Engineering FZC LLC) has its own:
 - company and letterhead;
@@ -60,7 +72,7 @@ Products, machine models, makes and product categories are kept under **Catalogu
 - The values seeded from the POC (rule limits, bank details, terms) are samples. Replace them with Testron's real values before the first real approval.
 - **Numbering** (under Masters, per entity) sets the quotation number format. Numbers already given never change.
 
-## 5. Closed leads and reopening
+## 6. Closed leads and reopening
 
 Won and Lost leads are closed. Notes and file uploads still work. Everything else is refused, including for Super Admins, until the lead is reopened.
 
@@ -70,6 +82,6 @@ To reopen: open the lead, click **More**, then **Reopen Lead…**, and give a re
 
 The deal value is cleared. The activity log keeps what it was.
 
-## 6. The old quotation backend
+## 7. The old quotation backend
 
 The earlier quotation endpoints (`/api/quotations/...` and `/api/quotation-sheets/...`) have been removed. Their database tables are kept unchanged, read only, as history. Products are now managed under **Catalogue** by Admins and Super Admins.

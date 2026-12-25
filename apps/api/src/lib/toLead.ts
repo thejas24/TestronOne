@@ -111,6 +111,8 @@ export function toLead(lead: LeadWithOwner): Lead {
     lostReasonNotes: lead.lostReasonNotes,
     dealValueMinor: lead.dealValueMinor == null ? null : Number(lead.dealValueMinor),
     dealCurrency: lead.dealCurrency ?? null,
+    /** SPEC-0005-ADD-004: the deal in the entity's base currency, from a won quotation's frozen rate. */
+    dealValueBaseMinor: lead.dealValueBaseMinor == null ? null : Number(lead.dealValueBaseMinor),
     source: lead.source,
     createdAt: lead.createdAt.toISOString(),
     updatedAt: lead.updatedAt.toISOString(),

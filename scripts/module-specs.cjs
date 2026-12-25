@@ -17,7 +17,7 @@ const mods = [
  ['reminders','reminders','ReminderDigestSend'],
  ['companies','companies','Company CompanyAddress CompanyFacility CompanyContact CompanyTaxRegistration CompanyComplianceDocument CompanyAuditLog'],
  ['numbering','','NumberingConfiguration NumberingAllocation NumberingSequenceState NumberSequence'],
- ['master-data','masterLists','MasterList MasterListAuditLog RequirementCategory RequirementSubcategory QuestionnaireMapping QuoteMasterVersion'],
+ ['master-data','masterLists','MasterList MasterListAuditLog RequirementCategory RequirementSubcategory QuestionnaireMapping QuoteMasterVersion ExchangeRate ExchangeRateAudit'],
  ['audit','','EditAuditLog']
 ]
 const future = read('docs/03-modules/FUTURE_MODULES.md').split('## P2')[1].split('## Cross-tier')[0]

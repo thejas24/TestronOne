@@ -12,6 +12,7 @@ import {
   type QuoteSnapshot,
 } from "@testron/shared/quotation";
 import type { RequirementAnswers } from "@testron/shared";
+import { fxOf } from "./exchangeRates.js";
 import { MutationAuthorizationError } from "./mutationAuthorization.js";
 import { answersOfVersion, checkDraftState, currentMaster } from "./quotes.js";
 
@@ -31,7 +32,7 @@ function asContent(value: Prisma.JsonValue | undefined): MasterContent {
 }
 
 type QuoteRef = { id: number; entityId: number; companyId: number; number: string | null; enquiryRef: string };
-type RevisionRef = { revision: number; state: Prisma.JsonValue; currency: string; createdById: number; requirementVersionId?: number | null; masterVersionIds?: Prisma.JsonValue | null };
+type RevisionRef = { revision: number; state: Prisma.JsonValue; currency: string; baseCurrency?: string | null; exchangeRate?: string | null; createdById: number; requirementVersionId?: number | null; masterVersionIds?: Prisma.JsonValue | null };
 
 /** Master versions a revision is pinned to (a Re-Quote keeps the previous revision's), by kind. */
 export function pinnedMasterIds(value: Prisma.JsonValue | null | undefined): Partial<Record<PageMasterKind, number>> {
@@ -119,6 +120,7 @@ export async function quoteDocContext(tx: Prisma.TransactionClient, quote: Quote
     number: quote.number ?? "",
     revision: revision.revision,
     currency: revision.currency,
+    fx: fxOf(revision),
     enquiryRef: quote.enquiryRef,
     creatorName: creator?.name ?? "",
     customer: {

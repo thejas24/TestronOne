@@ -64,3 +64,27 @@ erDiagram
     }
     Entity ||--o{ QuoteMasterVersion : entity
     User ||--o{ QuoteMasterVersion : changedBy
+    ExchangeRate {
+        Int id PK
+        Int entityId
+        String currency
+        String rate
+        Boolean active
+        Int updatedById
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    Entity ||--o{ ExchangeRate : entity
+    User ||--o{ ExchangeRate : updatedBy
+    ExchangeRateAudit {
+        Int id PK
+        Int entityId
+        Int exchangeRateId
+        String currency
+        String rateBefore
+        String rateAfter
+        Int changedById
+        DateTime createdAt
+    }
+    ExchangeRate ||--o{ ExchangeRateAudit : exchangeRate
+    User ||--o{ ExchangeRateAudit : changedBy

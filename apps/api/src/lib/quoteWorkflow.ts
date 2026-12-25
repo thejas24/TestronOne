@@ -68,7 +68,7 @@ export async function evaluateRevision(tx: Prisma.TransactionClient, quote: Quot
   const { context, masterVersionIds } = await quoteDocContext(tx, quote, revision);
   const input = quotePagesInputFrom(context, state, { draft: opts.draft });
   const built: QuotePages = buildQuotePages(input);
-  const costing = await costingOf(tx, quote.entityId, state, built);
+  const costing = await costingOf(tx, quote.entityId, state, built, context.fx);
   const issues = [...quoteReview(context, state, built), ...catalogueReviewIssues(costing), ...(await modelReviewIssues(tx, quote.entityId, state, costing))];
   const changes = quoteChanges(context, state, input.settings);
   return { state, context, masterVersionIds, input, built, issues, changes, costing, snapshot: quoteSnapshotOf(context, state, input.settings) };

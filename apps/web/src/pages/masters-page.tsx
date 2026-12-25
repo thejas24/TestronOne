@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowRight, ArrowUp, Building2, Check, Contact, Factory, FileBadge, FileText, Globe, Hash, Inbox, Landmark,
+  AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowLeftRight, ArrowRight, ArrowUp, Building2, Check, Contact, Factory, FileBadge, FileText, Globe, Hash, Inbox, Landmark,
   Boxes, ListChecks, Lock, Package, Shapes, Wrench, Pencil, Plus, Radar, Receipt, Search, Settings2, Tags, Target, X, XCircle, type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
@@ -21,6 +21,7 @@ import {
 } from "@/api/masters";
 import { CountryField, Field, selectClass } from "@/components/company-fields";
 import { CardTitle } from "@/components/company/card-title";
+import { ExchangeRatesTab } from "@/components/masters/exchange-rates-tab";
 import { ProductFieldsTab } from "@/components/masters/product-fields-tab";
 import { QuotationMastersTab } from "@/components/masters/quotation-masters-tab";
 import { Notice } from "@/components/page-chips";
@@ -41,6 +42,7 @@ import { notify } from "@/lib/notify";
  * settings read first with Edit per card; one list at a time with quiet row actions and retired values folded;
  * countries summarised per office. Same API calls, rules and permissions.
  * SPEC-0019-ADD-004: a fourth tab, Quotations, for the quotation masters of each entity.
+ * SPEC-0019-ADD-006: a sixth tab, Exchange Rates, per entity.
  * SPEC-0019-ADD-005: a fifth tab, Products (the product fields), and the Makes and Product categories lists.
  */
 const TABS = [
@@ -49,6 +51,7 @@ const TABS = [
   { id: "countries", label: "Countries", icon: Globe },
   { id: "quotations", label: "Quotations", icon: Receipt },
   { id: "products", label: "Products", icon: Boxes },
+  { id: "rates", label: "Exchange Rates", icon: ArrowLeftRight },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -136,6 +139,7 @@ export function MastersPage() {
       {tab === "lists" ? <ListsTab selected={params.get("list") ?? ""} onSelect={(c) => go({ list: c === "industry" ? null : c })} /> : null}
       {tab === "countries" ? <CountriesTab office={params.get("entity") ?? ""} onOffice={(code) => go({ entity: code || null })} /> : null}
       {tab === "quotations" ? <QuotationMastersTab /> : null}
+      {tab === "rates" ? <ExchangeRatesTab /> : null}
       {tab === "products" ? <ProductFieldsTab onShowList={(list) => go({ tab: "lists", list, entity: null })} /> : null}
     </section>
   );

@@ -48,6 +48,7 @@ model Entity {
   quoteMasterVersions     QuoteMasterVersion[]
   productFieldDefinitions ProductFieldDefinition[]
   machineModels           MachineModel[]
+  exchangeRates           ExchangeRate[]
 }
 
 /// DB-B01: structured, versioned entity configuration — separate from `Entity`'s own
@@ -368,6 +369,8 @@ model User {
   productCostAudits       ProductCostAudit[]                  @relation("ProductCostAuditAuthor")
   machineModelsUpdated    MachineModel[]                      @relation("MachineModelUpdatedBy")
   machineModelAudits      MachineModelAudit[]                 @relation("MachineModelAuditAuthor")
+  exchangeRatesUpdated    ExchangeRate[]                      @relation("ExchangeRateUpdatedBy")
+  exchangeRateAudits      ExchangeRateAudit[]                 @relation("ExchangeRateAuditAuthor")
 }
 
 /// SPEC-0002-ADD-002 (owner-approved 2026-12-22): append-only permission-change history.
@@ -722,6 +725,8 @@ model Lead {
   dealValueMinor           BigInt?
   /// SPEC-0004-ADD-006: ISO currency code of dealValueMinor (DEAL_CURRENCIES); totals are only ever per currency.
   dealCurrency             String?
+  /// SPEC-0005-ADD-004: the deal value in the entity's base currency at the quotation's frozen rate (null when the deal is in the base currency or set by hand).
+  dealValueBaseMinor       BigInt?
   /// SPEC-0005-ADD-002: what the lead held each time its requirement was frozen (insert-only).
   requirementVersions      RequirementVersion[]
   /// SPEC-0005-ADD-002: the lead's quotations (at most one that is not cancelled).
@@ -1272,6 +1277,14 @@ model QuoteRevision {
   discardReason        String?
   /// Optimistic concurrency for autosave: a save naming an older value is refused, never merged.
   lockVersion          Int                   @default(1)
+  /// SPEC-0005-ADD-004: the entity's base currency, and "1 quote currency = rate base currency" (decimal text). Null rate when the quote is in the base currency or no rate is set yet.
+  baseCurrency         String?
+  exchangeRate         String?
+  /// "master" (taken from Masters → Exchange Rates) or "manual" (typed on this quotation).
+  exchangeRateSource   String?
+  /// SPEC-0005-ADD-004: before tax and grand total in the base currency at the frozen rate (written at approval).
+  beforeTaxBaseMinor   BigInt?
+  totalBaseMinor       BigInt?
   lines                QuoteLine[]
   costing              QuoteRevisionCosting?
   events               QuoteEvent[]
@@ -1346,6 +1359,8 @@ model QuoteRevisionCosting {
   unknownLines    Int
   frozenById      Int
   frozenAt        DateTime      @default(now())
+  /// SPEC-0005-ADD-004: the rate the costing was converted at (null in the base currency).
+  exchangeRate    String?
 
   @@unique([entityId, quoteRevisionId])
 }
@@ -1367,4 +1382,40 @@ model QuoteMasterVersion {
 
   @@unique([entityId, kind, version])
   @@index([entityId, kind])
+}
+
+/// SPEC-0019-ADD-006: exchange rates per entity, "1 currency = rate base currency" (decimal text).
+/// A quotation copies the rate when it starts or changes currency; issued revisions keep theirs.
+model ExchangeRate {
+  id          Int                 @id @default(autoincrement())
+  entityId    Int
+  entity      Entity              @relation(fields: [entityId], references: [id], onDelete: Restrict)
+  currency    String
+  rate        String
+  active      Boolean             @default(true)
+  updatedById Int
+  updatedBy   User                @relation("ExchangeRateUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  audits      ExchangeRateAudit[]
+
+  @@unique([entityId, currency])
+  @@index([entityId])
+}
+
+/// SPEC-0019-ADD-006: every exchange-rate change (insert-only).
+model ExchangeRateAudit {
+  id             Int          @id @default(autoincrement())
+  entityId       Int
+  exchangeRateId Int
+  exchangeRate   ExchangeRate @relation(fields: [exchangeRateId], references: [id], onDelete: Restrict)
+  currency       String
+  rateBefore     String?
+  rateAfter      String?
+  changedById    Int
+  changedBy      User         @relation("ExchangeRateAuditAuthor", fields: [changedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime     @default(now())
+
+  @@index([exchangeRateId])
+  @@index([entityId])
 }

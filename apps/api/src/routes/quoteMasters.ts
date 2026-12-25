@@ -10,7 +10,10 @@ import {
   type MasterContent,
   type QuoteMasterKind,
   RETIRED_QUOTE_MASTER_KINDS,
+  normalizeRate,
+  isTwoDecimalCurrency,
 } from "@testron/shared/quotation";
+import { baseCurrencyOf } from "../lib/exchangeRates.js";
 import { fieldError } from "../lib/http.js";
 import { authorizeGlobalMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
 import { prisma } from "../lib/prisma.js";
@@ -200,4 +203,85 @@ quoteMastersRouter.post("/:entityId/:kind/confirm", superAdmin, async (req, res)
     if (missing.length) throw new MutationAuthorizationError(`Fill in before confirming: ${missing.slice(0, 5).join(", ")}${missing.length > 5 ? "…" : ""}`, 409);
     return { content, status: "confirmed", note: "Confirmed" };
   });
+});
+
+// ---------------------------------------------------------------- SPEC-0019-ADD-006: exchange rates
+
+const ISO_CURRENCIES = new Set(Intl.supportedValuesOf("currency").map((c) => c.toUpperCase()));
+
+/** The entity's exchange rates (read by the admin tier; the wizard gets its quote's rate with the quote). */
+quoteMastersRouter.get("/:entityId/exchange-rates", async (req, res) => {
+  const entity = await visibleEntity(req, res);
+  if (!entity) return;
+  const [base, rows] = await Promise.all([
+    baseCurrencyOf(prisma, entity.id),
+    prisma.exchangeRate.findMany({ where: { entityId: entity.id }, orderBy: { currency: "asc" }, include: { updatedBy: { select: { id: true, name: true } } } }),
+  ]);
+  res.json({
+    baseCurrency: base,
+    rates: rows.map((r) => ({ id: r.id, currency: r.currency, rate: r.rate, active: r.active, updatedAt: r.updatedAt.toISOString(), updatedBy: r.updatedBy })),
+  });
+});
+
+const rateSchema = z.object({ rate: z.union([z.string(), z.number()]).optional(), active: z.boolean().optional() }).strict();
+
+/** Sets (creates or changes) or deactivates a rate (Super Admin). Every change is kept in its history. */
+quoteMastersRouter.put("/:entityId/exchange-rates/:currency", superAdmin, async (req, res) => {
+  const entity = await visibleEntity(req, res);
+  if (!entity) return;
+  const currency = String(req.params.currency).trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency) || !ISO_CURRENCIES.has(currency)) {
+    fieldError(res, "currency", "Choose a valid currency code (ISO 4217), e.g. USD");
+    return;
+  }
+  if (!isTwoDecimalCurrency(currency)) {
+    fieldError(res, "currency", `${currency} amounts do not have 2 decimals, so quotations cannot use it yet`);
+    return;
+  }
+  const parsed = rateSchema.safeParse(req.body);
+  if (!parsed.success) {
+    fieldError(res, String(parsed.error.issues[0]?.path[0] ?? "rate"), "Invalid exchange rate");
+    return;
+  }
+  const rate = parsed.data.rate !== undefined ? normalizeRate(parsed.data.rate) : undefined;
+  if (rate === null) {
+    fieldError(res, "rate", "Enter a positive rate with at most 6 decimal places");
+    return;
+  }
+  try {
+    const saved = await prisma.$transaction(async (tx) => {
+      await authorizeGlobalMutation(tx, { actorId: userOf(res).id, allowedRoles: ["super_admin"], requiredModule: "masters" });
+      const base = await baseCurrencyOf(tx, entity.id);
+      if (!base) throw new MutationAuthorizationError("This company has no base currency set.", 409);
+      if (currency === base) throw new MutationAuthorizationError(`${base} is this company's base currency: it needs no rate.`, 409);
+      const current = await tx.exchangeRate.findUnique({ where: { entityId_currency: { entityId: entity.id, currency } } });
+      if (!current && rate === undefined) throw new MutationAuthorizationError("Enter the rate.", 409);
+      const nextRate = rate ?? current!.rate;
+      const nextActive = parsed.data.active ?? true;
+      if (current && current.rate === nextRate && current.active === nextActive) return current;
+      const row = current
+        ? await tx.exchangeRate.update({ where: { id: current.id }, data: { rate: nextRate, active: nextActive, updatedById: userOf(res).id } })
+        : await tx.exchangeRate.create({ data: { entityId: entity.id, currency, rate: nextRate, active: nextActive, updatedById: userOf(res).id } });
+      await tx.exchangeRateAudit.create({
+        data: { entityId: entity.id, exchangeRateId: row.id, currency, rateBefore: current ? (current.active ? current.rate : null) : null, rateAfter: nextActive ? nextRate : null, changedById: userOf(res).id },
+      });
+      return row;
+    });
+    res.json({ currency: saved.currency, rate: saved.rate, active: saved.active, updatedAt: saved.updatedAt.toISOString() });
+  } catch (error) {
+    if (error instanceof MutationAuthorizationError) {
+      res.status(error.status).json(error.field ? { error: error.message, field: error.field } : { error: error.message });
+      return;
+    }
+    throw error;
+  }
+});
+
+/** Every change of one currency's rate, newest first. */
+quoteMastersRouter.get("/:entityId/exchange-rates/:currency/history", async (req, res) => {
+  const entity = await visibleEntity(req, res);
+  if (!entity) return;
+  const currency = String(req.params.currency).trim().toUpperCase();
+  const rows = await prisma.exchangeRateAudit.findMany({ where: { entityId: entity.id, currency }, orderBy: { id: "desc" }, take: 200, include: { changedBy: { select: { id: true, name: true } } } });
+  res.json({ history: rows.map((r) => ({ id: r.id, rateBefore: r.rateBefore, rateAfter: r.rateAfter, changedBy: r.changedBy, createdAt: r.createdAt.toISOString() })) });
 });

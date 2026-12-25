@@ -188,3 +188,4 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 
 |SPEC-0004-TBL-001-COL-032|dealValueMinor|BigInt?||
 |SPEC-0004-TBL-001-COL-033|dealCurrency|String?||
+|SPEC-0004-TBL-001-COL-034|dealValueBaseMinor|BigInt?||
