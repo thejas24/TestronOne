@@ -5,7 +5,7 @@
 -- crm_p0_db_initial_constraints.sql (partial indexes + triggers Prisma cannot express) +
 -- numbering_allocation_immutability.sql (append-only protection, DB-C01 §6).
 --
--- Generated: 2026-12-23T19:51:10Z from Prisma 6.19.3.
+-- Generated: 2026-12-25T03:26:55Z from Prisma 6.19.3.
 
 -- CreateTable
 CREATE TABLE "Session" (
@@ -521,7 +521,47 @@ CREATE TABLE "Product" (
     "active" BOOLEAN NOT NULL DEFAULT true,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL,
+    "source" TEXT NOT NULL DEFAULT 'in_house',
+    "makeCode" TEXT NOT NULL DEFAULT '',
+    "model" TEXT NOT NULL DEFAULT '',
+    "category" TEXT NOT NULL DEFAULT '',
+    "assembly" TEXT NOT NULL DEFAULT '',
+    "costs" JSONB NOT NULL,
+    "customValues" JSONB NOT NULL,
+    "confirmed" BOOLEAN NOT NULL DEFAULT false,
     CONSTRAINT "Product_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "ProductFieldDefinition" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "key" TEXT NOT NULL,
+    "label" TEXT NOT NULL,
+    "type" TEXT NOT NULL,
+    "options" JSONB NOT NULL,
+    "required" BOOLEAN NOT NULL DEFAULT false,
+    "showInWizard" BOOLEAN NOT NULL DEFAULT false,
+    "position" INTEGER NOT NULL DEFAULT 0,
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "ProductFieldDefinition_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "ProductCostAudit" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "productId" INTEGER NOT NULL,
+    "changedById" INTEGER NOT NULL,
+    "costsBefore" JSONB NOT NULL,
+    "costsAfter" JSONB NOT NULL,
+    "pricesBefore" JSONB NOT NULL,
+    "pricesAfter" JSONB NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "ProductCostAudit_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "ProductCostAudit_changedById_fkey" FOREIGN KEY ("changedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateTable
@@ -779,6 +819,21 @@ CREATE TABLE "QuoteEvent" (
 );
 
 -- CreateTable
+CREATE TABLE "QuoteRevisionCosting" (
+    "quoteRevisionId" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "currency" TEXT NOT NULL,
+    "costing" JSONB NOT NULL,
+    "priceMinor" BIGINT NOT NULL,
+    "costMinor" BIGINT NOT NULL,
+    "marginMinor" BIGINT NOT NULL,
+    "unknownLines" INTEGER NOT NULL,
+    "frozenById" INTEGER NOT NULL,
+    "frozenAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "QuoteRevisionCosting_entityId_quoteRevisionId_fkey" FOREIGN KEY ("entityId", "quoteRevisionId") REFERENCES "QuoteRevision" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
 CREATE TABLE "QuoteMasterVersion" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "entityId" INTEGER NOT NULL,
@@ -1007,6 +1062,18 @@ CREATE INDEX "Product_entityId_idx" ON "Product"("entityId");
 CREATE UNIQUE INDEX "Product_entityId_code_key" ON "Product"("entityId", "code");
 
 -- CreateIndex
+CREATE INDEX "ProductFieldDefinition_entityId_idx" ON "ProductFieldDefinition"("entityId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "ProductFieldDefinition_entityId_key_key" ON "ProductFieldDefinition"("entityId", "key");
+
+-- CreateIndex
+CREATE INDEX "ProductCostAudit_productId_idx" ON "ProductCostAudit"("productId");
+
+-- CreateIndex
+CREATE INDEX "ProductCostAudit_entityId_idx" ON "ProductCostAudit"("entityId");
+
+-- CreateIndex
 CREATE INDEX "EditAuditLog_leadId_idx" ON "EditAuditLog"("leadId");
 
 -- CreateIndex
@@ -1074,6 +1141,9 @@ CREATE INDEX "QuoteEvent_quoteId_createdAt_idx" ON "QuoteEvent"("quoteId", "crea
 
 -- CreateIndex
 CREATE INDEX "QuoteEvent_entityId_type_idx" ON "QuoteEvent"("entityId", "type");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "QuoteRevisionCosting_entityId_quoteRevisionId_key" ON "QuoteRevisionCosting"("entityId", "quoteRevisionId");
 
 -- CreateIndex
 CREATE INDEX "QuoteMasterVersion_entityId_kind_idx" ON "QuoteMasterVersion"("entityId", "kind");
@@ -1421,6 +1491,63 @@ BEFORE DELETE ON "LeadDocument"
 WHEN OLD."documentType" = 'quotation'
 BEGIN
   SELECT RAISE(ABORT, 'LeadDocument: a quotation file cannot be deleted');
+END;
+
+-- SPEC-0012-ADD-002: product cost and price history is insert-only.
+CREATE TRIGGER IF NOT EXISTS "ProductCostAudit_reject_update"
+BEFORE UPDATE ON "ProductCostAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'ProductCostAudit is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ProductCostAudit_reject_delete"
+BEFORE DELETE ON "ProductCostAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'ProductCostAudit is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ProductCostAudit_reject_replace"
+BEFORE INSERT ON "ProductCostAudit"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "ProductCostAudit" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'ProductCostAudit is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+-- SPEC-0012-ADD-002: product fields are never deleted (made inactive), and a key never changes.
+CREATE TRIGGER IF NOT EXISTS "ProductFieldDefinition_reject_delete"
+BEFORE DELETE ON "ProductFieldDefinition"
+BEGIN
+  SELECT RAISE(ABORT, 'ProductFieldDefinition: a field is made inactive, never deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ProductFieldDefinition_key_fixed"
+BEFORE UPDATE ON "ProductFieldDefinition"
+WHEN NEW."key" IS NOT OLD."key" OR NEW."entityId" IS NOT OLD."entityId" OR NEW."type" IS NOT OLD."type"
+BEGIN
+  SELECT RAISE(ABORT, 'ProductFieldDefinition: the key, entity and type of a field cannot change');
+END;
+
+-- SPEC-0005-ADD-003: a revision's costing is written when it is submitted, removed only while the
+-- revision is a draft or waiting for approval (to be written again), and never changed.
+CREATE TRIGGER IF NOT EXISTS "QuoteRevisionCosting_insert_check"
+BEFORE INSERT ON "QuoteRevisionCosting"
+WHEN (SELECT "status" FROM "QuoteRevision" WHERE "id" = NEW."quoteRevisionId") IS NOT 'awaiting_approval'
+  OR (SELECT "entityId" FROM "QuoteRevision" WHERE "id" = NEW."quoteRevisionId") IS NOT NEW."entityId"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevisionCosting: costing is frozen only when a revision is submitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevisionCosting_reject_update"
+BEFORE UPDATE ON "QuoteRevisionCosting"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevisionCosting: frozen costing cannot be changed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevisionCosting_delete_check"
+BEFORE DELETE ON "QuoteRevisionCosting"
+WHEN (SELECT "status" FROM "QuoteRevision" WHERE "id" = OLD."quoteRevisionId") NOT IN ('draft', 'awaiting_approval')
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevisionCosting: the costing of an issued revision cannot be removed');
 END;
 
 -- ===== NumberingAllocation append-only protection (DB-C01 §6) =====

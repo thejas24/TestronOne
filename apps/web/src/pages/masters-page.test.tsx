@@ -136,7 +136,7 @@ describe("Masters page", () => {
     view();
     expect(await screen.findByText("Identity")).toBeInTheDocument();
     expect(screen.getByText("uae")).toBeInTheDocument();
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Entities", "Lists", "Countries", "Quotations"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Entities", "Lists", "Countries", "Quotations", "Products"]);
     // One entity: no entity picker.
     expect(screen.queryByRole("group", { name: "Entity" })).not.toBeInTheDocument();
     // Counted from the country list (Oman is UAE), not the entity rows (which also hold routing spellings).

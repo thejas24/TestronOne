@@ -1,5 +1,5 @@
 import type { Product, RequirementAnswers, RequirementType } from "@testron/shared";
-import type { QuoteDiff, QuoteDocContext, QuotePartType, QuoteSnapshot, QuoteState } from "@testron/shared/quotation";
+import type { QuoteCosting, QuoteDiff, QuoteDocContext, QuotePartType, QuoteSnapshot, QuoteState } from "@testron/shared/quotation";
 import { apiRequest } from "./http";
 
 /** SPEC-0005-ADD-002: quotations (apps/api/src/routes/quotes.ts). Every call names the active entity. */
@@ -168,3 +168,8 @@ export const quotePreviewUrl = (entityId: number, id: number) => `/api/quotes/${
 /** Item catalogue (the Products list) for the BOM step's item list. */
 export const searchProducts = (entityId: number, search: string, signal?: AbortSignal) =>
   apiRequest<{ products: Product[] }>(`/api/products?${q(entityId)}&search=${encodeURIComponent(search)}`, { signal });
+
+/** SPEC-0005-ADD-003: the internal cost and margin (Admin and Super Admin; 403 for Sales). */
+export type QuoteCostingResponse = { revisionId: number; frozen: boolean; frozenAt: string | null; costing: QuoteCosting | null };
+export const fetchQuoteCosting = (entityId: number, quoteId: number, revisionId?: number, signal?: AbortSignal) =>
+  apiRequest<QuoteCostingResponse>(`/api/quotes/${quoteId}/costing?${q(entityId)}${revisionId ? `&revisionId=${revisionId}` : ""}`, { signal });

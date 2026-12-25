@@ -117,6 +117,10 @@ export type PartState = {
   deliver?: Deliverables | null;
   dates?: { deadline: string; delivery: string };
   form?: { code: string; date: string; filled: number } | null;
+  /** SPEC-0005-ADD-003: BOM line key → catalogue product id (internal; drives cost and make). */
+  pl?: Record<string, number>;
+  /** Display text of each linked product (code · source · make model), for the wizard only. */
+  pd?: Record<string, string>;
 };
 
 /** Quotation-level fields (POC: S.f). */

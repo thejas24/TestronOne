@@ -337,3 +337,60 @@ WHEN OLD."documentType" = 'quotation'
 BEGIN
   SELECT RAISE(ABORT, 'LeadDocument: a quotation file cannot be deleted');
 END;
+
+-- SPEC-0012-ADD-002: product cost and price history is insert-only.
+CREATE TRIGGER IF NOT EXISTS "ProductCostAudit_reject_update"
+BEFORE UPDATE ON "ProductCostAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'ProductCostAudit is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ProductCostAudit_reject_delete"
+BEFORE DELETE ON "ProductCostAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'ProductCostAudit is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ProductCostAudit_reject_replace"
+BEFORE INSERT ON "ProductCostAudit"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "ProductCostAudit" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'ProductCostAudit is insert-only: REPLACE of an existing row is not permitted');
+END;
+
+-- SPEC-0012-ADD-002: product fields are never deleted (made inactive), and a key never changes.
+CREATE TRIGGER IF NOT EXISTS "ProductFieldDefinition_reject_delete"
+BEFORE DELETE ON "ProductFieldDefinition"
+BEGIN
+  SELECT RAISE(ABORT, 'ProductFieldDefinition: a field is made inactive, never deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "ProductFieldDefinition_key_fixed"
+BEFORE UPDATE ON "ProductFieldDefinition"
+WHEN NEW."key" IS NOT OLD."key" OR NEW."entityId" IS NOT OLD."entityId" OR NEW."type" IS NOT OLD."type"
+BEGIN
+  SELECT RAISE(ABORT, 'ProductFieldDefinition: the key, entity and type of a field cannot change');
+END;
+
+-- SPEC-0005-ADD-003: a revision's costing is written when it is submitted, removed only while the
+-- revision is a draft or waiting for approval (to be written again), and never changed.
+CREATE TRIGGER IF NOT EXISTS "QuoteRevisionCosting_insert_check"
+BEFORE INSERT ON "QuoteRevisionCosting"
+WHEN (SELECT "status" FROM "QuoteRevision" WHERE "id" = NEW."quoteRevisionId") IS NOT 'awaiting_approval'
+  OR (SELECT "entityId" FROM "QuoteRevision" WHERE "id" = NEW."quoteRevisionId") IS NOT NEW."entityId"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevisionCosting: costing is frozen only when a revision is submitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevisionCosting_reject_update"
+BEFORE UPDATE ON "QuoteRevisionCosting"
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevisionCosting: frozen costing cannot be changed');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "QuoteRevisionCosting_delete_check"
+BEFORE DELETE ON "QuoteRevisionCosting"
+WHEN (SELECT "status" FROM "QuoteRevision" WHERE "id" = OLD."quoteRevisionId") NOT IN ('draft', 'awaiting_approval')
+BEGIN
+  SELECT RAISE(ABORT, 'QuoteRevisionCosting: the costing of an issued revision cannot be removed');
+END;

@@ -874,6 +874,40 @@
           }
         }
       }
+    },
+    "/api/quotes/{id}/costing": {
+      "get": {
+        "operationId": "SPEC-0005-API-031",
+        "x-source": "apps/api/src/routes/quotes.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "403": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "404": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
     }
   }
 }

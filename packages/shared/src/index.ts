@@ -355,6 +355,11 @@ export type LeadDocument = {
   createdAt: string;
 };
 
+/** SPEC-0012-ADD-002: made in house or bought in (with make and model). */
+export const PRODUCT_SOURCES = ["in_house", "bought_in"] as const;
+export type ProductSource = (typeof PRODUCT_SOURCES)[number];
+export type ProductCustomValue = string | number | boolean;
+
 export type Product = {
   id: number;
   entityId: number;
@@ -365,7 +370,93 @@ export type Product = {
   unit: string;
   prices: Record<string, number>;
   active: boolean;
+  source: ProductSource;
+  /** Code from the Makes master list; bought-in products only. */
+  makeCode: string;
+  model: string;
+  /** Code from the Product categories master list. */
+  category: string;
+  /** Assembly the part belongs to (extruder, gearbox, panel...); groups the make table. */
+  assembly: string;
+  customValues: Record<string, ProductCustomValue>;
+  confirmed: boolean;
+  /** Unit cost per currency. Admin and Super Admin only: left out of responses for Sales. */
+  costs?: Record<string, number>;
+  updatedAt?: string;
 };
+
+/** SPEC-0012-ADD-002: a field added to products from the Product fields master. */
+export const PRODUCT_FIELD_TYPES = ["text", "number", "dropdown", "yes_no"] as const;
+export type ProductFieldType = (typeof PRODUCT_FIELD_TYPES)[number];
+export const PRODUCT_FIELD_TYPE_LABELS: Record<ProductFieldType, string> = { text: "Text", number: "Number", dropdown: "Dropdown", yes_no: "Yes / No" };
+
+export type ProductFieldDefinition = {
+  id: number;
+  key: string;
+  label: string;
+  type: ProductFieldType;
+  options: string[];
+  required: boolean;
+  showInWizard: boolean;
+  position: number;
+  active: boolean;
+};
+
+/** One entry of a product's cost and price history. */
+export type ProductCostHistoryEntry = {
+  at: string;
+  by: string;
+  costsBefore: Record<string, number>;
+  costsAfter: Record<string, number>;
+  pricesBefore: Record<string, number>;
+  pricesAfter: Record<string, number>;
+};
+
+/**
+ * Checks custom values against the active field definitions: right type, a known dropdown option,
+ * required fields filled. Values of retired fields are kept as they were. Returns the cleaned
+ * values or the first error with the field key.
+ */
+export function validateProductCustomValues(
+  definitions: readonly ProductFieldDefinition[],
+  input: Record<string, unknown>,
+  previous: Record<string, ProductCustomValue> = {},
+): { ok: true; values: Record<string, ProductCustomValue> } | { ok: false; field: string; message: string } {
+  const values: Record<string, ProductCustomValue> = {};
+  const byKey = new Map(definitions.map((d) => [d.key, d]));
+  for (const [key, value] of Object.entries(previous)) {
+    if (!byKey.get(key)?.active) values[key] = value;
+  }
+  for (const key of Object.keys(input)) {
+    const d = byKey.get(key);
+    if (!d) return { ok: false, field: key, message: "This field is not in the Product fields master." };
+    if (!d.active && input[key] !== previous[key]) return { ok: false, field: key, message: `${d.label} has been removed and cannot be changed.` };
+  }
+  for (const d of definitions.filter((x) => x.active)) {
+    const raw = input[d.key];
+    const empty = raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "");
+    if (empty) {
+      if (d.required && d.type !== "yes_no") return { ok: false, field: d.key, message: `${d.label} is required.` };
+      if (d.type === "yes_no") values[d.key] = false;
+      continue;
+    }
+    if (d.type === "text") {
+      if (typeof raw !== "string" || raw.trim().length > 500) return { ok: false, field: d.key, message: `${d.label} must be text of up to 500 characters.` };
+      values[d.key] = raw.trim();
+    } else if (d.type === "number") {
+      const n = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw.trim()) : NaN;
+      if (!Number.isFinite(n)) return { ok: false, field: d.key, message: `${d.label} must be a number.` };
+      values[d.key] = n;
+    } else if (d.type === "dropdown") {
+      if (typeof raw !== "string" || !d.options.includes(raw)) return { ok: false, field: d.key, message: `Choose ${d.label} from its list.` };
+      values[d.key] = raw;
+    } else {
+      if (typeof raw !== "boolean") return { ok: false, field: d.key, message: `${d.label} must be yes or no.` };
+      values[d.key] = raw;
+    }
+  }
+  return { ok: true, values };
+}
 
 export type QuotationLineItemSource = {
   leadId: number;

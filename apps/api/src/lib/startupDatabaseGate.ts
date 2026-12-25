@@ -83,6 +83,14 @@ const REQUIRED_TRIGGERS = [
   "LeadDocument_quotation_insert_check",
   "LeadDocument_quotation_reject_update",
   "LeadDocument_quotation_reject_delete",
+  "ProductCostAudit_reject_update",
+  "ProductCostAudit_reject_delete",
+  "ProductCostAudit_reject_replace",
+  "QuoteRevisionCosting_insert_check",
+  "QuoteRevisionCosting_reject_update",
+  "QuoteRevisionCosting_delete_check",
+  "ProductFieldDefinition_reject_delete",
+  "ProductFieldDefinition_key_fixed",
 ] as const;
 
 /**

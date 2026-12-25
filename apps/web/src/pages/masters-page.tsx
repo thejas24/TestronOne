@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowRight, ArrowUp, Building2, Check, Contact, Factory, FileBadge, FileText, Globe, Hash, Inbox, Landmark,
-  ListChecks, Lock, Package, Pencil, Plus, Radar, Receipt, Search, Settings2, Tags, Target, X, XCircle, type LucideIcon,
+  Boxes, ListChecks, Lock, Package, Shapes, Wrench, Pencil, Plus, Radar, Receipt, Search, Settings2, Tags, Target, X, XCircle, type LucideIcon,
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -21,6 +21,7 @@ import {
 } from "@/api/masters";
 import { CountryField, Field, selectClass } from "@/components/company-fields";
 import { CardTitle } from "@/components/company/card-title";
+import { ProductFieldsTab } from "@/components/masters/product-fields-tab";
 import { QuotationMastersTab } from "@/components/masters/quotation-masters-tab";
 import { Notice } from "@/components/page-chips";
 import { Button } from "@/components/ui/button";
@@ -40,22 +41,25 @@ import { notify } from "@/lib/notify";
  * settings read first with Edit per card; one list at a time with quiet row actions and retired values folded;
  * countries summarised per office. Same API calls, rules and permissions.
  * SPEC-0019-ADD-004: a fourth tab, Quotations, for the quotation masters of each entity.
+ * SPEC-0019-ADD-005: a fifth tab, Products (the product fields), and the Makes and Product categories lists.
  */
 const TABS = [
   { id: "entities", label: "Entities", icon: Landmark },
   { id: "lists", label: "Lists", icon: ListChecks },
   { id: "countries", label: "Countries", icon: Globe },
   { id: "quotations", label: "Quotations", icon: Receipt },
+  { id: "products", label: "Products", icon: Boxes },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
 const LIST_GROUPS: Array<{ label: string; lists: MasterListCategory[] }> = [
   { label: "Company", lists: ["industry", "companyClassification", "registrationType"] },
   { label: "Lead", lists: ["leadSource", "lostReason"] },
+  { label: "Catalogue", lists: ["make", "productCategory"] },
 ];
 const ALL_LISTS = LIST_GROUPS.flatMap((g) => g.lists);
 const LIST_ICONS: Partial<Record<MasterListCategory, LucideIcon>> = {
-  industry: Factory, companyClassification: Tags, registrationType: FileBadge, leadSource: Radar, lostReason: XCircle,
+  industry: Factory, companyClassification: Tags, registrationType: FileBadge, leadSource: Radar, lostReason: XCircle, make: Wrench, productCategory: Shapes,
 };
 const LIST_NOTES: Partial<Record<MasterListCategory, string>> = {
   registrationType: "Each type can belong to one country; a company sees its country's types and the ones for any country.",
@@ -132,6 +136,7 @@ export function MastersPage() {
       {tab === "lists" ? <ListsTab selected={params.get("list") ?? ""} onSelect={(c) => go({ list: c === "industry" ? null : c })} /> : null}
       {tab === "countries" ? <CountriesTab office={params.get("entity") ?? ""} onOffice={(code) => go({ entity: code || null })} /> : null}
       {tab === "quotations" ? <QuotationMastersTab /> : null}
+      {tab === "products" ? <ProductFieldsTab onShowList={(list) => go({ tab: "lists", list, entity: null })} /> : null}
     </section>
   );
 }

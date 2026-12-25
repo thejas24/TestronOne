@@ -2,7 +2,7 @@
  * SPEC-0019-ADD-001: master lists managed on the Masters page. Organisation-wide values
  * (MasterList rows with entityId null). Codes are permanent; labels can be renamed.
  */
-export const MASTER_LIST_CATEGORIES = ["industry", "companyClassification", "leadSource", "lostReason", "registrationType"] as const;
+export const MASTER_LIST_CATEGORIES = ["industry", "companyClassification", "leadSource", "lostReason", "registrationType", "make", "productCategory"] as const;
 export type MasterListCategory = (typeof MASTER_LIST_CATEGORIES)[number];
 
 export const MASTER_LIST_LABELS: Record<MasterListCategory, string> = {
@@ -11,6 +11,8 @@ export const MASTER_LIST_LABELS: Record<MasterListCategory, string> = {
   leadSource: "Lead source",
   lostReason: "Lost reason",
   registrationType: "Registration Types",
+  make: "Makes",
+  productCategory: "Product categories",
 };
 
 /** SPEC-0019-ADD-002: lists whose values may carry a country (kept in MasterList.metadata). Empty country = any country. */
@@ -85,6 +87,9 @@ export const MASTER_LIST_STARTER_VALUES: Record<MasterListCategory, ReadonlyArra
     { code: "tax_no", label: "Tax / VAT No" },
     { code: "company_reg_no", label: "Company Registration No" },
   ],
+  // SPEC-0019-ADD-005: filled in by the owner (no starting values invented).
+  make: [],
+  productCategory: [],
 };
 
 /** Label for a stored code: the list label when known, else the fixed lost-reason label, else the code. */

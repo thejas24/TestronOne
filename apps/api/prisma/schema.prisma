@@ -46,6 +46,7 @@ model Entity {
   numberingAllocations    NumberingAllocation[]
   masterListEntries       MasterList[]
   quoteMasterVersions     QuoteMasterVersion[]
+  productFieldDefinitions ProductFieldDefinition[]
 }
 
 /// DB-B01: structured, versioned entity configuration — separate from `Entity`'s own
@@ -363,6 +364,7 @@ model User {
   discardedQuoteRevisions QuoteRevision[]                     @relation("QuoteRevisionDiscarder")
   quoteEvents             QuoteEvent[]                        @relation("QuoteEventActor")
   quoteMasterVersions     QuoteMasterVersion[]                @relation("QuoteMasterVersionAuthor")
+  productCostAudits       ProductCostAudit[]                  @relation("ProductCostAuditAuthor")
 }
 
 /// SPEC-0002-ADD-002 (owner-approved 2026-12-22): append-only permission-change history.
@@ -824,21 +826,78 @@ model LeadDocument {
 }
 
 model Product {
-  id          Int      @id @default(autoincrement())
-  entityId    Int
-  entity      Entity   @relation(fields: [entityId], references: [id])
-  code        String
-  description String
-  material    String   @default("")
-  hsnCode     String   @default("")
-  unit        String   @default("pcs")
+  id           Int                @id @default(autoincrement())
+  entityId     Int
+  entity       Entity             @relation(fields: [entityId], references: [id])
+  code         String
+  description  String
+  material     String             @default("")
+  hsnCode      String             @default("")
+  unit         String             @default("pcs")
   /// Currency code → default unit price, e.g. { "AED": 1250, "USD": 340 }
-  prices      Json
-  active      Boolean  @default(true)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  prices       Json
+  active       Boolean            @default(true)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  /// SPEC-0012-ADD-002: in_house | bought_in
+  source       String             @default("in_house")
+  /// Makes master list code; bought-in products only.
+  makeCode     String             @default("")
+  model        String             @default("")
+  /// Product categories master list code.
+  category     String             @default("")
+  /// Assembly the part belongs to; groups the quotation make table.
+  assembly     String             @default("")
+  /// Currency code → unit cost (major units). Admin and Super Admin only.
+  costs        Json
+  /// Field key → value, checked against ProductFieldDefinition.
+  customValues Json
+  /// Unconfirmed products block quotation approval (SPEC-0005-ADD-003).
+  confirmed    Boolean            @default(false)
+  costAudits   ProductCostAudit[]
 
   @@unique([entityId, code])
+  @@index([entityId])
+}
+
+/// SPEC-0012-ADD-002: fields added to products per entity (Super Admin). Never deleted: a removed
+/// field is made inactive and products keep their values.
+model ProductFieldDefinition {
+  id           Int      @id @default(autoincrement())
+  entityId     Int
+  entity       Entity   @relation(fields: [entityId], references: [id], onDelete: Restrict)
+  /// Permanent once created.
+  key          String
+  label        String
+  /// text | number | dropdown | yes_no
+  type         String
+  options      Json
+  required     Boolean  @default(false)
+  showInWizard Boolean  @default(false)
+  position     Int      @default(0)
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([entityId, key])
+  @@index([entityId])
+}
+
+/// SPEC-0012-ADD-002: insert-only history of product cost and price changes.
+model ProductCostAudit {
+  id           Int      @id @default(autoincrement())
+  entityId     Int
+  productId    Int
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  changedById  Int
+  changedBy    User     @relation("ProductCostAuditAuthor", fields: [changedById], references: [id], onDelete: Restrict)
+  costsBefore  Json
+  costsAfter   Json
+  pricesBefore Json
+  pricesAfter  Json
+  createdAt    DateTime @default(now())
+
+  @@index([productId])
   @@index([entityId])
 }
 
@@ -1084,18 +1143,18 @@ model Quote {
 /// superseded and the "sent" fields may change afterwards. At most one draft or awaiting revision
 /// per quote (partial unique index).
 model QuoteRevision {
-  id                   Int                 @id @default(autoincrement())
+  id                   Int                   @id @default(autoincrement())
   entityId             Int
   quoteId              Int
-  quote                Quote               @relation(fields: [entityId, quoteId], references: [entityId, id], onDelete: Restrict)
+  quote                Quote                 @relation(fields: [entityId, quoteId], references: [entityId, id], onDelete: Restrict)
   revision             Int
   requirementVersionId Int?
-  requirementVersion   RequirementVersion? @relation(fields: [entityId, requirementVersionId], references: [entityId, id], onDelete: Restrict)
-  status               String              @default("draft")
+  requirementVersion   RequirementVersion?   @relation(fields: [entityId, requirementVersionId], references: [entityId, id], onDelete: Restrict)
+  status               String                @default("draft")
   /// The wizard state: the requirement parts' QuoteState plus the letter fields.
   state                Json
   /// The step the wizard was last on, so reopening resumes there.
-  wizardStep           Int                 @default(0)
+  wizardStep           Int                   @default(0)
   /// The issued document data (QuoteSnapshot), written at approval; null on drafts.
   snapshot             Json?
   /// Master kind → QuoteMasterVersion id the revision was built with.
@@ -1113,7 +1172,7 @@ model QuoteRevision {
   /// Re-Quote revisions only: why the customer asked for a new revision.
   requoteCategory      String?
   requoteReason        String?
-  requirementChanged   Boolean             @default(false)
+  requirementChanged   Boolean               @default(false)
   /// Customer name/address/state/GSTIN/contact as printed.
   customer             Json?
   /// Customer-visible changes from the previous issued revision.
@@ -1121,26 +1180,27 @@ model QuoteRevision {
   sentAt               DateTime?
   sentChannel          String?
   createdById          Int
-  createdBy            User                @relation("QuoteRevisionCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  createdAt            DateTime            @default(now())
-  updatedAt            DateTime            @updatedAt
+  createdBy            User                  @relation("QuoteRevisionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
   submittedById        Int?
-  submittedBy          User?               @relation("QuoteRevisionSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  submittedBy          User?                 @relation("QuoteRevisionSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
   submittedAt          DateTime?
   approvedById         Int?
-  approvedBy           User?               @relation("QuoteRevisionApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+  approvedBy           User?                 @relation("QuoteRevisionApprover", fields: [approvedById], references: [id], onDelete: Restrict)
   approvedAt           DateTime?
   returnedById         Int?
-  returnedBy           User?               @relation("QuoteRevisionReturner", fields: [returnedById], references: [id], onDelete: Restrict)
+  returnedBy           User?                 @relation("QuoteRevisionReturner", fields: [returnedById], references: [id], onDelete: Restrict)
   returnedAt           DateTime?
   returnComment        String?
   discardedById        Int?
-  discardedBy          User?               @relation("QuoteRevisionDiscarder", fields: [discardedById], references: [id], onDelete: Restrict)
+  discardedBy          User?                 @relation("QuoteRevisionDiscarder", fields: [discardedById], references: [id], onDelete: Restrict)
   discardedAt          DateTime?
   discardReason        String?
   /// Optimistic concurrency for autosave: a save naming an older value is refused, never merged.
-  lockVersion          Int                 @default(1)
+  lockVersion          Int                   @default(1)
   lines                QuoteLine[]
+  costing              QuoteRevisionCosting?
   events               QuoteEvent[]
   document             LeadDocument?
 
@@ -1198,6 +1258,25 @@ model QuoteEvent {
 /// Quotation masters per entity, versioned and insert-only: an edit or a confirmation inserts the
 /// next version of that kind; the highest version is current. Seeded as "unconfirmed" until the
 /// owner confirms each. Issued revisions name the versions they used (masterVersionIds).
+/// SPEC-0005-ADD-003: the internal cost and margin of a revision, frozen when it is submitted
+/// (replaced if it is returned and submitted again; never changed once the revision is issued).
+/// Admin and Super Admin only; never printed.
+model QuoteRevisionCosting {
+  quoteRevisionId Int           @id
+  entityId        Int
+  quoteRevision   QuoteRevision @relation(fields: [entityId, quoteRevisionId], references: [entityId, id], onDelete: Restrict)
+  currency        String
+  costing         Json
+  priceMinor      BigInt
+  costMinor       BigInt
+  marginMinor     BigInt
+  unknownLines    Int
+  frozenById      Int
+  frozenAt        DateTime      @default(now())
+
+  @@unique([entityId, quoteRevisionId])
+}
+
 model QuoteMasterVersion {
   id          Int      @id @default(autoincrement())
   entityId    Int

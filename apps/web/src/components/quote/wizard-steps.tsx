@@ -1,7 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Banknote, BookOpen, Boxes, Building2, Check, CheckCircle2, CircleSlash, ClipboardList, Cog, FileText,
-  Files, GitCompare, Layers, ListChecks, MapPin, Package, PencilRuler, Plus, Receipt, RotateCcw, ScrollText, Search, ShieldCheck, SlidersHorizontal,
+  Files, GitCompare, Layers, ListChecks, MapPin, Package, PencilRuler, Plus, Receipt, RotateCcw, ScrollText, ShieldCheck, SlidersHorizontal,
   Sparkles, Trash2, Undo2, UserRound, X, type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -10,12 +9,12 @@ import { REQUIREMENT_FORMS, REQUIREMENT_TYPE_LABELS } from "@testron/shared";
 import {
   DRAWING_PARTS, MATERIALS, PART_FORMATS, PART_NAMES, PART_PAGES, PLACE_OF_SUPPLY_LABELS, QUOTE_PAGE_TOGGLES, QUOTE_PART_TYPES,
   REQUIREMENT_OF_PART, SCOPE_PRESETS, SET_ROW, barrelPurposes, canApprove, chargesOf, drawExtruder, formatMinor, inputFields,
-  quoteAnnex, quoteModels, quotePagesInputFrom, quotePlace, quoteReview, quoteSignatories, quoteStateFromAnswers, applyHouseDefaults,
+  quoteAnnex, quoteModels, quotePagesInputFrom, quotePlace, quoteReview, catalogueReviewIssues, quoteSignatories, quoteStateFromAnswers, applyHouseDefaults,
   type DerivedLine, type DerivedPart, type PartState, type QuoteCharge, type QuoteDocContext, type QuotePages, type QuotePartType,
   type QuoteState, type Supply,
 } from "@testron/shared/quotation";
-import { searchProducts, type QuoteDetail } from "@/api/quotes";
-import { selectClass } from "@/components/company-fields";
+import type { QuoteDetail } from "@/api/quotes";
+import { selectClass, useMasterLabel } from "@/components/company-fields";
 import { CardTitle } from "@/components/company/card-title";
 import { Notice } from "@/components/page-chips";
 import { AnswerSummary } from "@/components/requirement-form/answer-summary";
@@ -25,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/format-date";
+import { CostMarginPanel, ProductLink, ProductPicker, QuoteCostingCard, productDisplay, useCanSeeCost, useLiveCosting } from "./catalogue-bits";
 import { PART_ICONS } from "./quote-meta";
 import { Flag, Segmented, Stat, StepHead, Tag, WField, textareaClass } from "./quote-ui";
 
@@ -500,6 +500,7 @@ const SRC_TAG: Record<string, "rule" | "tpl" | "man" | "form" | "opt"> = { rule:
 
 export function BomStep({ w }: { w: WizardCtx }) {
   const up = usePartUpdate(w);
+  const makeLabel = useMasterLabel("make");
   const D = w.D;
   const edit = (l: DerivedLine, field: "item" | "spec" | "moc" | "qty", value: string) =>
     up((x) => {
@@ -532,6 +533,18 @@ export function BomStep({ w }: { w: WizardCtx }) {
           {l.why}
           {edited && !w.readOnly ? <button type="button" className="inline-flex items-center gap-1 text-link-foreground hover:underline" onClick={() => up((x) => { delete x.e[l.key]; })}><Undo2 className="size-3" aria-hidden />Use generated values</button> : null}
           {l.old.length ? <span className="text-warning-foreground">Inputs have changed. The rule now gives: {l.old.map((o) => String(o[1])).join(", ")}</span> : null}
+          {l.sp === "T" ? (
+            <ProductLink
+              entityId={w.entityId}
+              currency={w.ctx.currency}
+              item={l.item}
+              linked={!!w.state.q[w.part]?.pl?.[l.key]}
+              text={w.state.q[w.part]?.pd?.[l.key]}
+              readOnly={w.readOnly}
+              onLink={(p) => up((x) => { (x.pl ??= {})[l.key] = p.id; (x.pd ??= {})[l.key] = productDisplay(p, makeLabel); })}
+              onUnlink={() => up((x) => { if (x.pl) delete x.pl[l.key]; if (x.pd) delete x.pd[l.key]; })}
+            />
+          ) : null}
         </p>
       </div>
     );
@@ -562,50 +575,36 @@ export function BomStep({ w }: { w: WizardCtx }) {
   );
 }
 
-/** The item catalogue (the Products list): adds a line, with its default rate in the quote currency. */
+/** The item catalogue (Catalogue → Products): adds a line linked to its product, with its default rate in the quote currency. */
 function ItemList({ w }: { w: WizardCtx }) {
   const up = usePartUpdate(w);
-  const [search, setSearch] = useState("");
+  const makeLabel = useMasterLabel("make");
   const [added, setAdded] = useState<number[]>([]);
-  const products = useQuery({ queryKey: ["quote-products", w.entityId, search], queryFn: ({ signal }) => searchProducts(w.entityId, search, signal), staleTime: 30_000 });
   const cur = w.ctx.currency;
   return (
     <Card>
       <CardTitle icon={Package}>Item list</CardTitle>
-      <p className="mt-1 text-label text-muted-foreground">Added items join the bill of materials under Additional items, with their default rate in {cur} when one is set.</p>
-      <div className="relative mt-3">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <Input type="search" aria-label="Search items" placeholder="Search items" className="pl-9" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <p className="mt-1 text-label text-muted-foreground">Added items join the bill of materials under Additional items, linked to their product, with their default rate in {cur} when one is set.</p>
+      <div className="mt-3">
+        <ProductPicker
+          entityId={w.entityId}
+          currency={cur}
+          actionLabel="Add"
+          picked={added}
+          onPick={(p) => {
+            const key = uid("cat-");
+            const rate = p.prices[cur];
+            up((x) => {
+              x.add.push({ key, item: p.description, spec: [p.code, p.source === "bought_in" ? [makeLabel(p.makeCode), p.model].filter(Boolean).join(" ") : ""].filter(Boolean).join(" · "), m: "none", moc: p.material || MATERIALS.none[0] || "Not applicable", qty: 1, unit: p.unit });
+              if (rate !== undefined) x.pr[key] = String(rate);
+              if (p.hsnCode) x.hs[key] = p.hsnCode;
+              (x.pl ??= {})[key] = p.id;
+              (x.pd ??= {})[key] = productDisplay(p, makeLabel);
+            });
+            setAdded([...added, p.id]);
+          }}
+        />
       </div>
-      <ul className="mt-2 max-h-72 divide-y divide-border overflow-y-auto" aria-label="Items">
-        {(products.data?.products ?? []).map((p) => {
-          const rate = p.prices[cur];
-          return (
-            <li key={p.id} className="flex items-center gap-3 py-2">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-table font-medium">{p.description}</p>
-                <p className="truncate text-label text-muted-foreground">{[p.code, p.material, p.hsnCode && `HSN ${p.hsnCode}`, rate !== undefined ? `${rate} ${cur} / ${p.unit}` : `No ${cur} rate`].filter(Boolean).join(" · ")}</p>
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  const key = uid("cat-");
-                  up((x) => {
-                    x.add.push({ key, item: p.description, spec: p.code, m: "none", moc: p.material || MATERIALS.none[0] || "Not applicable", qty: 1, unit: p.unit });
-                    if (rate !== undefined) x.pr[key] = String(rate);
-                    if (p.hsnCode) x.hs[key] = p.hsnCode;
-                  });
-                  setAdded([...added, p.id]);
-                }}
-              >
-                {added.includes(p.id) ? <><Check aria-hidden />Added</> : <><Plus aria-hidden />Add</>}
-              </Button>
-            </li>
-          );
-        })}
-        {products.data && !products.data.products.length ? <li className="py-3 text-table text-muted-foreground">No matching item.</li> : null}
-      </ul>
     </Card>
   );
 }
@@ -826,8 +825,19 @@ export function PriceStep({ w }: { w: WizardCtx }) {
         ))}
         <Totals w={w} />
       </Card>
+      <LiveCosting w={w} />
     </div>
   );
+}
+
+/** SPEC-0005-ADD-003: internal cost and margin while pricing (Admin and Super Admin only). */
+function LiveCosting({ w }: { w: WizardCtx }) {
+  const canSee = useCanSeeCost();
+  const frozen = !!w.quote.open && w.quote.open.status !== "draft";
+  const costing = useLiveCosting(w.entityId, w.state, w.built, canSee && !frozen);
+  if (canSee && frozen && w.quote.open) return <QuoteCostingCard entityId={w.entityId} quoteId={w.quote.id} revisionId={w.quote.open.id} />;
+  if (!costing) return null;
+  return <CostMarginPanel costing={costing} note="Worked out from the linked products while you edit. It is frozen when the quotation is submitted. Link BOM lines to products to cost them." />;
 }
 
 function Totals({ w }: { w: WizardCtx }) {
@@ -893,13 +903,17 @@ export function TermsStep({ w }: { w: WizardCtx }) {
 // ---------------------------------------------------------------- 11. Review
 
 export function ReviewStep({ w }: { w: WizardCtx }) {
-  const issues = quoteReview(w.ctx, w.state, w.built);
+  // Linked products are looked up for everyone (an Unconfirmed one blocks approval); costs only reach Admins.
+  const costing = useLiveCosting(w.entityId, w.state, w.built, true);
+  const canSeeCost = useCanSeeCost();
+  const issues = [...quoteReview(w.ctx, w.state, w.built), ...(costing ? catalogueReviewIssues(costing) : [])];
   const blocking = issues.filter((i) => i.blocking);
   const warnings = issues.filter((i) => !i.blocking);
   const reviewed = parts(w.state).every((p) => w.state.q[p]?.ok);
   return (
     <div className="flex flex-col gap-4">
       <StepHead icon={ShieldCheck} title="Review">These checks run again on the server before the quotation can be approved.</StepHead>
+      {canSeeCost && w.quote.open && w.quote.open.status !== "draft" ? <QuoteCostingCard entityId={w.entityId} quoteId={w.quote.id} revisionId={w.quote.open.id} /> : null}
       <Card>
         <CardTitle icon={canApprove(issues) ? CheckCircle2 : AlertTriangle}>{blocking.length ? `${blocking.length} to do before approval` : "Ready for approval"}</CardTitle>
         <ul className="mt-3 flex flex-col gap-2">

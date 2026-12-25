@@ -145,3 +145,16 @@ erDiagram
     Quote ||--o{ QuoteEvent : quote
     QuoteRevision |o--o{ QuoteEvent : quoteRevision
     User ||--o{ QuoteEvent : actor
+    QuoteRevisionCosting {
+        Int quoteRevisionId PK
+        Int entityId
+        String currency
+        Json costing
+        BigInt priceMinor
+        BigInt costMinor
+        BigInt marginMinor
+        Int unknownLines
+        Int frozenById
+        DateTime frozenAt
+    }
+    QuoteRevision ||--o| QuoteRevisionCosting : quoteRevision

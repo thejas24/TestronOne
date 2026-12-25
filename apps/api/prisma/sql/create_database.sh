@@ -172,7 +172,15 @@ run_acceptance_checks() {
     "QuoteMasterVersion_check_values" \
     "LeadDocument_quotation_insert_check" \
     "LeadDocument_quotation_reject_update" \
-    "LeadDocument_quotation_reject_delete"; do
+    "LeadDocument_quotation_reject_delete" \
+    "ProductCostAudit_reject_update" \
+    "ProductCostAudit_reject_delete" \
+    "ProductCostAudit_reject_replace" \
+    "QuoteRevisionCosting_insert_check" \
+    "QuoteRevisionCosting_reject_update" \
+    "QuoteRevisionCosting_delete_check" \
+    "ProductFieldDefinition_reject_delete" \
+    "ProductFieldDefinition_key_fixed"; do
     sqlite3 "${SQLITE_RO[@]}" "$TARGET" "SELECT name FROM sqlite_master WHERE type='trigger' AND name='$required_trigger';" | grep -q "$required_trigger" \
       || fail "required trigger '$required_trigger' is missing."
   done

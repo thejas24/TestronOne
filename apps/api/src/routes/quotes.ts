@@ -41,6 +41,7 @@ import {
   sha256Hex,
   validUntilOf,
 } from "../lib/quoteWorkflow.js";
+import { freezeCosting } from "../lib/quoteCosting.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireEntity } from "../middleware/requireEntity.js";
 import { requireFreshPassword } from "../middleware/requireFreshPassword.js";
@@ -567,11 +568,14 @@ quotesRouter.post("/:id/submit", async (req, res) => {
       throw new ReviewBlockedError("Nothing has changed since the last issued revision. Submit anyway?", [], "no_changes");
     }
     const now = new Date();
+    // SPEC-0005-ADD-003: a costing frozen at an earlier submit (then returned) is replaced.
+    await tx.quoteRevisionCosting.deleteMany({ where: { quoteRevisionId: open.id } });
     const saved = await tx.quoteRevision.updateMany({
       where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion },
       data: { status: "awaiting_approval", submittedById: user.id, submittedAt: now, lockVersion: { increment: 1 } },
     });
     if (saved.count === 0) throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
+    await freezeCosting(tx, open, evaluated.costing, user.id);
     await tx.quote.update({ where: { id: quote.id }, data: { updatedAt: now } });
     await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: open.id, type: "submitted", actorId: user.id, data: { totalMinor: evaluated.built.offer.totalMinor, currency: evaluated.built.offer.currency } } });
     await recordActivity({ leadId: lead.id, type: "note", summary: `Quotation Rev ${open.revision} submitted for approval.`, actorId: user.id }, tx);
@@ -880,4 +884,45 @@ quotesRouter.get("/:id/revisions/:revisionId", async (req, res) => {
       document: r.document,
     },
   });
+});
+
+// ------------------------------------------------------------------------------------------------
+// SPEC-0005-ADD-003 (CHG-000068): the internal cost and margin. Admin and Super Admin only.
+
+/**
+ * The cost and margin of a revision: worked out now from the catalogue while it is a draft;
+ * the copy frozen at submit once it is waiting for approval or issued. Never printed.
+ */
+quotesRouter.get("/:id/costing", async (req, res) => {
+  const id = parseLeadId(String(req.params.id));
+  const revisionId = req.query.revisionId === undefined ? null : parseLeadId(String(req.query.revisionId));
+  if (id === null || (req.query.revisionId !== undefined && revisionId === null)) {
+    res.status(400).json({ error: "Invalid quotation" });
+    return;
+  }
+  const user = actor(res);
+  if (!isApprover(user)) {
+    res.status(403).json({ error: "Only an Admin or Super Admin can see costs." });
+    return;
+  }
+  const quote = await prisma.quote.findFirst({ where: { id, entityId: activeEntityId(res) }, include: { lead: { select: { id: true, entityId: true, ownerId: true } } } });
+  if (!quote || !canAccessLead(user, quote.lead, activeEntityId(res))) {
+    res.status(404).json({ error: "Quotation not found" });
+    return;
+  }
+  const revision = revisionId
+    ? await prisma.quoteRevision.findFirst({ where: { id: revisionId, quoteId: quote.id, entityId: quote.entityId } })
+    : await prisma.quoteRevision.findFirst({ where: { quoteId: quote.id, entityId: quote.entityId, status: { in: ["draft", "awaiting_approval", "issued"] } }, orderBy: { revision: "desc" } });
+  if (!revision) {
+    res.status(404).json({ error: "Revision not found" });
+    return;
+  }
+  res.setHeader("Cache-Control", "no-store");
+  if (revision.status === "draft") {
+    const evaluated = await prisma.$transaction((tx) => evaluateRevision(tx, quote, revision, { draft: true }));
+    res.json({ revisionId: revision.id, frozen: false, frozenAt: null, costing: evaluated.costing });
+    return;
+  }
+  const frozen = await prisma.quoteRevisionCosting.findUnique({ where: { quoteRevisionId: revision.id } });
+  res.json({ revisionId: revision.id, frozen: true, frozenAt: frozen?.frozenAt.toISOString() ?? null, costing: frozen?.costing ?? null });
 });

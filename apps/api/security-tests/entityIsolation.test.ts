@@ -1658,7 +1658,7 @@ describe("16. Sprint 0.2E.4 — cross-module integration verification (normal bu
       const backInUae = await agent.get("/api/products").query({ search: "SECTEST-0.2E.4", entityId: await currentEntityId(agent) });
       expect(backInUae.body.products.map((p: { code: string }) => p.code)).toContain("SECTEST-0.2E.4");
     } finally {
-      await prisma.product.delete({ where: { id: productId } });
+      await prisma.product.update({ where: { id: productId }, data: { active: false, code: `retired-${productId}-${Date.now()}` } }); // audited products are retired, never deleted (CHG-000068)
     }
   });
 
@@ -2236,6 +2236,8 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
           code: `SEC-FINAL-${Date.now()}`,
           description: "Security-test final-verification product fixture.",
           prices: { INR: 100 },
+          costs: {},
+          customValues: {},
         },
       });
 
@@ -2346,7 +2348,7 @@ describe("17. CRM-P0-SEC — request-bound entity context (REQ-SEC-01/02/03, ind
         const unchanged = await prisma.product.findUniqueOrThrow({ where: { id: productId } });
         expect(unchanged.description).toBe("UAE-only fixture");
       } finally {
-        await prisma.product.delete({ where: { id: productId } });
+        await prisma.product.update({ where: { id: productId }, data: { active: false, code: `retired-${productId}-${Date.now()}` } }); // audited products are retired, never deleted (CHG-000068)
       }
     });
   });
@@ -6572,5 +6574,149 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     const a = await pick(plain.id), b = await pick(id);
     expect(b).toEqual(a);
     expect(b.total).toBeGreaterThan(1);
+  }, 120_000);
+
+  // SPEC-0012-ADD-002 / SPEC-0005-ADD-003 (CHG-000068): the product catalogue and the internal costing.
+  async function makeCode() {
+    const code = `${tag.toLowerCase()}_make`;
+    if (!(await prisma.masterList.findFirst({ where: { category: "make", code, entityId: null } }))) {
+      await prisma.masterList.create({ data: { category: "make", code, label: `${tag} Make`, entityId: null } });
+    }
+    return code;
+  }
+
+  it("products: costs reach only Admins; Sales cannot manage; entity isolation; make, fields, audit and copy rules", async () => {
+    const make = await makeCode();
+    const code = `${tag}-P1`;
+    expect((await call("salesUae", "post", "/api/products", { code, description: "Sales may not", prices: { AED: 10 } })).status).toBe(403);
+    const created = await call("adminUae", "post", "/api/products", { code, description: "Bearing 6205", prices: { AED: 150 }, costs: { AED: 90 }, source: "bought_in", makeCode: make, model: "6205-2RS" });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const pid = created.body.product.id as number;
+    expect(created.body.product).toMatchObject({ source: "bought_in", makeCode: make, model: "6205-2RS", costs: { AED: 90 }, confirmed: false });
+    // A bought-in product needs a make from the list.
+    expect((await call("adminUae", "post", "/api/products", { code: `${tag}-P2`, description: "x", prices: {}, source: "bought_in" })).body.field).toBe("makeCode");
+    expect((await call("adminUae", "post", "/api/products", { code: `${tag}-P2`, description: "x", prices: {}, source: "bought_in", makeCode: "no_such_make" })).status).toBe(400);
+    // Sales searches the catalogue without costs, and is refused everything else.
+    const found = await call("salesUae", "get", `/api/products?search=${encodeURIComponent(code)}`);
+    expect(found.status).toBe(200);
+    expect(found.body.products).toHaveLength(1);
+    expect(found.body.products[0]).not.toHaveProperty("costs");
+    expect(JSON.stringify(found.body)).not.toContain("costs");
+    expect((await call("salesUae", "get", `/api/products?ids=${pid}`)).body.products[0]).not.toHaveProperty("costs");
+    for (const [method, path, body] of [["get", "/api/products/manage"], ["get", `/api/products/${pid}/history`], ["get", "/api/products/export"], ["post", "/api/products/import", { csv: "code,description\nX,Y", apply: false }], ["patch", `/api/products/${pid}`, { costs: { AED: 1 } }], ["delete", `/api/products/${pid}`]] as const) {
+      expect((await call("salesUae", method, path, body as Record<string, unknown> | undefined)).status, `${method} ${path}`).toBe(403);
+    }
+    expect((await call("adminUae", "get", `/api/products?search=${encodeURIComponent(code)}`)).body.products[0].costs).toEqual({ AED: 90 });
+    // Another entity: the product is not found there, and an Admin without India is refused.
+    expect((await call("adminIndia", "patch", `/api/products/${pid}`, { costs: { INR: 1 } }, "india")).status).toBe(404);
+    expect((await call("adminIndia", "get", `/api/products/${pid}/history`, undefined, "india")).status).toBe(404);
+    expect((await call("adminUae", "get", "/api/products/manage", undefined, "india")).status).toBe(403);
+    // Cost changes are audited, and the audit is insert-only.
+    expect((await call("adminUae", "patch", `/api/products/${pid}`, { costs: { AED: 95 } })).status).toBe(200);
+    expect((await call("adminUae", "patch", `/api/products/${pid}`, { description: "Bearing 6205 2RS" })).status).toBe(200);
+    const audits = await prisma.productCostAudit.findMany({ where: { productId: pid }, orderBy: { id: "asc" } });
+    expect(audits).toHaveLength(2);
+    expect(audits[1]).toMatchObject({ costsBefore: { AED: 90 }, costsAfter: { AED: 95 }, changedById: ctx.userIds.adminUae });
+    await expect(prisma.productCostAudit.update({ where: { id: audits[0]!.id }, data: { costsAfter: {} } })).rejects.toThrow();
+    await expect(prisma.productCostAudit.delete({ where: { id: audits[0]!.id } })).rejects.toThrow();
+    const history = await call("adminUae", "get", `/api/products/${pid}/history`);
+    expect(history.body.history[0]).toMatchObject({ costsAfter: { AED: 95 } });
+    // Product fields: Super Admin only; values checked; a field is never deleted and its key never changes.
+    expect((await call("adminUae", "post", "/api/products/fields", { label: "Grade", type: "text" })).status).toBe(403);
+    const field = await call("superAdmin", "post", "/api/products/fields", { label: `Grade ${tag}`, type: "dropdown", options: ["A", "B"], required: true });
+    expect(field.status, JSON.stringify(field.body)).toBe(201);
+    const key = field.body.field.key as string;
+    expect((await call("adminUae", "patch", `/api/products/${pid}`, { customValues: { [key]: "C" } })).body.field).toBe(`customValues.${key}`);
+    expect((await call("adminUae", "patch", `/api/products/${pid}`, { customValues: { not_a_field: "x" } })).status).toBe(400);
+    expect((await call("adminUae", "patch", `/api/products/${pid}`, { customValues: { [key]: "B" } })).body.product.customValues[key]).toBe("B");
+    await expect(prisma.productFieldDefinition.delete({ where: { id: field.body.field.id } })).rejects.toThrow();
+    await expect(prisma.productFieldDefinition.update({ where: { id: field.body.field.id }, data: { key: "other" } })).rejects.toThrow();
+    // Removing the field keeps the value; the field no longer blocks saves.
+    expect((await call("superAdmin", "patch", `/api/products/fields/${field.body.field.id}`, { active: false })).status).toBe(200);
+    expect((await call("adminUae", "patch", `/api/products/${pid}`, { customValues: {} })).body.product.customValues[key]).toBe("B");
+    // Copy to the other entity: Super Admin only, once, Unconfirmed there.
+    expect((await call("adminUae", "post", `/api/products/${pid}/copy`, { targetEntityId: ctx.entityIds.india })).status).toBe(403);
+    const copied = await call("superAdmin", "post", `/api/products/${pid}/copy`, { targetEntityId: ctx.entityIds.india });
+    expect(copied.status, JSON.stringify(copied.body)).toBe(201);
+    expect(copied.body.product).toMatchObject({ entityId: ctx.entityIds.india, code: `${code}`, confirmed: false, costs: { AED: 95 } });
+    expect((await call("superAdmin", "post", `/api/products/${pid}/copy`, { targetEntityId: ctx.entityIds.india })).status).toBe(409);
+    // Deactivated: out of the search, still found by id for old quotations.
+    expect((await call("adminUae", "delete", `/api/products/${pid}`)).status).toBe(200);
+    expect((await call("salesUae", "get", `/api/products?search=${encodeURIComponent(code)}`)).body.products).toHaveLength(0);
+    expect((await call("salesUae", "get", `/api/products?ids=${pid}`)).body.products).toHaveLength(1);
+  }, 120_000);
+
+  it("CSV import previews, then applies every row or none", async () => {
+    const make = await makeCode();
+    const good = `code,description,source,make,model,price_AED,cost_AED\n${tag}-C1,Coupling,bought_in,${tag} Make,K-100,200,120\n${tag}-C2,Base frame,in_house,,,5000,3100\n`;
+    const preview = await call("adminUae", "post", "/api/products/import", { csv: good, apply: false });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body).toMatchObject({ failed: 0, applied: false });
+    expect(await prisma.product.count({ where: { code: { in: [`${tag}-C1`, `${tag}-C2`] } } })).toBe(0);
+    const bad = good + `${tag}-C3,Bad row,bought_in,Unknown make,,abc,\n`;
+    const refused = await call("adminUae", "post", "/api/products/import", { csv: bad, apply: true });
+    expect(refused.status).toBe(400);
+    expect(refused.body.failed).toBe(1);
+    expect(await prisma.product.count({ where: { code: { startsWith: `${tag}-C` } } })).toBe(0);
+    const applied = await call("adminUae", "post", "/api/products/import", { csv: good, apply: true });
+    expect(applied.body).toMatchObject({ applied: true, failed: 0 });
+    const c1 = await prisma.product.findFirstOrThrow({ where: { entityId: ctx.entityIds.uae, code: `${tag}-C1` } });
+    expect(c1).toMatchObject({ source: "bought_in", makeCode: make, model: "K-100", costs: { AED: 120 }, prices: { AED: 200 } });
+    expect(await prisma.productCostAudit.count({ where: { productId: c1.id } })).toBe(1);
+    // Run again: unchanged.
+    expect((await call("adminUae", "post", "/api/products/import", { csv: good, apply: false })).body.rows.map((r: { action: string }) => r.action)).toEqual(["unchanged", "unchanged"]);
+  }, 60_000);
+
+  it("costing: worked out by the server from linked products, frozen at submit, never for Sales; an Unconfirmed product blocks it", async () => {
+    await makeEntityApprovable();
+    const product = await call("adminUae", "post", "/api/products", { code: `${tag}-K1`, description: "Gear pump", prices: { AED: 4000 }, costs: { AED: 1000 }, source: "in_house" });
+    expect(product.status).toBe(201);
+    const pid = product.body.product.id as number;
+    const l = await readyLead("salesUae");
+    const created = await start("salesUae", l.id);
+    const id = created.body.quote.id as number;
+    await priceDraft("salesUae", id);
+    // Link a catalogue line (and try to slip a cost in: the server ignores anything the browser says about cost).
+    const detail = await call("salesUae", "get", `/api/quotes/${id}`);
+    const open = detail.body.quote.open as { state: { q: Record<string, { add: object[]; pl?: Record<string, number>; costs?: unknown }> }; lockVersion: number };
+    const part = Object.values(open.state.q)[0]!;
+    part.add.push({ key: "cat-sec", item: "Gear pump", spec: "K1", m: "none", moc: "Not applicable", qty: 2, unit: "no." });
+    part.pl = { "cat-sec": pid };
+    part.costs = { AED: 1 };
+    const saved = await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: open.lockVersion, state: open.state });
+    expect(saved.status).toBe(200);
+    // Sales never sees costing; another entity cannot reach it; the Admin sees the live draft costing.
+    expect((await call("salesUae", "get", `/api/quotes/${id}/costing`)).status).toBe(403);
+    expect((await call("adminIndia", "get", `/api/quotes/${id}/costing`, undefined, "india")).status).toBe(404);
+    const live = await call("adminUae", "get", `/api/quotes/${id}/costing`);
+    expect(live.status).toBe(200);
+    expect(live.body).toMatchObject({ frozen: false });
+    expect(live.body.costing.total.costMinor).toBe(200_000);
+    // Unconfirmed product: submit refused.
+    const refused = await call("salesUae", "post", `/api/quotes/${id}/submit`, { lockVersion: saved.body.revision.lockVersion });
+    expect(refused.status).toBe(409);
+    expect((refused.body.issues as Array<{ code: string }>).map((i) => i.code)).toContain("product_unconfirmed");
+    expect((await call("adminUae", "patch", `/api/products/${pid}`, { confirmed: true })).status).toBe(200);
+    expect((await call("salesUae", "post", `/api/quotes/${id}/submit`, { lockVersion: saved.body.revision.lockVersion })).status).toBe(200);
+    const frozen = await prisma.quoteRevisionCosting.findUniqueOrThrow({ where: { quoteRevisionId: created.body.revision.id } });
+    expect(frozen).toMatchObject({ currency: "AED", costMinor: 200_000n, frozenById: ctx.userIds.salesUae });
+    expect(frozen.marginMinor).toBe(frozen.priceMinor - frozen.costMinor);
+    expect(frozen.priceMinor).toBeGreaterThan(0n);
+    // A later cost change does not touch the frozen costing.
+    expect((await call("adminUae", "patch", `/api/products/${pid}`, { costs: { AED: 5000 } })).status).toBe(200);
+    const after = await call("adminUae", "get", `/api/quotes/${id}/costing`);
+    expect(after.body).toMatchObject({ frozen: true });
+    expect(after.body.costing.total.costMinor).toBe(200_000);
+    // Approve: the costing stays and can never be changed or removed.
+    expect((await approve("adminUae", id)).status).toBe(200);
+    await expect(prisma.quoteRevisionCosting.update({ where: { quoteRevisionId: frozen.quoteRevisionId }, data: { unknownLines: 99 } })).rejects.toThrow();
+    await expect(prisma.quoteRevisionCosting.delete({ where: { quoteRevisionId: frozen.quoteRevisionId } })).rejects.toThrow();
+    // Costing can only be written for a revision that is being submitted.
+    const other = await readyLead("salesUae");
+    const draft = await start("salesUae", other.id);
+    await expect(prisma.quoteRevisionCosting.create({ data: { quoteRevisionId: draft.body.revision.id, entityId: ctx.entityIds.uae, currency: "AED", costing: {}, priceMinor: 0n, costMinor: 0n, marginMinor: 0n, unknownLines: 0, frozenById: ctx.userIds.salesUae } })).rejects.toThrow();
+    // The PDF of the issued revision never carries the cost.
+    const issued = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: created.body.revision.id } });
+    expect(JSON.stringify(issued.snapshot)).not.toContain("200000");
   }, 120_000);
 });

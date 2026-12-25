@@ -9,3 +9,31 @@ erDiagram
         String unit
     }
     Entity ||--o{ Product : entity
+    ProductFieldDefinition {
+        Int id PK
+        Int entityId
+        String key
+        String label
+        String type
+        Json options
+        Boolean required
+        Boolean showInWizard
+        Int position
+        Boolean active
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    Entity ||--o{ ProductFieldDefinition : entity
+    ProductCostAudit {
+        Int id PK
+        Int entityId
+        Int productId
+        Int changedById
+        Json costsBefore
+        Json costsAfter
+        Json pricesBefore
+        Json pricesAfter
+        DateTime createdAt
+    }
+    Product ||--o{ ProductCostAudit : product
+    User ||--o{ ProductCostAudit : changedBy

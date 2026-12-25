@@ -15,8 +15,8 @@ export function usePermissions() {
   return {
     hasModule,
     /** A nav item with `roles` is shown by role alone (SPEC-0019-ADD-001: Masters is admin tier). */
-    canSee: (item: { module: AppModule; roles?: readonly Role[] }) =>
-      item.roles ? (user ? item.roles.includes(user.role) : false) : hasModule(item.module),
+    canSee: (item: { module: AppModule; roles?: readonly Role[]; rolesAndModule?: boolean }) =>
+      item.roles ? (user ? item.roles.includes(user.role) && (!item.rolesAndModule || hasModule(item.module)) : false) : hasModule(item.module),
     isSuperAdmin: user?.role === "super_admin",
     role: user?.role,
   };

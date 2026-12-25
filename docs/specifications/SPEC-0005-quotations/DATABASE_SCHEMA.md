@@ -129,6 +129,8 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 
 None declared.
 
+- costing → QuoteRevisionCosting? (SPEC-0005-TBL-008) 
+
 ## SPEC-0005-TBL-002 · QuotationLineItem
 
 |Column ID|Name|Type|Attributes|
@@ -183,3 +185,24 @@ None declared.
 
 - Constraint: @@unique([quotationId, revision])
 ## SPEC-0005-TBL-004 · Quote
+
+## SPEC-0005-TBL-008 · QuoteRevisionCosting
+
+|Column ID|Name|Type|Attributes|
+|---|---|---|---|
+|SPEC-0005-TBL-008-COL-001|quoteRevisionId|Int|@id|
+|SPEC-0005-TBL-008-COL-002|entityId|Int||
+|SPEC-0005-TBL-008-COL-003|currency|String||
+|SPEC-0005-TBL-008-COL-004|costing|Json||
+|SPEC-0005-TBL-008-COL-005|priceMinor|BigInt||
+|SPEC-0005-TBL-008-COL-006|costMinor|BigInt||
+|SPEC-0005-TBL-008-COL-007|marginMinor|BigInt||
+|SPEC-0005-TBL-008-COL-008|unknownLines|Int||
+|SPEC-0005-TBL-008-COL-009|frozenById|Int||
+|SPEC-0005-TBL-008-COL-010|frozenAt|DateTime|@default(now())|
+
+### Relations and model constraints
+
+- SPEC-0005-REL-019 quoteRevision → QuoteRevision (SPEC-0005-TBL-005) @relation(fields: [entityId, quoteRevisionId], references: [entityId, id], onDelete: Restrict)
+
+- Constraint: @@unique([entityId, quoteRevisionId])

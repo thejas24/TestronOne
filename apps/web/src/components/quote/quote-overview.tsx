@@ -13,6 +13,7 @@ import { formatDate, formatDateTime } from "@/lib/format-date";
 import { OutcomeDialog, SentDialog } from "./quote-actions";
 import { QUOTE_STATUS } from "./quote-meta";
 import { Stat } from "./quote-ui";
+import { QuoteCostingCard } from "./catalogue-bits";
 
 /** SPEC-0005-ADD-002 Phase 5: an issued quotation: the valid offer, the customer's answer, every revision. */
 
@@ -77,6 +78,7 @@ export function QuoteOverview({ entityId, quote, onRequote }: { entityId: number
           ) : null}
         </Card>
       ) : null}
+      {issued ? <QuoteCostingCard entityId={entityId} quoteId={quote.id} revisionId={issued.id} /> : null}
       <RevisionsCard entityId={entityId} quote={quote} />
       <HistoryCard quote={quote} />
       {sending ? <SentDialog entityId={entityId} quote={quote} onClose={() => setSending(false)} /> : null}
