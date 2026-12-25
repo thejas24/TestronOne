@@ -9,6 +9,7 @@ import {
   validateMasterContent,
   type MasterContent,
   type QuoteMasterKind,
+  RETIRED_QUOTE_MASTER_KINDS,
 } from "@testron/shared/quotation";
 import { fieldError } from "../lib/http.js";
 import { authorizeGlobalMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
@@ -154,6 +155,10 @@ quoteMastersRouter.put("/:entityId/:kind", superAdmin, async (req, res) => {
   if (!entity) return;
   const kind = kindOf(req, res);
   if (!kind) return;
+  if (RETIRED_QUOTE_MASTER_KINDS.includes(kind)) {
+    res.status(409).json({ error: "This master moved to the Catalogue. Edit machine models and makes there." });
+    return;
+  }
   const parsed = saveSchema.safeParse(req.body);
   if (!parsed.success) {
     fieldError(res, String(parsed.error.issues[0]?.path[0] ?? "content"), "Invalid master");
@@ -178,6 +183,10 @@ quoteMastersRouter.post("/:entityId/:kind/confirm", superAdmin, async (req, res)
   if (!entity) return;
   const kind = kindOf(req, res);
   if (!kind) return;
+  if (RETIRED_QUOTE_MASTER_KINDS.includes(kind)) {
+    res.status(409).json({ error: "This master moved to the Catalogue. Edit machine models and makes there." });
+    return;
+  }
   const parsed = confirmSchema.safeParse(req.body);
   if (!parsed.success) {
     fieldError(res, "expectedVersion", "Reload and try again.");

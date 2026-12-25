@@ -60,3 +60,49 @@ export async function freezeCosting(tx: Prisma.TransactionClient, revision: { id
     },
   });
 }
+
+/**
+ * SPEC-0005-ADD-003: on every draft save the server, not the browser, writes the make and assembly
+ * of each catalogue-linked line (from the entity's own products), and drops a machine model that
+ * is not the entity's. What the browser sent for them is ignored. Submit freezes the result.
+ */
+export async function fillCatalogueLines(tx: Prisma.TransactionClient, entityId: number, state: QuoteState): Promise<QuoteState> {
+  const ids = linkedProductIds(productLinksOf(state));
+  const rows = ids.length ? await tx.product.findMany({ where: { entityId, id: { in: ids } }, select: { id: true, source: true, makeCode: true, model: true, assembly: true } }) : [];
+  const products = new Map(rows.map((r) => [r.id, r]));
+  const labels = new Map((await tx.masterList.findMany({ where: { category: "make", entityId: null }, select: { code: true, label: true } })).map((m) => [m.code, m.label]));
+  const q = { ...state.q };
+  for (const type of QUOTE_PART_TYPES) {
+    const part = q[type];
+    if (!part || !Array.isArray(part.add)) continue;
+    const add = part.add.map((line) => {
+      const { mk: _mk, as: _as, ...rest } = line;
+      const id = part.pl?.[line.key];
+      const p = typeof id === "number" ? products.get(id) : undefined;
+      if (!p) return rest;
+      const make = p.source === "bought_in" ? [p.makeCode ? labels.get(p.makeCode) ?? p.makeCode : "", p.model].filter(Boolean).join(" ") : undefined;
+      return { ...rest, ...(make !== undefined ? { mk: make } : {}), ...(p.assembly ? { as: p.assembly } : {}) };
+    });
+    let mm = part.mm ?? null;
+    if (mm && !(Number.isInteger(mm.id) && (await tx.machineModel.findFirst({ where: { id: mm.id, entityId }, select: { id: true } })))) mm = null;
+    q[type] = { ...part, add, mm };
+  }
+  return { ...state, q };
+}
+
+/** Review checks of the catalogue: Unconfirmed or unknown machine models, and bought-in lines with no make. */
+export async function modelReviewIssues(tx: Prisma.TransactionClient, entityId: number, state: QuoteState, costing: QuoteCosting) {
+  const issues: Array<{ code: string; message: string; blocking: boolean; part?: (typeof QUOTE_PART_TYPES)[number] }> = [];
+  for (const type of QUOTE_PART_TYPES) {
+    const mm = state.q[type]?.mm;
+    if (!mm) continue;
+    const model = Number.isInteger(mm.id) ? await tx.machineModel.findFirst({ where: { id: mm.id, entityId }, select: { confirmed: true, name: true } }) : null;
+    if (!model) issues.push({ code: "model_unknown", part: type, blocking: true, message: `The machine model ${mm.name} is not in this entity's catalogue. Choose another model.` });
+    else if (!model.confirmed) issues.push({ code: "model_unconfirmed", part: type, blocking: true, message: `Confirm machine model ${model.name} in Catalogue → Machine Models before this quotation is approved.` });
+  }
+  for (const part of costing.parts) {
+    const items = [...new Set(part.lines.filter((l) => l.source === "bought_in" && !l.make.trim()).map((l) => l.item))];
+    if (items.length) issues.push({ code: "bought_in_no_make", part: part.type, blocking: true, message: `Give a make to the bought-in ${items.length === 1 ? "line" : "lines"} ${items.join(", ")}: the make table would have a gap.` });
+  }
+  return issues;
+}

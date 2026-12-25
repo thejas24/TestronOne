@@ -37,3 +37,50 @@ erDiagram
     }
     Product ||--o{ ProductCostAudit : product
     User ||--o{ ProductCostAudit : changedBy
+    MachineModel {
+        Int id PK
+        Int entityId
+        String code
+        String name
+        String description
+        Json industryCodes
+        String summary
+        String spec
+        Boolean confirmed
+        Boolean active
+        Int version
+        Int updatedById
+        DateTime createdAt
+        DateTime updatedAt
+    }
+    Entity ||--o{ MachineModel : entity
+    User ||--o{ MachineModel : updatedBy
+    MachineModelLine {
+        Int id PK
+        Int entityId
+        Int modelId
+        Int position
+        String grp
+        Int productId
+        String item
+        String spec
+        String qty
+        String unit
+        Boolean optional
+        String note
+    }
+    MachineModel ||--o{ MachineModelLine : model
+    Product |o--o{ MachineModelLine : product
+    MachineModelAudit {
+        Int id PK
+        Int entityId
+        Int modelId
+        Int version
+        String action
+        Int changedById
+        Json before
+        Json after
+        DateTime createdAt
+    }
+    MachineModel ||--o{ MachineModelAudit : model
+    User ||--o{ MachineModelAudit : changedBy

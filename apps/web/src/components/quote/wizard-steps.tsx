@@ -25,6 +25,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/lib/cn";
 import { formatDate } from "@/lib/format-date";
 import { CostMarginPanel, ProductLink, ProductPicker, QuoteCostingCard, productDisplay, useCanSeeCost, useLiveCosting } from "./catalogue-bits";
+import { changedFromModel, ModelBomPanel, ModelChooser, useModelDiff } from "./model-bits";
 import { PART_ICONS } from "./quote-meta";
 import { Flag, Segmented, Stat, StepHead, Tag, WField, textareaClass } from "./quote-ui";
 
@@ -294,8 +295,9 @@ export function InputsStep({ w }: { w: WizardCtx }) {
       {w.part === "machine" ? (
         <Card>
           <CardTitle icon={Cog}>Machine model</CardTitle>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <WField id="q-model" label="Model" tag="master" hint={models.length ? "The subject, the summary row and the specification sheet all use this model." : "Add machine models in Masters → Quotations."}>
+          <div className="mt-3"><ModelChooser w={w} /></div>
+          {q.mm ? null : <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <WField id="q-model" label="Model" tag="master" hint={models.length ? "Older model list (Masters → Quotations): the subject, the summary row and the specification sheet use it when no catalogue model is chosen." : "Choose a catalogue model above."}>
               <select id="q-model" className={selectClass} disabled={w.readOnly} value={w.state.doc?.models?.machine ?? ""} onChange={(e) => w.update((s) => { s.doc ??= {}; s.doc.models = { ...s.doc.models, machine: e.target.value || undefined }; })}>
                 <option value="">Choose…</option>
                 {models.map((m) => <option key={m.name} value={m.name}>{m.name}</option>)}
@@ -304,7 +306,7 @@ export function InputsStep({ w }: { w: WizardCtx }) {
             <div className="flex flex-col justify-end text-table text-muted-foreground">
               Inputs work out Ø{String(D.g.x.d ?? "–")} mm, L/D {String(D.g.x.ld ?? "–")}, {String(D.g.x.mot ?? "–")} kW.
             </div>
-          </div>
+          </div>}
           {mismatch ? <div className="mt-3"><Flag icon={AlertTriangle}>{mismatch.message}</Flag></div> : null}
         </Card>
       ) : null}
@@ -502,6 +504,7 @@ export function BomStep({ w }: { w: WizardCtx }) {
   const up = usePartUpdate(w);
   const makeLabel = useMasterLabel("make");
   const D = w.D;
+  const { live, diff } = useModelDiff(w);
   const edit = (l: DerivedLine, field: "item" | "spec" | "moc" | "qty", value: string) =>
     up((x) => {
       const gen = D.g.L.find((g) => g.key === l.key);
@@ -533,6 +536,7 @@ export function BomStep({ w }: { w: WizardCtx }) {
           {l.why}
           {edited && !w.readOnly ? <button type="button" className="inline-flex items-center gap-1 text-link-foreground hover:underline" onClick={() => up((x) => { delete x.e[l.key]; })}><Undo2 className="size-3" aria-hidden />Use generated values</button> : null}
           {l.old.length ? <span className="text-warning-foreground">Inputs have changed. The rule now gives: {l.old.map((o) => String(o[1])).join(", ")}</span> : null}
+          {changedFromModel(diff, l.key) ? <span className="inline-flex items-center gap-1 rounded-full bg-warning-surface px-2 py-0.5 text-warning-foreground"><Cog className="size-3" aria-hidden />{changedFromModel(diff, l.key)}</span> : null}
           {l.sp === "T" ? (
             <ProductLink
               entityId={w.entityId}
@@ -553,6 +557,7 @@ export function BomStep({ w }: { w: WizardCtx }) {
     <div className="flex flex-col gap-4">
       <StepHead icon={Boxes} title="Bill of materials">Each line shows why it is there. Your edits stay if the inputs change later. Reasons are never printed.</StepHead>
       <PartSwitch w={w} />
+      <ModelBomPanel w={w} live={live} diff={diff} />
       {D.groups.map((G, i) => (
         <Card key={G}>
           <CardTitle icon={Boxes}>{String.fromCharCode(65 + i)}. {G}</CardTitle>

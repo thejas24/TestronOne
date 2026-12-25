@@ -41,7 +41,7 @@ import {
   sha256Hex,
   validUntilOf,
 } from "../lib/quoteWorkflow.js";
-import { freezeCosting } from "../lib/quoteCosting.js";
+import { fillCatalogueLines, freezeCosting } from "../lib/quoteCosting.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { requireEntity } from "../middleware/requireEntity.js";
 import { requireFreshPassword } from "../middleware/requireFreshPassword.js";
@@ -267,7 +267,7 @@ quotesRouter.get("/:id", async (req, res) => {
   const quote = await prisma.quote.findFirst({
     where: { id, entityId: activeEntityId(res) },
     include: {
-      lead: { select: { id: true, entityId: true, ownerId: true, leadNumber: true, companyName: true, customerName: true, status: true } },
+      lead: { select: { id: true, entityId: true, ownerId: true, leadNumber: true, companyName: true, customerName: true, status: true, industryType: true } },
       revisions: { orderBy: { revision: "asc" }, include: { createdBy: { select: { id: true, name: true } }, approvedBy: { select: { id: true, name: true } }, document: { select: { id: true, originalName: true, size: true } }, requirementVersion: true } },
       events: { orderBy: { createdAt: "asc" }, include: { actor: { select: { id: true, name: true } } } },
     },
@@ -282,7 +282,7 @@ quotesRouter.get("/:id", async (req, res) => {
   res.json({
     quote: {
       ...toQuoteSummary(quote),
-      lead: { id: quote.lead.id, leadNumber: quote.lead.leadNumber, companyName: quote.lead.companyName, customerName: quote.lead.customerName, status: quote.lead.status },
+      lead: { id: quote.lead.id, leadNumber: quote.lead.leadNumber, companyName: quote.lead.companyName, customerName: quote.lead.customerName, status: quote.lead.status, industryType: quote.lead.industryType ?? "" },
       revisions: quote.revisions.map(toRevisionSummary),
       open: open ? { id: open.id, revision: open.revision, status: open.status, state: open.state, wizardStep: open.wizardStep, lockVersion: open.lockVersion, updatedAt: open.updatedAt.toISOString() } : null,
       requirement: frozen
@@ -312,7 +312,7 @@ quotesRouter.put("/:id/draft", async (req, res) => {
     return;
   }
   const result = await quoteMutation(req, res, async (tx, { quote }) => {
-    const state = checkDraftState(parsed.data.state);
+    const state = await fillCatalogueLines(tx, quote.entityId, checkDraftState(parsed.data.state));
     const open = await openRevision(tx, quote.id);
     if (!open) throw new MutationAuthorizationError("This quotation has no draft to save.", 409);
     if (open.status !== "draft") throw new MutationAuthorizationError("This revision is waiting for approval and cannot be changed.", 409);

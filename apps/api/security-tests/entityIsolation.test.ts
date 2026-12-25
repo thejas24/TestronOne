@@ -6719,4 +6719,131 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     const issued = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: created.body.revision.id } });
     expect(JSON.stringify(issued.snapshot)).not.toContain("200000");
   }, 120_000);
+
+  // SPEC-0012-ADD-003 / SPEC-0005-ADD-003 (CHG-000069): machine models with a ready BOM.
+  async function industryCode() {
+    const code = `${tag.toLowerCase()}_industry`;
+    if (!(await prisma.masterList.findFirst({ where: { category: "industry", code, entityId: null } }))) {
+      await prisma.masterList.create({ data: { category: "industry", code, label: `${tag} Industry`, entityId: null } });
+    }
+    return code;
+  }
+
+  it("machine models: Admins manage, Sales reads without costs; entity isolation; versions, audit and copy rules", async () => {
+    const make = await makeCode();
+    const industry = await industryCode();
+    const prod = await call("adminUae", "post", "/api/products", { code: `${tag}-MP1`, description: "Gearbox 55 kW", prices: { AED: 150 }, costs: { AED: 100 }, source: "bought_in", makeCode: make, model: "G55" });
+    expect(prod.status).toBe(201);
+    const pid = prod.body.product.id as number;
+    const indiaProd = await call("adminIndia", "post", "/api/products", { code: `${tag}-MPI`, description: "India part", prices: { INR: 10 } }, "india");
+    expect(indiaProd.status).toBe(201);
+    const body = { code: `${tag}-M1`, name: `TSE 40/48 ${tag}`, industryCodes: [industry], lines: [{ item: "Gearbox", productId: pid, qty: "2", grp: "Extruder" }, { item: "Hopper", optional: true }] };
+    expect((await call("salesUae", "post", "/api/machine-models", body)).status).toBe(403);
+    expect((await call("adminUae", "post", "/api/machine-models", { ...body, industryCodes: ["no_such_industry"] })).body.field).toBe("industryCodes");
+    expect((await call("adminUae", "post", "/api/machine-models", { ...body, lines: [{ item: "x", productId: indiaProd.body.product.id }] })).body.field).toBe("lines.0.productId");
+    const created = await call("adminUae", "post", "/api/machine-models", body);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const mid = created.body.model.id as number;
+    expect(created.body.model).toMatchObject({ version: 1, confirmed: false, active: true, standard: { currency: "AED", costMinor: 20_000, priceMinor: 30_000, marginMinor: 10_000, unknownLines: 0 } });
+    expect((await call("adminUae", "post", "/api/machine-models", body)).status).toBe(409);
+    // Sales reads models from the wizard, without any cost.
+    const sales = await call("salesUae", "get", "/api/machine-models");
+    expect(sales.status).toBe(200);
+    const mine = (sales.body.models as Array<{ id: number }>).find((m) => m.id === mid);
+    expect(mine).toBeTruthy();
+    expect(JSON.stringify(mine)).not.toMatch(/costs|standard|prices/);
+    expect(JSON.stringify((await call("salesUae", "get", `/api/machine-models/${mid}`)).body)).not.toMatch(/costs|standard/);
+    for (const [method, path, b] of [["patch", `/api/machine-models/${mid}`, { version: 1, name: "x" }], ["get", `/api/machine-models/${mid}/history`], ["post", `/api/machine-models/${mid}/copy`, { code: "X", name: "Y" }]] as const) {
+      expect((await call("salesUae", method, path, b as Record<string, unknown> | undefined)).status, `${method} ${path}`).toBe(403);
+    }
+    // Another entity cannot see or change it.
+    expect((await call("adminIndia", "get", `/api/machine-models/${mid}`, undefined, "india")).status).toBe(404);
+    expect((await call("adminIndia", "patch", `/api/machine-models/${mid}`, { version: 1, name: "x" }, "india")).status).toBe(404);
+    expect((await call("adminIndia", "get", `/api/machine-models/${mid}/history`, undefined, "india")).status).toBe(404);
+    // Versions: a stale save is refused; a BOM change raises the version and sends it back to Unconfirmed.
+    expect((await call("adminUae", "patch", `/api/machine-models/${mid}`, { version: 1, confirmed: true })).body.model).toMatchObject({ version: 2, confirmed: true });
+    expect((await call("adminUae", "patch", `/api/machine-models/${mid}`, { version: 1, name: "stale" })).status).toBe(409);
+    const edited = await call("adminUae", "patch", `/api/machine-models/${mid}`, { version: 2, lines: [{ item: "Gearbox", productId: pid, qty: "3" }] });
+    expect(edited.body.model).toMatchObject({ version: 3, confirmed: false, standard: { costMinor: 30_000 } });
+    const audits = await prisma.machineModelAudit.findMany({ where: { modelId: mid }, orderBy: { id: "asc" } });
+    expect(audits.map((a) => [a.version, a.action])).toEqual([[1, "created"], [2, "updated"], [3, "updated"]]);
+    await expect(prisma.machineModelAudit.update({ where: { id: audits[0]!.id }, data: { action: "x" } })).rejects.toThrow();
+    await expect(prisma.machineModelAudit.delete({ where: { id: audits[0]!.id } })).rejects.toThrow();
+    await expect(prisma.machineModel.delete({ where: { id: mid } })).rejects.toThrow();
+    await expect(prisma.machineModel.update({ where: { id: mid }, data: { entityId: ctx.entityIds.india } })).rejects.toThrow();
+    // A BOM line can never point at another entity's product, even written directly.
+    await expect(prisma.machineModelLine.create({ data: { entityId: ctx.entityIds.uae, modelId: mid, item: "x", productId: indiaProd.body.product.id } })).rejects.toThrow();
+    await expect(prisma.machineModelLine.create({ data: { entityId: ctx.entityIds.india, modelId: mid, item: "x" } })).rejects.toThrow();
+    // Save as new (Admin); copy to the other entity (Super Admin only), Unconfirmed, products matched by code.
+    const variant = await call("adminUae", "post", `/api/machine-models/${mid}/copy`, { code: `${tag}-M2`, name: "Variant" });
+    expect(variant.status).toBe(201);
+    expect(variant.body.model).toMatchObject({ confirmed: false, version: 1, entityId: ctx.entityIds.uae });
+    expect(variant.body.model.lines[0].productId).toBe(pid);
+    expect((await call("adminUae", "post", `/api/machine-models/${mid}/copy`, { targetEntityId: ctx.entityIds.india })).status).toBe(403);
+    const copied = await call("superAdmin", "post", `/api/machine-models/${mid}/copy`, { targetEntityId: ctx.entityIds.india });
+    expect(copied.status, JSON.stringify(copied.body)).toBe(201);
+    expect(copied.body.model).toMatchObject({ entityId: ctx.entityIds.india, confirmed: false });
+    expect(copied.body.model.lines[0].productId).toBeNull();
+    expect((await call("superAdmin", "post", `/api/machine-models/${mid}/copy`, { targetEntityId: ctx.entityIds.india })).status).toBe(409);
+    // Deactivated: gone from the wizard list.
+    expect((await call("adminUae", "patch", `/api/machine-models/${mid}`, { version: 3, active: false })).status).toBe(200);
+    expect(((await call("salesUae", "get", "/api/machine-models")).body.models as Array<{ id: number }>).some((m) => m.id === mid)).toBe(false);
+    // The old JSON masters are retired: no new versions.
+    expect((await call("superAdmin", "put", `/api/quote-masters/${ctx.entityIds.uae}/machine_models`, { expectedVersion: 1, content: { models: [] } })).status).toBe(409);
+    expect((await call("superAdmin", "post", `/api/quote-masters/${ctx.entityIds.uae}/component_makes/confirm`, { expectedVersion: 1 })).status).toBe(409);
+  }, 120_000);
+
+  it("a quotation built from a model: the server writes the makes, a forged make or model is dropped, an Unconfirmed model blocks Submit", async () => {
+    await makeEntityApprovable();
+    const make = await makeCode();
+    const prod = await call("adminUae", "post", "/api/products", { code: `${tag}-QP1`, description: "Gearbox 75 kW", prices: { AED: 900 }, costs: { AED: 600 }, source: "bought_in", makeCode: make, model: "G75", assembly: "Drive", confirmed: true });
+    expect(prod.status).toBe(201);
+    const pid = prod.body.product.id as number;
+    const m = await call("adminUae", "post", "/api/machine-models", { code: `${tag}-QM`, name: `TSE 50/40 ${tag}`, spec: "Main motor: 75 kW", lines: [{ item: "Gearbox", productId: pid, qty: "1", grp: "Extruder" }] });
+    expect(m.status).toBe(201);
+    const model = m.body.model as { id: number; code: string; name: string; version: number; lines: Array<{ id: number }> };
+    const india = await call("adminIndia", "post", "/api/machine-models", { code: `${tag}-QMI`, name: "India model" }, "india");
+    expect(india.status).toBe(201);
+    const l = await readyLead("salesUae");
+    const created = await start("salesUae", l.id);
+    const id = created.body.quote.id as number;
+    await priceDraft("salesUae", id);
+    type Part = { add: Array<Record<string, unknown>>; pl?: Record<string, number>; mm?: unknown };
+    const save = async (change: (p: Part) => void) => {
+      const detail = await call("salesUae", "get", `/api/quotes/${id}`);
+      const open = detail.body.quote.open as { state: { q: Record<string, Part> }; lockVersion: number };
+      change(Object.values(open.state.q)[0]!);
+      const r = await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: open.lockVersion, state: open.state });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      const rev = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: created.body.revision.id } });
+      return { part: Object.values((rev.state as { q: Record<string, Part> }).q)[0]!, lockVersion: r.body.revision.lockVersion as number };
+    };
+    const key = `mm-${model.lines[0]!.id}`;
+    // Another entity's model is dropped; a make the browser sends is ignored.
+    let saved = await save((p) => {
+      p.mm = { id: india.body.model.id, code: "X", name: "Forged", version: 1, summary: "", spec: "" };
+      p.add.push({ key, item: "Gearbox", spec: "", m: "none", moc: "Bought-out item", qty: 1, unit: "no.", g: "Extruder", ml: model.lines[0]!.id, mk: "FORGED MAKE" });
+      p.add.push({ key: "hand-1", item: "Hand line", spec: "", m: "none", moc: "Not applicable", qty: 1, unit: "no.", mk: "FORGED TOO" });
+      p.pl = { ...(p.pl ?? {}), [key]: pid };
+    });
+    expect(saved.part.mm).toBeNull();
+    expect(saved.part.add.find((x) => x.key === key)).toMatchObject({ mk: `${tag} Make G75`, as: "Drive" });
+    expect(saved.part.add.find((x) => x.key === "hand-1")).not.toHaveProperty("mk");
+    saved = await save((p) => { p.mm = { id: model.id, code: model.code, name: model.name, version: model.version, summary: "", spec: "Main motor: 75 kW" }; });
+    expect(saved.part.mm).toMatchObject({ id: model.id });
+    // The model is Unconfirmed: Submit is refused until it is confirmed.
+    const refused = await call("salesUae", "post", `/api/quotes/${id}/submit`, { lockVersion: saved.lockVersion });
+    expect(refused.status).toBe(409);
+    expect((refused.body.issues as Array<{ code: string }>).map((i) => i.code)).toContain("model_unconfirmed");
+    expect((await call("adminUae", "patch", `/api/machine-models/${model.id}`, { version: 1, confirmed: true })).status).toBe(200);
+    expect((await call("salesUae", "post", `/api/quotes/${id}/submit`, { lockVersion: saved.lockVersion })).status).toBe(200);
+    expect((await approve("adminUae", id)).status).toBe(200);
+    // The issued revision keeps the make, and later model and product edits do not touch it.
+    await call("adminUae", "patch", `/api/machine-models/${model.id}`, { version: 2, lines: [] });
+    await call("adminUae", "patch", `/api/products/${pid}`, { model: "G90" });
+    const issued = await prisma.quoteRevision.findUniqueOrThrow({ where: { id: created.body.revision.id } });
+    const lines = (issued.snapshot as { parts: Array<{ lines: Array<{ key: string; make?: string }> }> }).parts[0]!.lines;
+    expect(lines.find((x) => x.key === key)?.make).toBe(`${tag} Make G75`);
+    expect(JSON.stringify(issued.state)).toContain("Main motor: 75 kW");
+  }, 120_000);
 });

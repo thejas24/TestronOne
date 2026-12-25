@@ -91,6 +91,13 @@ const REQUIRED_TRIGGERS = [
   "QuoteRevisionCosting_delete_check",
   "ProductFieldDefinition_reject_delete",
   "ProductFieldDefinition_key_fixed",
+  "MachineModel_reject_delete",
+  "MachineModel_entity_fixed",
+  "MachineModelLine_entity_insert",
+  "MachineModelLine_entity_update",
+  "MachineModelAudit_reject_update",
+  "MachineModelAudit_reject_delete",
+  "MachineModelAudit_reject_replace",
 ] as const;
 
 /**

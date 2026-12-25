@@ -71,7 +71,7 @@ export function diffPartRevisions(prevIn: PartSnapshot, nextIn: PartSnapshot): R
       if (!(a && b) || sa === "N" || sb === "N") continue;
     }
     if (!a || !b) continue;
-    const fields: Array<[keyof SnapshotLine, string]> = [["item", "name"], ["specification", "specification"], ["material", "material"], ["qty", "quantity"], ["unit", "unit"]];
+    const fields: Array<[keyof SnapshotLine, string]> = [["item", "name"], ["specification", "specification"], ["material", "material"], ["qty", "quantity"], ["unit", "unit"], ["make", "make"]];
     for (const [f, l] of fields) if (!same(a[f], b[f])) bom.push(["Bill of materials", "changed", name, l, a[f], b[f]]);
   }
   scope.forEach((x) => add(...x));

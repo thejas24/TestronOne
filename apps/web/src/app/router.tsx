@@ -2,7 +2,7 @@ import { createBrowserRouter, type RouteObject } from "react-router";
 import type { ReactNode } from "react";
 import { ProtectedRoute } from "./protected-route";
 import { lazy, Suspense } from "react";
-import { CATALOGUE_PRODUCTS_ITEM, COMPANIES_ITEM, ENQUIRIES_ITEM, LEADS_PATH, MASTERS_PATH, NAV_ITEMS, NEW_LEAD_PATH, PUBLIC_FORM_PATH, QUOTATIONS_PATH, USERS_PATH, type NavItem } from "./nav-config";
+import { CATALOGUE_PRODUCTS_ITEM, CATALOGUE_MODELS_ITEM, COMPANIES_ITEM, ENQUIRIES_ITEM, LEADS_PATH, MASTERS_PATH, NAV_ITEMS, NEW_LEAD_PATH, PUBLIC_FORM_PATH, QUOTATIONS_PATH, USERS_PATH, type NavItem } from "./nav-config";
 import { usePermissions } from "@/context/use-permissions";
 import { RouteErrorBoundary, RouteFallback } from "./route-boundary";
 
@@ -38,6 +38,8 @@ const NewLeadPage = lazy(() => import("@/pages/new-lead-page").then((m) => ({ de
 const QuotationsPage = lazy(() => import("@/pages/quotations-page").then((m) => ({ default: m.QuotationsPage })));
 const QuoteNewPage = lazy(() => import("@/pages/quote-new-page").then((m) => ({ default: m.QuoteNewPage })));
 const CatalogueProductsPage = lazy(() => import("@/pages/catalogue-products-page").then((m) => ({ default: m.CatalogueProductsPage })));
+const CatalogueModelsPage = lazy(() => import("@/pages/catalogue-models-page").then((m) => ({ default: m.CatalogueModelsPage })));
+const CatalogueModelPage = lazy(() => import("@/pages/catalogue-model-page").then((m) => ({ default: m.CatalogueModelPage })));
 const QuoteWizardPage = lazy(() => import("@/pages/quote-wizard-page").then((m) => ({ default: m.QuoteWizardPage })));
 const ProfilePage = lazy(() => import("@/pages/profile-page").then((m) => ({ default: m.ProfilePage })));
 const NotFoundPage = lazy(() => import("@/pages/not-found-page").then((m) => ({ default: m.NotFoundPage })));
@@ -172,6 +174,8 @@ export const router = createBrowserRouter([
       { path: `${QUOTATIONS_PATH}/new`, element: <ModuleRoute item={QUOTATIONS_ITEM}>{routeElement("Loading…", <QuoteNewPage />)}</ModuleRoute> },
       { path: `${QUOTATIONS_PATH}/:id`, element: <ModuleRoute item={QUOTATIONS_ITEM}>{routeElement("Loading quotation…", <QuoteWizardPage />)}</ModuleRoute> },
       { path: CATALOGUE_PRODUCTS_ITEM.path, element: <ModuleRoute item={CATALOGUE_PRODUCTS_ITEM}>{routeElement("Loading products…", <CatalogueProductsPage />)}</ModuleRoute> },
+      { path: CATALOGUE_MODELS_ITEM.path, element: <ModuleRoute item={CATALOGUE_MODELS_ITEM}>{routeElement("Loading machine models…", <CatalogueModelsPage />)}</ModuleRoute> },
+      { path: `${CATALOGUE_MODELS_ITEM.path}/:modelId`, element: <ModuleRoute item={CATALOGUE_MODELS_ITEM}>{routeElement("Loading the machine model…", <CatalogueModelPage />)}</ModuleRoute> },
       { path: "*", element: routeElement("Loading…", <NotFoundPage />) },
     ],
   },

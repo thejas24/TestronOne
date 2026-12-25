@@ -81,7 +81,7 @@ export function quoteStateFromAnswers(type: QuotePartType, answers: TypeAnswers 
 
 export { FORM_CODE_OF, FORM_META };
 
-export type SnapshotLine = { key: string; group: string; item: string; specification: string; material: string; qty: number; unit: string; supply: Supply; source: string; reason: string };
+export type SnapshotLine = { key: string; group: string; item: string; specification: string; material: string; qty: number; unit: string; supply: Supply; source: string; reason: string; /** SPEC-0005-ADD-003: make and model of a bought-in catalogue line. */ make?: string };
 export type SnapshotRow = { key: string; description: string; hsn: string; qty: number; unit: string; rate: string; amountMinor: number };
 export type PartSnapshot = {
   type: QuotePartType;
@@ -111,6 +111,7 @@ const asText = (v: string | string[] | undefined): string => (Array.isArray(v) ?
 /** Plain, storable copy of everything a revision says about one part (POC snapshot). */
 export function snapshotPart(S: QuoteState, requirementVersion = 1, type: QuotePartType = S.type): PartSnapshot {
   const D = derivePart(S, type);
+  const makes = new Map((S.q[type]?.add ?? []).filter((x) => x.mk !== undefined).map((x) => [x.key, x.mk ?? ""]));
   const f = D.f;
   const term = (k: string) => (f[k] === undefined ? undefined : asText(f[k]));
   const snap: PartSnapshot = {
@@ -119,7 +120,7 @@ export function snapshotPart(S: QuoteState, requirementVersion = 1, type: QuoteP
     requirementVersion,
     customer: Object.fromEntries(["customer", "address", "contact", "email", "phone", "reference"].map((k) => [k, asText(f[k]) || ""])),
     inputs: Object.fromEntries(inputFields(D.type).map((x) => [x.id, { label: x.label, value: D.v[x.id] }])),
-    lines: D.all.map((l) => ({ key: l.key, group: l.grp, item: l.item, specification: l.spec, material: l.moc, qty: Number(l.qty), unit: l.unit, supply: l.sp, source: l.src, reason: l.why })),
+    lines: D.all.map((l) => ({ key: l.key, group: l.grp, item: l.item, specification: l.spec, material: l.moc, qty: Number(l.qty), unit: l.unit, supply: l.sp, source: l.src, reason: l.why, make: makes.get(l.key) })),
     barrels: D.type === "machine" ? D.g.strip.map((s) => s.t) : null,
     calculated: D.g.calc.map((c) => ({ name: c[0], value: String(c[1]) })),
     warnings: D.g.fl,

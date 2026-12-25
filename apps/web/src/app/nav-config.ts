@@ -1,5 +1,5 @@
 import type { AppModule, Role } from "@testron/shared";
-import { Boxes, Building2, Inbox, LayoutDashboard, Users, Bell, FileText, BarChart3, Package, UserCog } from "lucide-react";
+import { Boxes, Building2, Cog, Inbox, LayoutDashboard, Users, Bell, FileText, BarChart3, Package, UserCog } from "lucide-react";
 
 /**
  * FE-DS.2C: the sidebar's visual grouping (shell.tsx) — purely presentational, not a new
@@ -55,6 +55,9 @@ export const PUBLIC_FORM_PATH = "/form/:token";
 /** SPEC-0012-ADD-002: Catalogue → Products (Admin and Super Admin with the quotations module). Same property order trick as COMPANIES_ITEM. */
 export const CATALOGUE_PRODUCTS_ITEM: NavItem = { label: "Products", module: "quotations", path: "/catalogue/products", icon: Boxes, group: "Catalogue", implemented: true, roles: ["admin", "super_admin"], rolesAndModule: true };
 
+/** SPEC-0012-ADD-003: Catalogue → Machine Models (Admin and Super Admin with the quotations module). */
+export const CATALOGUE_MODELS_ITEM: NavItem = { label: "Machine Models", module: "quotations", path: "/catalogue/models", icon: Cog, group: "Catalogue", implemented: true, roles: ["admin", "super_admin"], rolesAndModule: true };
+
 export const NAV_ITEMS: NavItem[] = [
   { label: "Dashboard", path: "/", module: "dashboard", icon: LayoutDashboard, group: "Overview", implemented: true },
   COMPANIES_ITEM,
@@ -63,6 +66,7 @@ export const NAV_ITEMS: NavItem[] = [
   { label: "Reminders", path: "/reminders", module: "reminders", icon: Bell, group: "Sales & CRM", implemented: false, plannedPhase: "FE-0.3B" },
   { label: "Quotations", path: "/quotations", module: "quotations", icon: FileText, group: "Sales & CRM", implemented: true },
   CATALOGUE_PRODUCTS_ITEM,
+  CATALOGUE_MODELS_ITEM,
   { label: "Reports", path: "/reports", module: "reports", icon: BarChart3, group: "Insights", implemented: false, plannedPhase: "FE-0.3E" },
   { label: "Masters", path: "/masters", module: "masters", icon: Package, group: "Administration", implemented: true, roles: ["admin", "super_admin"] },
   { label: "Users", path: "/users", module: "users", icon: UserCog, group: "Administration", implemented: true },

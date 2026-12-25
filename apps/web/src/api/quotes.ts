@@ -70,7 +70,7 @@ export type ReadyLead = {
 export type OpenRevision = { id: number; revision: number; status: QuoteRevisionStatus; state: QuoteState; wizardStep: number; lockVersion: number; updatedAt: string };
 
 export type QuoteDetail = QuoteSummary & {
-  lead: { id: number; leadNumber: string; companyName: string; customerName: string; status: string };
+  lead: { id: number; leadNumber: string; companyName: string; customerName: string; status: string; industryType?: string };
   revisions: QuoteRevisionSummary[];
   open: OpenRevision | null;
   requirement: { version: number; requirementTypes: RequirementType[]; answers: RequirementAnswers; formRevisions: unknown; frozenAt: string } | null;

@@ -23,6 +23,7 @@ import { remindersRouter } from "./routes/reminders.js";
 import { reportsRouter } from "./routes/reports.js";
 import { permissionsRouter } from "./routes/permissions.js";
 import { productsRouter } from "./routes/products.js";
+import { machineModelsRouter } from "./routes/machineModels.js";
 import { usersRouter } from "./routes/users.js";
 
 type CreateAppOptions = {
@@ -110,6 +111,7 @@ export function createApp({ webOrigin, sessionSecret, environmentId }: CreateApp
   app.use("/api/quotes", quotesRouter);
   app.use("/api/quote-masters", quoteMastersRouter);
   app.use("/api/products", productsRouter);
+  app.use("/api/machine-models", machineModelsRouter);
   app.use("/api/reminders", remindersRouter);
   app.use("/api/dashboard", dashboardRouter);
   app.use("/api/reports", reportsRouter);

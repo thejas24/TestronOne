@@ -313,6 +313,149 @@
           }
         }
       }
+    },
+    "/api/machine-models": {
+      "get": {
+        "operationId": "SPEC-0012-API-014",
+        "x-source": "apps/api/src/routes/machineModels.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      },
+      "post": {
+        "operationId": "SPEC-0012-API-016",
+        "x-source": "apps/api/src/routes/machineModels.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [],
+        "responses": {
+          "201": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/machine-models/{id}": {
+      "get": {
+        "operationId": "SPEC-0012-API-015",
+        "x-source": "apps/api/src/routes/machineModels.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "SPEC-0012-API-017",
+        "x-source": "apps/api/src/routes/machineModels.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/machine-models/{id}/history": {
+      "get": {
+        "operationId": "SPEC-0012-API-018",
+        "x-source": "apps/api/src/routes/machineModels.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "404": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
+    },
+    "/api/machine-models/{id}/copy": {
+      "post": {
+        "operationId": "SPEC-0012-API-019",
+        "x-source": "apps/api/src/routes/machineModels.ts",
+        "x-guard-hints": [
+          "requireAuth, requireFreshPassword, requireRole(\"admin\", \"sales\", \"super_admin\"), requireEntity, requireModule(\"quotations\")"
+        ],
+        "x-review": "Pending full middleware and payload verification",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "403": {
+            "description": "Observed status literal. Verify response schema."
+          },
+          "default": {
+            "description": "Response contract pending review"
+          }
+        }
+      }
     }
   }
 }

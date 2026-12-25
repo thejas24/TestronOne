@@ -5,7 +5,7 @@
 -- crm_p0_db_initial_constraints.sql (partial indexes + triggers Prisma cannot express) +
 -- numbering_allocation_immutability.sql (append-only protection, DB-C01 §6).
 --
--- Generated: 2026-12-25T03:26:55Z from Prisma 6.19.3.
+-- Generated: 2026-12-25T03:58:21Z from Prisma 6.19.3.
 
 -- CreateTable
 CREATE TABLE "Session" (
@@ -565,6 +565,59 @@ CREATE TABLE "ProductCostAudit" (
 );
 
 -- CreateTable
+CREATE TABLE "MachineModel" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "code" TEXT NOT NULL,
+    "name" TEXT NOT NULL,
+    "description" TEXT NOT NULL DEFAULT '',
+    "industryCodes" JSONB NOT NULL,
+    "summary" TEXT NOT NULL DEFAULT '',
+    "spec" TEXT NOT NULL DEFAULT '',
+    "confirmed" BOOLEAN NOT NULL DEFAULT false,
+    "active" BOOLEAN NOT NULL DEFAULT true,
+    "version" INTEGER NOT NULL DEFAULT 1,
+    "updatedById" INTEGER NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" DATETIME NOT NULL,
+    CONSTRAINT "MachineModel_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "Entity" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "MachineModel_updatedById_fkey" FOREIGN KEY ("updatedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "MachineModelLine" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "modelId" INTEGER NOT NULL,
+    "position" INTEGER NOT NULL DEFAULT 0,
+    "grp" TEXT NOT NULL DEFAULT '',
+    "productId" INTEGER,
+    "item" TEXT NOT NULL,
+    "spec" TEXT NOT NULL DEFAULT '',
+    "qty" TEXT NOT NULL DEFAULT '1',
+    "unit" TEXT NOT NULL DEFAULT 'no.',
+    "optional" BOOLEAN NOT NULL DEFAULT false,
+    "note" TEXT NOT NULL DEFAULT '',
+    CONSTRAINT "MachineModelLine_modelId_fkey" FOREIGN KEY ("modelId") REFERENCES "MachineModel" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "MachineModelLine_productId_fkey" FOREIGN KEY ("productId") REFERENCES "Product" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
+CREATE TABLE "MachineModelAudit" (
+    "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    "entityId" INTEGER NOT NULL,
+    "modelId" INTEGER NOT NULL,
+    "version" INTEGER NOT NULL,
+    "action" TEXT NOT NULL,
+    "changedById" INTEGER NOT NULL,
+    "before" JSONB NOT NULL,
+    "after" JSONB NOT NULL,
+    "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "MachineModelAudit_modelId_fkey" FOREIGN KEY ("modelId") REFERENCES "MachineModel" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "MachineModelAudit_changedById_fkey" FOREIGN KEY ("changedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+-- CreateTable
 CREATE TABLE "EditAuditLog" (
     "id" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     "leadId" INTEGER NOT NULL,
@@ -1074,6 +1127,24 @@ CREATE INDEX "ProductCostAudit_productId_idx" ON "ProductCostAudit"("productId")
 CREATE INDEX "ProductCostAudit_entityId_idx" ON "ProductCostAudit"("entityId");
 
 -- CreateIndex
+CREATE INDEX "MachineModel_entityId_idx" ON "MachineModel"("entityId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "MachineModel_entityId_code_key" ON "MachineModel"("entityId", "code");
+
+-- CreateIndex
+CREATE INDEX "MachineModelLine_modelId_idx" ON "MachineModelLine"("modelId");
+
+-- CreateIndex
+CREATE INDEX "MachineModelLine_entityId_idx" ON "MachineModelLine"("entityId");
+
+-- CreateIndex
+CREATE INDEX "MachineModelAudit_modelId_idx" ON "MachineModelAudit"("modelId");
+
+-- CreateIndex
+CREATE INDEX "MachineModelAudit_entityId_idx" ON "MachineModelAudit"("entityId");
+
+-- CreateIndex
 CREATE INDEX "EditAuditLog_leadId_idx" ON "EditAuditLog"("leadId");
 
 -- CreateIndex
@@ -1548,6 +1619,56 @@ BEFORE DELETE ON "QuoteRevisionCosting"
 WHEN (SELECT "status" FROM "QuoteRevision" WHERE "id" = OLD."quoteRevisionId") NOT IN ('draft', 'awaiting_approval')
 BEGIN
   SELECT RAISE(ABORT, 'QuoteRevisionCosting: the costing of an issued revision cannot be removed');
+END;
+
+-- SPEC-0012-ADD-003: machine models are deactivated, never deleted; their history is insert-only;
+-- a BOM line belongs to its model's entity and may only point at a product of that entity.
+CREATE TRIGGER IF NOT EXISTS "MachineModel_reject_delete"
+BEFORE DELETE ON "MachineModel"
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModel: a model is made inactive, never deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModel_entity_fixed"
+BEFORE UPDATE ON "MachineModel"
+WHEN NEW."entityId" IS NOT OLD."entityId"
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModel: the entity of a model cannot change');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModelLine_entity_insert"
+BEFORE INSERT ON "MachineModelLine"
+WHEN (SELECT "entityId" FROM "MachineModel" WHERE "id" = NEW."modelId") IS NOT NEW."entityId"
+  OR (NEW."productId" IS NOT NULL AND (SELECT "entityId" FROM "Product" WHERE "id" = NEW."productId") IS NOT NEW."entityId")
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModelLine: the model and the product must belong to the same entity');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModelLine_entity_update"
+BEFORE UPDATE ON "MachineModelLine"
+WHEN (SELECT "entityId" FROM "MachineModel" WHERE "id" = NEW."modelId") IS NOT NEW."entityId"
+  OR (NEW."productId" IS NOT NULL AND (SELECT "entityId" FROM "Product" WHERE "id" = NEW."productId") IS NOT NEW."entityId")
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModelLine: the model and the product must belong to the same entity');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModelAudit_reject_update"
+BEFORE UPDATE ON "MachineModelAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModelAudit is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModelAudit_reject_delete"
+BEFORE DELETE ON "MachineModelAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModelAudit is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModelAudit_reject_replace"
+BEFORE INSERT ON "MachineModelAudit"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "MachineModelAudit" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModelAudit is insert-only: REPLACE of an existing row is not permitted');
 END;
 
 -- ===== NumberingAllocation append-only protection (DB-C01 §6) =====

@@ -11,7 +11,7 @@ const mods = [
  ['quotations','quotations','Quotation QuotationLineItem QuotationRevisionSnapshot Quote QuoteRevision QuoteLine QuoteEvent QuoteRevisionCosting'],
  ['inventory'],['procurement'],
  ['database','app'],['shared-ui'],['permissions','permissions','UserEntityAccess UserModuleGrant'],
- ['dashboard','dashboard'],['products','products','Product ProductFieldDefinition ProductCostAudit'],
+ ['dashboard','dashboard'],['products','products','Product ProductFieldDefinition ProductCostAudit MachineModel MachineModelLine MachineModelAudit'],
  ['quotation-sheets','quotationSheets','QuotationWizardLayout'],
  ['public-enquiries','publicEnquiries','Enquiry'],['reports','reports'],
  ['reminders','reminders','ReminderDigestSend'],
@@ -62,7 +62,8 @@ const retired={
 }
 const files=fs.readdirSync('apps/api/src/routes').filter(f=>f.endsWith('.ts')&&!f.endsWith('.test.ts'))
 for(const name of Object.keys(retired))if(!files.includes(name)){const at=files.findIndex(x=>x.toUpperCase()>name.toUpperCase());files.splice(at<0?files.length:at,0,name)}
-files.sort((a,b)=>(a==='leadDealValue.ts')-(b==='leadDealValue.ts'))
+const LAST=['leadDealValue.ts','machineModels.ts']
+files.sort((a,b)=>LAST.includes(a)-LAST.includes(b))
 for(const file of [...files,'app.ts']){
  if(retired[file]&&!fs.existsSync('apps/api/src/routes/'+file)){
   const mod=mods.find(x=>x.router===(file==='quotations.ts'?'quotations':'quotationSheets'))
@@ -70,8 +71,8 @@ for(const file of [...files,'app.ts']){
   for(const [method,path] of retired[file].ops)mod.ops.push({method,path,src:'apps/api/src/routes/'+file+' (retired '+retired[file].change+')',guards:[],statuses:[],retired:true})
   continue
  }
- const key=file==='leadWorkspace.ts'||file==='leadWorkspaceRequirements.ts'||file==='leadDealValue.ts'||file==='publicForms.ts'||file==='requirementPdf.ts'?'leads':file==='publicEnquiriesInbox.ts'?'publicEnquiries':file==='masters.ts'||file==='quoteMasters.ts'?'masterLists':file==='quotes.ts'?'quotations':file.slice(0,-3)
- const routerKey=file==='masters.ts'?'masters':file==='quoteMasters.ts'?'quoteMasters':file==='quotes.ts'?'quotes':file==='publicEnquiriesInbox.ts'?'enquiries':file==='publicForms.ts'?'publicForms':file==='leadWorkspaceRequirements.ts'||file==='requirementPdf.ts'||file==='leadDealValue.ts'?'leads':key
+ const key=file==='leadWorkspace.ts'||file==='leadWorkspaceRequirements.ts'||file==='leadDealValue.ts'||file==='publicForms.ts'||file==='requirementPdf.ts'?'leads':file==='publicEnquiriesInbox.ts'?'publicEnquiries':file==='masters.ts'||file==='quoteMasters.ts'?'masterLists':file==='quotes.ts'?'quotations':file==='machineModels.ts'?'products':file.slice(0,-3)
+ const routerKey=file==='masters.ts'?'masters':file==='quoteMasters.ts'?'quoteMasters':file==='quotes.ts'?'quotes':file==='machineModels.ts'?'machineModels':file==='publicEnquiriesInbox.ts'?'enquiries':file==='publicForms.ts'?'publicForms':file==='leadWorkspaceRequirements.ts'||file==='requirementPdf.ts'||file==='leadDealValue.ts'?'leads':key
  const mod=mods.find(x=>x.router===key)
  assert(mod,file)
  const src='apps/api/src/'+(key==='app'?'':'routes/')+file

@@ -17,7 +17,7 @@ See [versioning policy](VERSIONING_POLICY.md) and [discovery scope](../03-module
 |[SPEC-0009](SPEC-0009-shared-ui/SCREEN_REGISTRY.md)|shared-ui|2|0|0|
 |[SPEC-0010](SPEC-0010-permissions/SCREEN_REGISTRY.md)|permissions|0|3|2|
 |[SPEC-0011](SPEC-0011-dashboard/SCREEN_REGISTRY.md)|dashboard|1|1|0|
-|[SPEC-0012](SPEC-0012-products/SCREEN_REGISTRY.md)|products|0|13|3|
+|[SPEC-0012](SPEC-0012-products/SCREEN_REGISTRY.md)|products|0|19|6|
 |[SPEC-0013](SPEC-0013-quotation-sheets/SCREEN_REGISTRY.md)|quotation-sheets|0|4|1|
 |[SPEC-0014](SPEC-0014-public-enquiries/SCREEN_REGISTRY.md)|public-enquiries|0|7|1|
 |[SPEC-0015](SPEC-0015-reports/SCREEN_REGISTRY.md)|reports|1|4|0|

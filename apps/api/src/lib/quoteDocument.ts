@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import {
   PAGE_MASTER_KINDS,
   QUOTE_MASTER_DEFS,
+  RETIRED_QUOTE_MASTER_KINDS,
   quotePagesInputFrom,
   type IssuingEntity,
   type MasterContent,
@@ -78,7 +79,8 @@ export async function quoteDocContext(tx: Prisma.TransactionClient, quote: Quote
     if (!row) continue;
     masters[kind] = asContent(row.content);
     masterVersionIds[kind] = row.id;
-    if (row.status !== "confirmed") unconfirmedMasters.push(QUOTE_MASTER_DEFS[kind].label);
+    // Retired kinds (moved to the catalogue) can no longer be confirmed, so they never block.
+    if (row.status !== "confirmed" && !RETIRED_QUOTE_MASTER_KINDS.includes(kind)) unconfirmedMasters.push(QUOTE_MASTER_DEFS[kind].label);
   }
   const people = masters.signatories?.people;
   if (masters.signatories && Array.isArray(people)) {

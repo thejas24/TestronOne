@@ -1,12 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowRightLeft,
   ArrowDown, ArrowUp, BadgeCheck, Boxes, Building2, Check, Cog, History, Landmark, Lock, PenLine, Pencil, Percent, Plus,
   Receipt, ScrollText, ShieldAlert, SlidersHorizontal, Trash2, X, type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
 import {
   QUOTE_MASTER_DEFS,
   QUOTE_MASTER_KINDS,
+  RETIRED_QUOTE_MASTER_KINDS,
   emptyMasterContent,
   type MasterContent,
   type MasterField,
@@ -138,11 +141,14 @@ function MasterCard({ entityId, view, canEdit }: { entityId: number; view: Quote
     onError: (e) => notify.error("Could not confirm", errorText(e)),
   });
   const Icon = KIND_ICONS[view.kind];
+  // SPEC-0019-ADD-005: moved to the catalogue; old versions stay readable for issued revisions.
+  const retired = RETIRED_QUOTE_MASTER_KINDS.includes(view.kind);
+  const editable = canEdit && !retired;
   return (
     <Card className="flex flex-col gap-3">
       <CardTitle
         icon={Icon}
-        action={canEdit && !editing ? (
+        action={editable && !editing ? (
           <div className="flex flex-wrap gap-1">
             {current && current.status !== "confirmed" ? (
               <Button size="sm" variant="secondary" disabled={confirm.isPending || view.missing.length > 0} title={view.missing.length ? "Fill in the required details first" : undefined} onClick={() => confirm.mutate()}>
@@ -156,6 +162,11 @@ function MasterCard({ entityId, view, canEdit }: { entityId: number; view: Quote
         {def.label}
       </CardTitle>
       <p className="text-label text-muted-foreground">{def.description}</p>
+      {retired ? (
+        <Notice icon={ArrowRightLeft}>
+          Moved to the catalogue: {view.kind === "machine_models" ? <>edit models and their BOMs in <Link className="font-medium text-link-foreground hover:underline" to="/catalogue/models">Catalogue → Machine Models</Link></> : <>makes now come from the bought-in products in a model&apos;s BOM (<Link className="font-medium text-link-foreground hover:underline" to="/catalogue/products">Catalogue → Products</Link>)</>}. The versions below stay for quotations already issued.
+        </Notice>
+      ) : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-label text-muted-foreground">
         <StatusOf view={view} />
         {current ? <span>Version {current.version} · {current.changedBy.name} · {formatDateTime(current.createdAt)}</span> : <span>Not set up yet.</span>}

@@ -53,6 +53,8 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 
 - productFieldDefinitions → ProductFieldDefinition[] (SPEC-0012-TBL-002) 
 
+- machineModels → MachineModel[] (SPEC-0012-TBL-004) 
+
 ## SPEC-0003-TBL-002 · EntityConfiguration
 
 |Column ID|Name|Type|Attributes|

@@ -74,7 +74,14 @@ export type GenResult = {
 export type FormBomRow = { d: string; oem: string; dr: string; dim: string; m: string; q: number; u: string };
 
 /** Who supplies a line, and why the wizard thinks so. */
-export type ScopeEvidence = { s: Supply; src: string; e: string; chk: boolean };
+export type ScopeEvidence = {
+  s: Supply;
+  src: string;
+  e: string;
+  chk: boolean;
+  /** SPEC-0005-ADD-003: the evidence a loaded model set aside, given back when it is taken out. */
+  was?: ScopeEvidence;
+};
 
 export type Note = { t: string; ok: boolean };
 
@@ -84,7 +91,26 @@ export type Deliverables = { t: string; a: string[] };
 export type LineEdit = Record<string, { b: string | number; v: string | number }>;
 
 /** A line added by hand from the item list. */
-export type AddedLine = { key: string; item: string; spec: string; m: string; moc: string; qty: number | string; unit: string };
+export type AddedLine = {
+  key: string;
+  item: string;
+  spec: string;
+  m: string;
+  moc: string;
+  qty: number | string;
+  unit: string;
+  /** SPEC-0005-ADD-003: BOM group (a machine model line keeps its model group). */
+  g?: string;
+  /** The machine model line this came from. */
+  ml?: number;
+  /** Make and model printed in the make table; set by the server from the linked product. */
+  mk?: string;
+  /** Assembly the make table groups this line under; set by the server. */
+  as?: string;
+};
+
+/** SPEC-0005-ADD-003: the machine model a part was built from, as it was when loaded. */
+export type ModelRef = { id: number; code: string; name: string; version: number; summary: string; spec: string };
 
 /** [description, material, HSN/SAC, qty, unit, rate] */
 export type ExtraCharge = [string, string, string, string, string, string];
@@ -121,6 +147,8 @@ export type PartState = {
   pl?: Record<string, number>;
   /** Display text of each linked product (code · source · make model), for the wizard only. */
   pd?: Record<string, string>;
+  /** The catalogue machine model loaded into this part. */
+  mm?: ModelRef | null;
 };
 
 /** Quotation-level fields (POC: S.f). */

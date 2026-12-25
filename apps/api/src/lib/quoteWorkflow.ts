@@ -14,7 +14,7 @@ import {
   type ReviewIssue,
 } from "@testron/shared/quotation";
 import { MutationAuthorizationError } from "./mutationAuthorization.js";
-import { costingOf } from "./quoteCosting.js";
+import { costingOf, modelReviewIssues } from "./quoteCosting.js";
 import { quoteDocContext } from "./quoteDocument.js";
 import { checkDraftState, entityQuoteSettings } from "./quotes.js";
 import { zonedDateKey } from "./zonedDate.js";
@@ -69,7 +69,7 @@ export async function evaluateRevision(tx: Prisma.TransactionClient, quote: Quot
   const input = quotePagesInputFrom(context, state, { draft: opts.draft });
   const built: QuotePages = buildQuotePages(input);
   const costing = await costingOf(tx, quote.entityId, state, built);
-  const issues = [...quoteReview(context, state, built), ...catalogueReviewIssues(costing)];
+  const issues = [...quoteReview(context, state, built), ...catalogueReviewIssues(costing), ...(await modelReviewIssues(tx, quote.entityId, state, costing))];
   const changes = quoteChanges(context, state, input.settings);
   return { state, context, masterVersionIds, input, built, issues, changes, costing, snapshot: quoteSnapshotOf(context, state, input.settings) };
 }

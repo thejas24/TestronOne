@@ -10,7 +10,8 @@ import { diffQuoteRevisions, snapshotQuote, type QuoteChange, type QuoteSnapshot
 import type { MachineModel } from "./document.js";
 import type { DerivedPart } from "./engine.js";
 import { REQUIREMENT_OF_PART } from "./formFields.js";
-import { chargesOf, machineModelsOf, missingRequired, taxSettingsOf, type MasterContent, type MasterRow } from "./masters.js";
+import { chargesOf, labelValueLines, machineModelsOf, missingRequired, taxSettingsOf, type MasterContent, type MasterRow } from "./masters.js";
+import { makeRowsOf } from "./models.js";
 import { buildQuotePages, type QuotePages, type QuotePagesInput } from "./pages.js";
 import { placeOfSupply, type IssuingEntity } from "./quoteTax.js";
 import { reviewChecks, type ReviewIssue } from "./review.js";
@@ -108,10 +109,19 @@ export function quotePagesInputFrom(ctx: QuoteDocContext, state: QuoteState, opt
   const modelList = quoteModels(ctx);
   const models: Partial<Record<QuotePartType, MachineModel | null>> = {};
   for (const part of QUOTE_PART_TYPES) {
-    if (!state.q[part]) continue;
+    const q = state.q[part];
+    if (!q) continue;
+    // SPEC-0005-ADD-003: a catalogue model loaded into the part wins, from its frozen copy.
+    if (q.mm) {
+      models[part] = { name: q.mm.name, summary: labelValueLines(q.mm.summary), spec: labelValueLines(q.mm.spec) };
+      continue;
+    }
     const name = choices.models?.[part];
     models[part] = name ? (modelList.find((m) => m.name === name) ?? null) : null;
   }
+  // The make table follows the BOM when the machine was built from a catalogue model.
+  const machine = state.q.machine;
+  const makes: MasterContent = machine?.mm ? { makes: makeRowsOf(machine) } : (ctx.masters.component_makes ?? {});
   const signer = choices.signatory ? quoteSignatories(ctx).find((p) => p.name === choices.signatory) : undefined;
   const f = state.f;
   const charges = ctx.masters.charges ?? {};
@@ -129,7 +139,7 @@ export function quotePagesInputFrom(ctx: QuoteDocContext, state: QuoteState, opt
     ...(f.subject ? { subject: f.subject } : {}),
     preparedBy: f.by || ctx.creatorName,
     customer: { name: c.name, address: c.address, contact: c.contact, email: c.email, phone: c.phone, taxLabel: c.taxLabel, ...(c.taxId ? { taxId: c.taxId } : {}) },
-    masters: { company: ctx.masters.company ?? {}, bank: ctx.masters.bank ?? {}, clauses: ctx.masters.clauses ?? {}, charges, makes: ctx.masters.component_makes ?? {} },
+    masters: { company: ctx.masters.company ?? {}, bank: ctx.masters.bank ?? {}, clauses: ctx.masters.clauses ?? {}, charges, makes },
     models,
     signatory: signer ?? null,
     draft: opts.draft,

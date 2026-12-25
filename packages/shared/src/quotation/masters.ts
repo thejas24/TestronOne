@@ -10,6 +10,12 @@ import type { MachineModel } from "./document.js";
 import type { RuleMasters, RuleTables } from "./types.js";
 
 export const QUOTE_MASTER_KINDS = ["company", "bank", "signatories", "machine_models", "component_makes", "clauses", "charges", "tax", "rules"] as const;
+
+/**
+ * SPEC-0019-ADD-005: kinds moved to the catalogue (Catalogue → Machine Models, and makes from the
+ * BOM products). Their versions stay readable for revisions already issued; no new versions.
+ */
+export const RETIRED_QUOTE_MASTER_KINDS: readonly string[] = ["machine_models", "component_makes"];
 export type QuoteMasterKind = (typeof QUOTE_MASTER_KINDS)[number];
 
 export function isQuoteMasterKind(value: unknown): value is QuoteMasterKind {

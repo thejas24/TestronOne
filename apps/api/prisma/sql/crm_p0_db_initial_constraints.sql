@@ -394,3 +394,53 @@ WHEN (SELECT "status" FROM "QuoteRevision" WHERE "id" = OLD."quoteRevisionId") N
 BEGIN
   SELECT RAISE(ABORT, 'QuoteRevisionCosting: the costing of an issued revision cannot be removed');
 END;
+
+-- SPEC-0012-ADD-003: machine models are deactivated, never deleted; their history is insert-only;
+-- a BOM line belongs to its model's entity and may only point at a product of that entity.
+CREATE TRIGGER IF NOT EXISTS "MachineModel_reject_delete"
+BEFORE DELETE ON "MachineModel"
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModel: a model is made inactive, never deleted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModel_entity_fixed"
+BEFORE UPDATE ON "MachineModel"
+WHEN NEW."entityId" IS NOT OLD."entityId"
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModel: the entity of a model cannot change');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModelLine_entity_insert"
+BEFORE INSERT ON "MachineModelLine"
+WHEN (SELECT "entityId" FROM "MachineModel" WHERE "id" = NEW."modelId") IS NOT NEW."entityId"
+  OR (NEW."productId" IS NOT NULL AND (SELECT "entityId" FROM "Product" WHERE "id" = NEW."productId") IS NOT NEW."entityId")
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModelLine: the model and the product must belong to the same entity');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModelLine_entity_update"
+BEFORE UPDATE ON "MachineModelLine"
+WHEN (SELECT "entityId" FROM "MachineModel" WHERE "id" = NEW."modelId") IS NOT NEW."entityId"
+  OR (NEW."productId" IS NOT NULL AND (SELECT "entityId" FROM "Product" WHERE "id" = NEW."productId") IS NOT NEW."entityId")
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModelLine: the model and the product must belong to the same entity');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModelAudit_reject_update"
+BEFORE UPDATE ON "MachineModelAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModelAudit is insert-only: UPDATE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModelAudit_reject_delete"
+BEFORE DELETE ON "MachineModelAudit"
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModelAudit is insert-only: DELETE is not permitted');
+END;
+
+CREATE TRIGGER IF NOT EXISTS "MachineModelAudit_reject_replace"
+BEFORE INSERT ON "MachineModelAudit"
+WHEN NEW."id" IS NOT NULL AND EXISTS (SELECT 1 FROM "MachineModelAudit" WHERE "id" = NEW."id")
+BEGIN
+  SELECT RAISE(ABORT, 'MachineModelAudit is insert-only: REPLACE of an existing row is not permitted');
+END;

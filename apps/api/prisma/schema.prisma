@@ -47,6 +47,7 @@ model Entity {
   masterListEntries       MasterList[]
   quoteMasterVersions     QuoteMasterVersion[]
   productFieldDefinitions ProductFieldDefinition[]
+  machineModels           MachineModel[]
 }
 
 /// DB-B01: structured, versioned entity configuration — separate from `Entity`'s own
@@ -365,6 +366,8 @@ model User {
   quoteEvents             QuoteEvent[]                        @relation("QuoteEventActor")
   quoteMasterVersions     QuoteMasterVersion[]                @relation("QuoteMasterVersionAuthor")
   productCostAudits       ProductCostAudit[]                  @relation("ProductCostAuditAuthor")
+  machineModelsUpdated    MachineModel[]                      @relation("MachineModelUpdatedBy")
+  machineModelAudits      MachineModelAudit[]                 @relation("MachineModelAuditAuthor")
 }
 
 /// SPEC-0002-ADD-002 (owner-approved 2026-12-22): append-only permission-change history.
@@ -855,6 +858,7 @@ model Product {
   /// Unconfirmed products block quotation approval (SPEC-0005-ADD-003).
   confirmed    Boolean            @default(false)
   costAudits   ProductCostAudit[]
+  modelLines   MachineModelLine[]
 
   @@unique([entityId, code])
   @@index([entityId])
@@ -898,6 +902,75 @@ model ProductCostAudit {
   createdAt    DateTime @default(now())
 
   @@index([productId])
+  @@index([entityId])
+}
+
+/// SPEC-0012-ADD-003: a standard machine per industry with its ready BOM. Deactivated, never deleted.
+model MachineModel {
+  id            Int                 @id @default(autoincrement())
+  entityId      Int
+  entity        Entity              @relation(fields: [entityId], references: [id], onDelete: Restrict)
+  code          String
+  name          String
+  description   String              @default("")
+  /// Industry type master list codes this model suits.
+  industryCodes Json
+  /// "Label: value" lines, printed as the one-row summary and the specification sheet.
+  summary       String              @default("")
+  spec          String              @default("")
+  /// Unconfirmed models block quotation Submit (SPEC-0005-ADD-003).
+  confirmed     Boolean             @default(false)
+  active        Boolean             @default(true)
+  /// Raised on every change; a quotation keeps the version it loaded.
+  version       Int                 @default(1)
+  updatedById   Int
+  updatedBy     User                @relation("MachineModelUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  lines         MachineModelLine[]
+  audits        MachineModelAudit[]
+
+  @@unique([entityId, code])
+  @@index([entityId])
+}
+
+/// One BOM line of a machine model: a catalogue product or free text.
+model MachineModelLine {
+  id        Int          @id @default(autoincrement())
+  entityId  Int
+  modelId   Int
+  model     MachineModel @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  position  Int          @default(0)
+  grp       String       @default("")
+  productId Int?
+  product   Product?     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  item      String
+  spec      String       @default("")
+  qty       String       @default("1")
+  unit      String       @default("no.")
+  /// Optional lines start unticked in a quotation.
+  optional  Boolean      @default(false)
+  note      String       @default("")
+
+  @@index([modelId])
+  @@index([entityId])
+}
+
+/// Insert-only history of machine model changes (before and after, BOM included).
+model MachineModelAudit {
+  id          Int          @id @default(autoincrement())
+  entityId    Int
+  modelId     Int
+  model       MachineModel @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  version     Int
+  action      String
+  changedById Int
+  changedBy   User         @relation("MachineModelAuditAuthor", fields: [changedById], references: [id], onDelete: Restrict)
+  before      Json
+  after       Json
+  createdAt   DateTime     @default(now())
+
+  @@index([modelId])
   @@index([entityId])
 }
 
