@@ -174,7 +174,7 @@ export function derivePart(S: QuoteState, type: QuotePartType = S.type): Derived
   const q = S.q[k];
   if (!q) throw new Error(`The quotation has no ${k} part.`);
   const xs = q.x;
-  const g = generatePart(k, q.v, { rules: S.m.rules, masters: S.m, barrels: q.bl ?? null, formBom: q.fb ?? null, extra: xs });
+  const g = generatePart(k, q.v, { rules: S.m.rules, masters: S.m, barrels: q.bl ?? null, barrelsLd: q.blLd ?? null, formBom: q.fb ?? null, extra: xs });
   const all: DerivedLine[] = [
     ...g.L.map((l) => ({ ...l, old: [], ev: null, sp: "T" as Supply })),
     ...q.add.map((x) => ({ key: x.key, grp: x.g || "Additional items", item: x.item, spec: x.spec, mocs: S.m.materials?.[x.m]?.length ? S.m.materials[x.m]! : (MATERIALS[x.m as keyof typeof MATERIALS] ?? MATERIALS.none), moc: x.moc, qty: x.qty, unit: x.unit, src: "man", why: x.ml ? "From the machine model BOM" : "Added by you from the item list", old: [], ev: null, sp: "T" as Supply })),

@@ -1,6 +1,6 @@
 import {
   AlertTriangle, ArrowLeft, Coins, ArrowRight, Banknote, BookOpen, Boxes, Building2, Check, CheckCircle2, CircleSlash, ClipboardList, Cog, FileText,
-  Files, GitCompare, Layers, ListChecks, MapPin, Package, PencilRuler, Plus, Receipt, RotateCcw, ScrollText, ShieldCheck, SlidersHorizontal,
+  Files, GitCompare, Layers, Minus, ListChecks, MapPin, Package, PencilRuler, Plus, Receipt, RotateCcw, ScrollText, ShieldCheck, SlidersHorizontal,
   Sparkles, Trash2, Undo2, UserRound, X, type LucideIcon,
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -685,9 +685,20 @@ export function DrawingStep({ w }: { w: WizardCtx }) {
   const dr = D.dr;
   const upm = (change: (q: PartState) => void) => w.update((s) => { const q = s.q.machine; if (q) change(q); });
   const strip = D.g.strip.map((s) => s.t);
+  // CHG-000075: a layout with lengths keeps each barrel's length with it; older layouts stay types only (4D).
+  const cells = D.g.strip.map((s) => ({ t: s.t, len: s.len }));
   const sides = strip.filter((t) => t === "Side").length;
-  const layout = (a: string[]) => upm((q) => { q.bl = a; q.v.side = a.filter((t) => t === "Side").length; q.v.vac = a.includes("Vac") ? "Yes" : "No"; });
-  const move = (i: number, d: number) => { const a = [...strip]; const j = i + d; if (j < 1 || j >= a.length) return; [a[i], a[j]] = [a[j]!, a[i]!]; layout(a); };
+  const BL = w.state.m.rules.BL;
+  const ld = Number(D.g.x.ld) || 0;
+  const total = cells.reduce((s, c) => s + (c.len ?? 4), 0);
+  const allowed = (i: number) => (!BL ? [] : i === 0 ? BL.feed : i === cells.length - 1 ? BL.last : BL.middle);
+  const layout = (a: Array<{ t: string; len?: number }>) => upm((q) => {
+    q.bl = a.map((c) => (c.len === undefined ? c.t : { t: c.t, len: c.len }));
+    if (BL) q.blLd = ld;
+    q.v.side = a.filter((c) => c.t === "Side").length;
+    q.v.vac = a.some((c) => c.t === "Vac") ? "Yes" : "No";
+  });
+  const move = (i: number, d: number) => { const a = [...cells]; const j = i + d; if (j < 1 || j >= a.length) return; [a[i], a[j]] = [a[j]!, a[i]!]; layout(a); };
   const svg = drawExtruder(barrelPurposes(D.g.strip), String(D.g.x.ld ?? ""), dr);
   const q = w.state.q.machine;
   return (
@@ -698,23 +709,35 @@ export function DrawingStep({ w }: { w: WizardCtx }) {
       </Card>
       <Card>
         <CardTitle icon={Layers}>Barrels</CardTitle>
-        <p className="mt-1 text-label text-muted-foreground">Barrel 1 is always the feed. Up to two side feeds.</p>
+        <p className="mt-1 text-label text-muted-foreground">Barrel 1 is always the feed. Up to two side feeds.{BL ? " Lengths are limited to what each position allows (Masters → Suggestion rules)." : ""}</p>
+        {BL ? <p className={cn("mt-2 text-table font-medium", total === ld ? "text-success-foreground" : "text-warning-foreground")}>Barrels: {total}D of {ld} L/D{total === ld ? "" : ` — ${total < ld ? "add" : "remove"} ${Math.abs(ld - total)}D`}</p> : null}
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           {strip.map((t, i) => (
             <div key={i} className="flex items-center gap-2">
               <span className="w-6 text-right text-label font-semibold tabular-nums">{i + 1}</span>
               {i ? (
                 <>
-                  <select aria-label={`Barrel ${i + 1} type`} className={selectClass} disabled={w.readOnly} value={t} onChange={(e) => { const a = [...strip]; a[i] = e.target.value; layout(a); }}>
+                  <select aria-label={`Barrel ${i + 1} type`} className={selectClass} disabled={w.readOnly} value={t} onChange={(e) => { const a = [...cells]; a[i] = { ...a[i]!, t: e.target.value }; layout(a); }}>
                     {BARREL_TYPES.map(([v, l]) => <option key={v} value={v} disabled={v === "Side" && t !== "Side" && sides > 1}>{l}</option>)}
                   </select>
                   <Button size="sm" variant="ghost" aria-label={`Move barrel ${i + 1} towards the feed`} disabled={w.readOnly || i < 2} onClick={() => move(i, -1)}><ArrowLeft aria-hidden /></Button>
                   <Button size="sm" variant="ghost" aria-label={`Move barrel ${i + 1} towards the die`} disabled={w.readOnly || i === strip.length - 1} onClick={() => move(i, 1)}><ArrowRight aria-hidden /></Button>
                 </>
               ) : <span className="text-table text-muted-foreground">Feed</span>}
+              {BL ? (
+                <select aria-label={`Barrel ${i + 1} length`} className={cn(selectClass, "w-20 shrink-0")} disabled={w.readOnly} value={cells[i]?.len ?? 4} onChange={(e) => { const a = [...cells]; a[i] = { ...a[i]!, len: Number(e.target.value) }; layout(a); }}>
+                  {[...new Set([...allowed(i), cells[i]?.len ?? 4])].sort((x, y) => x - y).map((l) => <option key={l} value={l}>{l}D{allowed(i).includes(l) ? "" : " (not allowed here)"}</option>)}
+                </select>
+              ) : null}
             </div>
           ))}
         </div>
+        {BL ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" disabled={w.readOnly} onClick={() => { const a = cells.map((c) => ({ ...c, len: c.len ?? 4 })); a.splice(Math.max(1, a.length - 1), 0, { t: "Closed", len: 4 }); layout(a); }}><Plus aria-hidden />Add Barrel</Button>
+            <Button size="sm" variant="secondary" disabled={w.readOnly || cells.length < 3 || !cells.slice(1, -1).some((c) => c.t === "Closed")} onClick={() => { const a = cells.map((c) => ({ ...c, len: c.len ?? 4 })); let j = -1; for (let k = a.length - 2; k >= 1; k--) if (a[k]!.t === "Closed") { j = k; break; } if (j > 0) { a.splice(j, 1); layout(a); } }}><Minus aria-hidden />Remove Barrel</Button>
+          </div>
+        ) : null}
       </Card>
       <Card>
         <CardTitle icon={PencilRuler}>Equipment and labels</CardTitle>
@@ -740,7 +763,7 @@ export function DrawingStep({ w }: { w: WizardCtx }) {
           </WField>
         </div>
         <div className="mt-3">
-          <Button size="sm" variant="secondary" disabled={w.readOnly || !(q?.bl || q?.dr)} onClick={() => upm((x) => { delete x.bl; delete x.dr; })}><RotateCcw aria-hidden />Reset to Generated Drawing</Button>
+          <Button size="sm" variant="secondary" disabled={w.readOnly || !(q?.bl || q?.dr)} onClick={() => upm((x) => { delete x.bl; delete x.blLd; delete x.dr; })}><RotateCcw aria-hidden />Reset to Generated Drawing</Button>
         </div>
       </Card>
     </div>

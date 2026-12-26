@@ -76,6 +76,9 @@ export function diffPartRevisions(prevIn: PartSnapshot, nextIn: PartSnapshot): R
   }
   scope.forEach((x) => add(...x));
   if (!same(prev.barrels, next.barrels)) add("Drawing", "changed", "Barrel layout", "order", prev.barrels, next.barrels);
+  // CHG-000075: a snapshot without lengths had every barrel 4D.
+  const lengths = (x: typeof prev) => x.barrelLengths ?? (x.barrels ?? []).map(() => 4);
+  if (prev.barrels && next.barrels && !same(lengths(prev), lengths(next))) add("Drawing", "changed", "Barrel lengths", "lengths", lengths(prev).map((l) => l + "D").join(", "), lengths(next).map((l) => l + "D").join(", "));
   const C = byKey(prev.calculated, "name"), E = byKey(next.calculated, "name");
   for (const k of new Set([...C.keys(), ...E.keys()])) if (!same(C.get(k)?.value, E.get(k)?.value)) add("Calculated values", "changed", k, "value", C.get(k)?.value, E.get(k)?.value);
   bom.forEach((x) => add(...x));

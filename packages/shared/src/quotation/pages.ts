@@ -309,11 +309,22 @@ function machineSections(S: QuoteState, D: DerivedPart, model: QuoteDocument["mo
       [
         ...modelBlocks,
         ...sx(D, "spec"),
-        grid(
-          [["Barrel", "60px", "c"], ["Process duty", ""], ["Barrel type", ""], ["Heating", "90px", "c"], ["Cooling", "90px", "c"]],
-          bs.map((b, i) => [i + 1, b[1], b[2], i ? (hk === undefined ? "To confirm" : `${hk} kW`) : "None", "Water"]),
-          { pre: h3(`Barrel Arrangement (${xs("n")} barrels × 4D)`) },
-        ),
+        S.m.rules.BL
+          ? // CHG-000075: barrels of mixed lengths, heaters by length.
+            grid(
+              [["Barrel", "60px", "c"], ["Length", "70px", "c"], ["Process duty", ""], ["Barrel type", ""], ["Heating", "100px", "c"], ["Cooling", "80px", "c"]],
+              bs.map((b, i) => {
+                const len = D.g.strip[i]?.len ?? 4;
+                const per = S.m.rules.HPB?.[String(len)] ?? 0;
+                return [i + 1, `${len}D`, b[1], b[2], i ? (per ? `${per} × ${S.m.rules.HW} W` : "None") : "None", "Water"];
+              }),
+              { pre: h3(`Barrel Arrangement (${xs("n")} barrels, ${xs("ld")} L/D)`) },
+            )
+          : grid(
+              [["Barrel", "60px", "c"], ["Process duty", ""], ["Barrel type", ""], ["Heating", "90px", "c"], ["Cooling", "90px", "c"]],
+              bs.map((b, i) => [i + 1, b[1], b[2], i ? (hk === undefined ? "To confirm" : `${hk} kW`) : "None", "Water"]),
+              { pre: h3(`Barrel Arrangement (${xs("n")} barrels × 4D)`) },
+            ),
       ],
     ],
     ["bom", "Bill of Materials & Scope of Supply", compact([html(para("The items below form the complete scope of supply. Anything not listed is outside this offer.")), bomBlock(D), ...custBlocks(D), notIn(D)])],

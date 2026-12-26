@@ -6,6 +6,7 @@ import {
   quoteStateFromLead,
   ruleOptionsOf,
   materialsOf,
+  withBarrelRules,
   DEFAULT_RULE_MASTERS,
   DEFAULT_RULE_TABLES,
   type MasterContent,
@@ -64,13 +65,14 @@ async function ruleOptions(tx: Prisma.TransactionClient, entityId: number): Prom
   const [row, mats] = await Promise.all([currentMaster(tx, entityId, "rules"), currentMaster(tx, entityId, "materials")]);
   const { rules, masters } = ruleOptionsOf(row?.content as MasterContent | null | undefined);
   const materials = materialsOf(mats?.content as MasterContent | null | undefined);
-  return { rules, masters: materials ? { ...(masters ?? DEFAULT_RULE_MASTERS), materials } : masters };
+  // CHG-000075: new and refreshed drafts get the barrel length and heater rules.
+  return { rules: withBarrelRules(rules ?? DEFAULT_RULE_TABLES), masters: materials ? { ...(masters ?? DEFAULT_RULE_MASTERS), materials } : masters };
 }
 
 /** The engineering rule tables (state.m) from the entity's current rules master. */
 export async function currentRuleState(tx: Prisma.TransactionClient, entityId: number): Promise<QuoteState["m"]> {
   const { rules, masters } = await ruleOptions(tx, entityId);
-  return { ...(masters ?? DEFAULT_RULE_MASTERS), rules: rules ?? DEFAULT_RULE_TABLES };
+  return { ...(masters ?? DEFAULT_RULE_MASTERS), rules: rules ?? withBarrelRules(DEFAULT_RULE_TABLES) };
 }
 
 /**

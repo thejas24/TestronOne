@@ -42,6 +42,8 @@ The steps run along the top. The A4 preview on the right shows the PDF as it wil
 
 **Which BOM group an added product goes in.** Above the item list on **Bill of Materials**, **Add to** picks the group: any of the part's groups (for example Extruder), or **Additional items** (the default). Each product you added also has a group dropdown on its line, so you can move it later. A product put in a group the scope preset leaves out stays supplied. If prices are per group, check the group prices on **Price** after moving a product.
 
+**Barrels.** The barrels are suggested from the L/D: all 4D where possible, otherwise the fewest other lengths that make it up. On **Drawing**, each barrel has a type and a length (only the lengths its position allows), and **Add Barrel** / **Remove Barrel** change the count. The total shows how many D you have against the L/D. Until it matches, and while a barrel has a length its position doesn't allow, the quotation can't be submitted. Heaters follow the lengths (4D: 4 heaters, 2D: 2, 6D: 6, 1D: none; the feed barrel is never heated). If you change the L/D after editing the barrels, the suggested layout is used again and Review tells you.
+
 **The customer's currency.** When the requirement form names a currency, New Quotation chooses it for you if the company has a rate for it; otherwise it says which rate to add.
 
 **Expired offers.** An offer past its validity date no longer counts in the open quoted value; the dashboard shows it as "Expired, no answer". To record the customer's approval on it, tick the confirmation in the answer dialog.

@@ -5,7 +5,7 @@
  * shared tables on every run), and an unknown material gives a warning instead of a crash.
  * Expressions are kept as in the POC so the generated text matches it character for character.
  */
-import type { CalcRow, FormBomRow, GenLine, GenResult, InputField, InputOption, Inputs, InputValue, MaterialLists, MaterialRef, QuotePartType, RuleMasters, RuleTables, StripCell } from "./types.js";
+import type { CalcRow, FormBomRow, GenLine, GenResult, InputField, InputOption, Inputs, InputValue, BarrelSpec, MaterialLists, MaterialRef, QuotePartType, RuleMasters, RuleTables, StripCell } from "./types.js";
 
 /**
  * Built-in material lists, and the starting rows of the Materials master. New names are only ever
@@ -176,14 +176,203 @@ function material(P: RuleTables["P"], poly: string, fl: string[]): readonly [num
   return [0, 0, 0];
 }
 
-export type GenContext = { rules: RuleTables; masters: RuleMasters; barrels?: string[] | null; formBom?: FormBomRow[] | null; extra?: Record<string, string | string[]> };
+export type GenContext = { rules: RuleTables; masters: RuleMasters; barrels?: ReadonlyArray<string | BarrelSpec> | null; barrelsLd?: number | null; formBom?: FormBomRow[] | null; extra?: Record<string, string | string[]> };
+
+// ---------------------------------------------------------------- CHG-000075: barrel layout
+
+/** The owner's barrel rules (2026-12-26): feed 4D or 6D, never heated; middle 1D, 4D or 6D; last 2D or 4D; 250 W heaters by length. */
+export const DEFAULT_BARREL_RULES: Required<Pick<RuleTables, "BL" | "HPB" | "HW">> = {
+  BL: { feed: [4, 6], middle: [1, 4, 6], last: [2, 4] },
+  HPB: { "1": 0, "2": 2, "4": 4, "6": 6 },
+  HW: 250,
+};
+
+const cellColour = (t: string) => (t === "Feed" || t === "Side" ? "k" : t === "Closed" ? "" : "o");
+
+/** A layout entry as written by any version: a bare type (older drafts, 4D) or type and length. */
+export function barrelSpecs(bl: ReadonlyArray<string | BarrelSpec>): BarrelSpec[] {
+  const out: BarrelSpec[] = [];
+  for (const b of bl as ReadonlyArray<unknown>) {
+    if (typeof b === "string") out.push({ t: b, len: 4 });
+    else if (b && typeof b === "object" && typeof (b as BarrelSpec).t === "string" && Number.isInteger((b as BarrelSpec).len) && (b as BarrelSpec).len > 0) out.push({ t: (b as BarrelSpec).t, len: (b as BarrelSpec).len });
+  }
+  return out;
+}
+
+/** Preference order for a position: 4D first, then the rest from long to short. */
+const prefer = (list: readonly number[]) => [...list].sort((a, b) => (a === 4 ? -1 : b === 4 ? 1 : b - a));
+
+/** Middle lengths making `rest` exactly: the fewest barrels that are not 4D, then as many 4D as possible. Null when none. */
+function middleFill(rest: number, lens: readonly number[]): number[] | null {
+  type Best = { four: number; count: number; take: number[] } | null;
+  const best: Best[] = Array.from({ length: rest + 1 }, () => null);
+  best[0] = { four: 0, count: 0, take: [] };
+  for (let r = 1; r <= rest; r++) {
+    for (const l of lens) {
+      const prev = r - l >= 0 ? best[r - l] : null;
+      if (!prev) continue;
+      const cand = { four: prev.four + (l === 4 ? 1 : 0), count: prev.count + 1, take: [...prev.take, l] };
+      const cur = best[r];
+      const odd = (b: { four: number; count: number }) => b.count - b.four;
+      if (!cur || odd(cand) < odd(cur) || (odd(cand) === odd(cur) && cand.four > cur.four)) best[r] = cand;
+    }
+  }
+  const got = best[rest];
+  // 4D barrels first, the odd lengths just before the last barrel.
+  return got ? [...got.take].sort((a, b) => (a === 4 ? -1 : b === 4 ? 1 : b - a)) : null;
+}
+
+/** Barrel types by position, as the rules have always placed them (vent and side feed at 3 and 4, vacuum before the last). */
+function placeTypes(n: number, side: number, vac: boolean): string[] {
+  const t: string[] = Array.from({ length: n }, (_, i) => (i ? "Closed" : "Feed"));
+  if (side && n > 4) {
+    t[2] = "Vent";
+    t[3] = "Side";
+  }
+  if (side > 1 && n > 6) t[5] = "Side";
+  if (vac && n > 2) t[n - 2] = "Vac";
+  return t;
+}
+
+/**
+ * The suggested layout for an L/D: feed and last barrel 4D where they can be, the middle filled
+ * with as many 4D as possible, other allowed lengths only to make up the rest. Null when the
+ * allowed lengths cannot make the L/D exactly.
+ */
+export function suggestBarrels(ld: number, side: number, vac: boolean, rules: Pick<RuleTables, "BL"> = DEFAULT_BARREL_RULES): BarrelSpec[] | null {
+  const BL = rules.BL ?? DEFAULT_BARREL_RULES.BL;
+  if (!Number.isInteger(ld) || ld <= 0) return null;
+  for (const f of prefer(BL.feed)) {
+    for (const l of prefer(BL.last)) {
+      const rest = ld - f - l;
+      if (rest < 0) continue;
+      const mid = middleFill(rest, BL.middle);
+      if (!mid) continue;
+      const lens = [f, ...mid, l];
+      const types = placeTypes(lens.length, side, vac);
+      return lens.map((len, i) => ({ t: types[i]!, len }));
+    }
+  }
+  return null;
+}
+
+export type BarrelLayout = {
+  cells: BarrelSpec[];
+  /** True when the user's own layout is used. */
+  custom: boolean;
+  /** Total heating in kW: barrel heaters, plus the die heaters when set. */
+  kw: number;
+  heaters: number;
+  why: string;
+  heatWhy: string;
+  fl: string[];
+  /** Layout problems that stop submission: lengths that do not add up, or a length not allowed at its position. */
+  block: string[];
+};
+
+const lengthsText = (cells: BarrelSpec[]) => {
+  const count = new Map<number, number>();
+  for (const c of cells) count.set(c.len, (count.get(c.len) ?? 0) + 1);
+  return [...count].sort((a, b) => b[0] - a[0]).map(([len, k]) => `${k} × ${len}D`).join(" + ");
+};
+
+/** The layout a machine uses: the user's while it still matches the side feeds and vacuum, else the suggested one. */
+export function barrelLayout(ld: number, side: number, vac: boolean, rules: RuleTables, edited: ReadonlyArray<string | BarrelSpec> | null | undefined, editedFor?: number | null): BarrelLayout {
+  const BL = rules.BL ?? DEFAULT_BARREL_RULES.BL;
+  const HPB = rules.HPB ?? DEFAULT_BARREL_RULES.HPB;
+  const HW = rules.HW ?? DEFAULT_BARREL_RULES.HW;
+  const fl: string[] = [];
+  const block: string[] = [];
+  let cells: BarrelSpec[] | null = null;
+  let custom = false;
+  if (edited && edited.length) {
+    const mine = barrelSpecs(edited);
+    const ct = (t: string) => mine.filter((c) => c.t === t).length;
+    const total = mine.reduce((s, c) => s + c.len, 0);
+    // A layout edited for this L/D is kept while you finish it (Review blocks until it adds up); one made for another L/D is set aside.
+    const forThis = editedFor != null ? editedFor === ld : total === ld;
+    if (mine.length && ct("Side") === side && (ct("Vac") > 0) === vac && forThis) {
+      cells = mine;
+      custom = true;
+    } else fl.push(total !== ld ? `Your edited barrel layout is ${total}D but the L/D is now ${ld}, so the suggested layout is used. Edit it again on the Drawing step, or reset it there.` : "Your edited barrel layout no longer fits the side feeders and vacuum venting in the inputs, so the suggested layout is used. Edit it again on the Drawing step, or reset it there.");
+  }
+  if (!cells) {
+    cells = suggestBarrels(ld, side, vac, rules);
+    if (!cells) {
+      block.push(`${ld} L/D can't be made from the allowed barrel lengths. Set the barrels yourself on the Drawing step.`);
+      cells = [{ t: "Feed", len: BL.feed[0] ?? 4 }];
+    }
+  }
+  const total = cells.reduce((s, c) => s + c.len, 0);
+  if (total !== ld) block.push(`The barrels add up to ${total}D, but the L/D is ${ld}. Change the barrel lengths so they add up to ${ld}D.`);
+  const first = cells[0];
+  if (first && !BL.feed.includes(first.len)) block.push(`Barrel 1 (feed) is ${first.len}D. It can only be ${BL.feed.map((l) => l + "D").join(" or ")}.`);
+  const last = cells.length > 1 ? cells[cells.length - 1] : undefined;
+  if (last && !BL.last.includes(last.len)) block.push(`The last barrel is ${last.len}D. It can only be ${BL.last.map((l) => l + "D").join(" or ")}.`);
+  cells.slice(1, -1).forEach((c, i) => {
+    if (!BL.middle.includes(c.len)) block.push(`Barrel ${i + 2} is ${c.len}D. Middle barrels can be ${BL.middle.map((l) => l + "D").join(", ")}.`);
+  });
+  if (cells.length > 1 && cells[cells.length - 1]!.t !== "Closed") fl.push("The last barrel is not closed. It is normally closed to build pressure before the die.");
+  const heaters = cells.slice(1).reduce((s, c) => s + (HPB[String(c.len)] ?? 0), 0);
+  const dieW = (rules.DHW?.adapter ?? 0) + (rules.DHW?.head ?? 0);
+  const kw = (heaters * HW + dieW) / 1000;
+  return {
+    cells,
+    custom,
+    kw,
+    heaters,
+    why: `${custom ? "Your layout" : "Suggested"}: ${lengthsText(cells)} = ${total}D`,
+    heatWhy: `${heaters} barrel heaters × ${HW} W${dieW ? ` + ${dieW} W die adapter and head` : " (die adapter and head heaters not included: set their watts in Suggestion rules)"}`,
+    fl,
+    block,
+  };
+}
+
+const BARREL_KINDS: ReadonlyArray<readonly [type: string, key: string, item: string]> = [
+  ["Feed", "bf", "Feed barrel"], ["Closed", "bc", "Closed barrel"], ["Side", "bs", "Side-feed barrel"], ["Vent", "ba", "Atmospheric vent barrel"], ["Vac", "bv", "Vacuum vent barrel"],
+];
+
+/** Replaces the 4D barrel, heater and valve lines with ones counted from the layout, by type and length. */
+function barrelLines(L: GenLine[], lay: BarrelLayout, d: number, bm: string, rules: RuleTables): GenLine[] {
+  const HPB = rules.HPB ?? DEFAULT_BARREL_RULES.HPB;
+  const HW = rules.HW ?? DEFAULT_BARREL_RULES.HW;
+  const why = lay.custom ? "Counted from your barrel layout" : "Counted from the suggested barrel layout";
+  const barrels: GenLine[] = [];
+  for (const [t, key, item] of BARREL_KINDS) {
+    const lens = [...new Set(lay.cells.filter((c) => c.t === t).map((c) => c.len))].sort((a, b) => (a === 4 ? -1 : b === 4 ? 1 : b - a));
+    for (const len of lens) {
+      const qty = lay.cells.filter((c) => c.t === t && c.len === len).length;
+      const spec = `${d} mm, ${len}D (${d * len} mm)${t === "Feed" ? ", water cooled" : ""}`;
+      barrels.push(line([len === 4 || t === "Feed" ? key : `${key}-${len}`, "Extruder", item, spec, MATERIALS.barrel, bm, qty, "no.", "rule", t === "Feed" ? "Barrel 1, cooling only" : why]));
+    }
+  }
+  const heaters: GenLine[] = [];
+  const heated = lay.cells.slice(1);
+  for (const len of [...new Set(heated.map((c) => c.len))].sort((a, b) => (a === 4 ? -1 : b === 4 ? 1 : b - a))) {
+    const per = HPB[String(len)] ?? 0;
+    const k = heated.filter((c) => c.len === len).length;
+    if (!per) continue;
+    heaters.push(line([len === 4 ? "ht" : `ht-${len}`, "Electrical and control", "Barrel heater", `${HW} W, for ${len}D barrels (${per} per barrel)`, MATERIALS.heat, MATERIALS.heat[0], per * k, "nos.", "rule", `${per} per ${len}D barrel × ${k} barrels; total heating ${lay.kw.toLocaleString("en-US")} kW`]));
+  }
+  // Barrels go where the feed barrel was, heaters where the heater line was.
+  const out: GenLine[] = [];
+  for (const l of L) {
+    if (l.key === "bf") out.push(...barrels);
+    else if (l.key === "ht") out.push(...heaters);
+    else if (!["bc", "bs", "ba", "bv"].includes(l.key)) out.push(l.key === "sv" ? { ...l, qty: heated.length, why: "One per barrel after the feed barrel" } : l);
+  }
+  return out;
+}
 
 function machine(v: Inputs, ctx: GenContext): GenResult {
   const { P, CAP, HK } = ctx.rules;
   const guard: string[] = [];
-  const o = num(v.out), d = str(v.d) === "auto" ? (D.find((x) => (CAP[x] ?? -Infinity) >= o) || 95) : Number(v.d), ld = Number(v.ld), n = ld / 4, len = d * ld,
+  const o = num(v.out), d = str(v.d) === "auto" ? (D.find((x) => (CAP[x] ?? -Infinity) >= o) || 95) : Number(v.d), ld = Number(v.ld), len = d * ld,
     p = material(P, str(v.poly), guard), need = (o * p[0]) / 0.85, mot = num(v.kw) || MOTORS.find((x) => x >= need) || 1000, side = Number(v.side),
-    vac = str(v.vac) === "Yes", rpm = num(v.rpm), z = n + 1, hk = (n - 1) * hkw(HK, d) + 2, tq = rpm ? Math.round((9550 * mot) / (2 * rpm)) : 0, st = up(o / 10) || 1;
+    vac = str(v.vac) === "Yes", rpm = num(v.rpm), tq = rpm ? Math.round((9550 * mot) / (2 * rpm)) : 0, st = up(o / 10) || 1;
+  // CHG-000075: with barrel length rules the barrels follow a layout (yours, or the suggested one); without, every barrel is 4D.
+  const lay = ctx.rules.BL ? barrelLayout(ld, side, vac, ctx.rules, ctx.barrels, ctx.barrelsLd) : null;
+  const n = lay ? lay.cells.length : ld / 4, z = n + 1, hk = lay ? lay.kw : (n - 1) * hkw(HK, d) + 2;
   let L: GenLine[] = [];
   const a = (...x: Line) => L.push(line(x));
   const sm = materialName("screw", p[1]), bm = materialName("barrel", p[2]), closed = n - 1 - side - (side ? 1 : 0) - (vac ? 1 : 0);
@@ -231,7 +420,8 @@ function machine(v: Inputs, ctx: GenContext): GenResult {
   }
   if (side > 1) strip[5] = { t: "Side", c: "k" };
   if (vac) strip[n - 2] = { t: "Vac", c: "o" };
-  const fl: string[] = [...guard];
+  if (lay) strip = lay.cells.map((c) => ({ t: c.t, c: cellColour(c.t), len: c.len }));
+  const fl: string[] = [...guard, ...(lay?.fl ?? [])];
   if (!o) fl.push("Enter the required output.");
   if (num(v.kw) && num(v.kw) < need) fl.push(`The ${mot} kW motor is below the ${need.toFixed(1)} kW this output needs.`);
   if (!rpm) fl.push("Enter the screw speed to calculate torque.");
@@ -239,7 +429,8 @@ function machine(v: Inputs, ctx: GenContext): GenResult {
   const calc: CalcRow[] = [
     ["Screw diameter", d + " mm", str(v.d) === "auto" ? "Smallest size whose sample limit covers the output" : "Fixed by you"],
     ["Process length", len.toLocaleString("en-IN") + " mm", `${d} mm × ${ld} L/D`],
-    ["Barrels", n, `${ld} L/D ÷ 4D per barrel`],
+    lay ? ["Barrels", n, lay.why] : ["Barrels", n, `${ld} L/D ÷ 4D per barrel`],
+    ...(lay ? [["Barrel heating", `${lay.kw.toLocaleString("en-US")} kW`, lay.heatWhy] as CalcRow] : []),
     ["Main motor", mot + " kW", `${o} × ${p[0]} ÷ 0.85 = ${need.toFixed(1)} kW needed${num(v.kw) ? ", size fixed in the inputs" : ", rounded up to a standard motor"}`],
     ["Torque per shaft", tq + " Nm", `9550 × ${mot} ÷ (2 × ${rpm})`],
     ["Screw metallurgy", sm, "From the material to be processed"],
@@ -247,20 +438,24 @@ function machine(v: Inputs, ctx: GenContext): GenResult {
   const x: GenResult["x"] = { d, ld, n, len, mot, tq, rpm, o, z, hk, sm, bm, side, vac, st };
 
   // POC "added when merged": an edited barrel layout replaces the generated one while it still fits.
-  const bl = ctx.barrels;
-  if (bl !== undefined && bl !== null) {
-    const ct = (t: string) => bl.filter((y) => y === t).length;
+  const bl = lay ? null : ctx.barrels;
+  if (lay) {
+    x.custom = lay.custom;
+    L = barrelLines(L, lay, d, bm, ctx.rules);
+  } else if (bl !== undefined && bl !== null) {
+    const types = bl.map((y) => (typeof y === "string" ? y : y.t));
+    const ct = (t: string) => types.filter((y) => y === t).length;
     const custom = bl.length === n && ct("Side") === side && (ct("Vac") > 0) === vac;
     x.custom = custom;
     if (!custom) fl.push("Your edited barrel layout no longer fits the inputs, so the generated layout is used. Edit it again in the Drawing step, or reset it there.");
     else {
-      strip = bl.map((t) => ({ t, c: t === "Feed" || t === "Side" ? "k" : t === "Closed" ? "" : "o" }));
+      strip = types.map((t) => ({ t, c: cellColour(t) }));
       const W = "Counted from your barrel layout";
       const at = L.findIndex((l) => l.key === "bc");
       L = L.filter((l) => !["bc", "bs", "ba", "bv"].includes(l.key));
       const kinds: Array<[string, string, string]> = [["bc", "Closed barrel", "Closed"], ["bs", "Side-feed barrel", "Side"], ["ba", "Atmospheric vent barrel", "Vent"], ["bv", "Vacuum vent barrel", "Vac"]];
       L.splice(at, 0, ...kinds.filter((y) => ct(y[2])).map((y) => line([y[0], "Extruder", y[1], `${d} mm, 4D${y[0] === "bc" ? ` (${d * 4} mm)` : ""}`, M.barrel, bm, ct(y[2]), "no.", "rule", W])));
-      if (bl[bl.length - 1] !== "Closed") fl.push("The last barrel is not closed. It is normally closed to build pressure before the die.");
+      if (types[types.length - 1] !== "Closed") fl.push("The last barrel is not closed. It is normally closed to build pressure before the die.");
     }
   }
   a("ldr", B, "Vacuum loader", "For the main hopper", M.none, "Bought-out item", 1, "no.", "opt", "Optional item");
@@ -286,13 +481,13 @@ function machine(v: Inputs, ctx: GenContext): GenResult {
   if (sp > Number(ctx.masters.torqueLimit)) fl.push(`Specific torque ${sp.toFixed(1)} Nm/cm³ is above the gearbox limit of ${ctx.masters.torqueLimit}. Use a larger screw, higher speed or smaller motor.`);
   const shaft = L.find((l) => l.key === "sh");
   const S: Record<string, string[]> = {
-    "Technical specification": [`Screw diameter: ${d} mm`, `Do/Di ratio: ${k}`, `Centre distance: ${c.toFixed(1)} mm`, `L/D ratio: ${ld}`, `Process length: ${len.toLocaleString("en-US")} mm`, "Shaft rotation: Co-rotating, intermeshing", `Maximum screw speed: ${rpm} rpm`, `Main motor: ${mot} kW`, `Torque per shaft: ${tq} Nm`, `Output: ${o} kg/hr on ${str(v.poly)}, subject to formulation`, `Temperature zones: ${z}`, `Pelletizing: ${pel}`, `Control system: ${str(v.auto)}`],
+    "Technical specification": [`Screw diameter: ${d} mm`, `Do/Di ratio: ${k}`, `Centre distance: ${c.toFixed(1)} mm`, `L/D ratio: ${ld}`, `Process length: ${len.toLocaleString("en-US")} mm`, "Shaft rotation: Co-rotating, intermeshing", `Maximum screw speed: ${rpm} rpm`, `Main motor: ${mot} kW`, `Torque per shaft: ${tq} Nm`, `Output: ${o} kg/hr on ${str(v.poly)}, subject to formulation`, `Temperature zones: ${z}`, ...(lay ? [`Barrel heating: ${lay.kw.toLocaleString("en-US")} kW installed`] : []), `Pelletizing: ${pel}`, `Control system: ${str(v.auto)}`],
     "Materials of construction": [`Screw shafts: ${shaft?.moc ?? ""}`, `Screw elements: ${sm}`, `Barrels: ${bm}`],
     "Utilities required": [`Main motor and barrel heating: About ${Math.round(mot + hk)} kW (other drives extra)`, "Cooling water: Flow to be confirmed with the layout drawing", "Compressed air: 6 bar, clean and dry"],
     "Scope of supply": ["Design, manufacture and assembly of items listed", "No-load trial at our works", "Operation and maintenance manual", "Supervision of erection and commissioning"],
     Exclusions: ["Civil work and foundations", "Power cabling up to the panel", "Cooling tower, chiller and compressor", "Unloading at site and raw material for trials"],
   };
-  return { x, L, fl, strip, cap: `Barrel layout, ${n} barrels, material flows left to right`, calc, S };
+  return { x, L, fl, ...(lay?.block.length ? { block: lay.block } : {}), strip, cap: `Barrel layout, ${n} barrels, material flows left to right`, calc, S };
 }
 
 function spares(v: Inputs, ctx: GenContext): GenResult {

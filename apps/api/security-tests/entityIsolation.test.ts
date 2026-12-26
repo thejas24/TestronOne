@@ -7008,6 +7008,10 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     const stored = (await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } })).state as { m: { materials?: Record<string, string[]> } };
     expect(stored.m.materials?.barrel).toContain("Test bimetallic liner");
     expect(stored.m.materials?.barrel).not.toContain("Crafted");
+    // CHG-000075: a new draft carries the barrel length and heater rules.
+    const rules = ((await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } })).state as { m: { rules: { BL?: unknown; HW?: number } } }).m.rules;
+    expect(rules.BL).toEqual({ feed: [4, 6], middle: [1, 4, 6], last: [2, 4] });
+    expect(rules.HW).toBe(250);
 
     // Put the rules back as they were for later tests (built-in positions).
     expect((await call("superAdmin", "put", `/api/quote-masters/${uae}/rules`, { content: { doDi: "1.55", torqueLimit: "11.3", tables: JSON.stringify(DEFAULT_RULE_TABLES) }, expectedVersion: await latest("rules") })).status).toBe(200);

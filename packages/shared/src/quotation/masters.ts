@@ -7,7 +7,7 @@
 import { DEFAULT_TAX_SETTINGS, type TaxSettings } from "./quoteTax.js";
 import { DEFAULT_CHARGES, type QuoteCharge } from "./combine.js";
 import type { MachineModel } from "./document.js";
-import { MATERIAL_KINDS, MATERIAL_KIND_LABELS, MATERIALS, materialName, type MaterialKind } from "./rules.js";
+import { DEFAULT_BARREL_RULES, MATERIAL_KINDS, MATERIAL_KIND_LABELS, MATERIALS, materialName, type MaterialKind } from "./rules.js";
 import type { MaterialLists, RuleMasters, RuleTables } from "./types.js";
 
 export const QUOTE_MASTER_KINDS = ["company", "bank", "signatories", "machine_models", "component_makes", "clauses", "charges", "tax", "rules", "materials"] as const;
@@ -264,7 +264,7 @@ export function validateMasterContent(kind: QuoteMasterKind, input: unknown): { 
     return { ok: false, error: (e as Error).message };
   }
   if (kind === "rules" && out.tables && !isRuleTables(JSON.parse(out.tables as string))) {
-    return { ok: false, error: "Rule tables (JSON): needs P (polymer → [kWh per kg, screw material, barrel material]), CAP and HK (diameter → number)" };
+    return { ok: false, error: "Rule tables (JSON): needs P (polymer → [kWh per kg, screw material, barrel material]), CAP and HK (diameter → number); optional BL (feed, middle, last: lengths in D), HPB (length → heaters), HW (watts per heater), DHW (adapter, head watts)" };
   }
   if (kind === "materials") {
     const seen = new Set<string>();
@@ -291,7 +291,14 @@ export function isRuleTables(value: unknown): value is RuleTables {
   const P = v.P;
   const isRef = (r: unknown) => (typeof r === "number" && Number.isInteger(r) && r >= 0) || (typeof r === "string" && r.trim() !== "" && r.length <= 80);
   const pOk = !!P && typeof P === "object" && !Array.isArray(P) && Object.values(P).every((t) => Array.isArray(t) && t.length === 3 && typeof t[0] === "number" && Number.isFinite(t[0]) && isRef(t[1]) && isRef(t[2]));
-  return pOk && isNumberMap(v.CAP) && isNumberMap(v.HK) && Object.keys(v).every((k) => k === "P" || k === "CAP" || k === "HK");
+  const lens = (l: unknown) => Array.isArray(l) && l.length > 0 && l.every((n) => typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= 20);
+  const BL = v.BL as Record<string, unknown> | undefined;
+  const blOk = BL === undefined || (!!BL && typeof BL === "object" && lens(BL.feed) && lens(BL.middle) && lens(BL.last) && Object.keys(BL).every((k) => ["feed", "middle", "last"].includes(k)));
+  const hpbOk = v.HPB === undefined || (isNumberMap(v.HPB) && Object.values(v.HPB as object).every((n) => Number.isInteger(n) && n >= 0));
+  const hwOk = v.HW === undefined || (typeof v.HW === "number" && Number.isFinite(v.HW) && v.HW > 0);
+  const D = v.DHW as Record<string, unknown> | undefined;
+  const dOk = D === undefined || (!!D && typeof D === "object" && Object.entries(D).every(([k, n]) => ["adapter", "head"].includes(k) && typeof n === "number" && Number.isFinite(n) && n >= 0));
+  return pOk && isNumberMap(v.CAP) && isNumberMap(v.HK) && blOk && hpbOk && hwOk && dOk && Object.keys(v).every((k) => ["P", "CAP", "HK", "BL", "HPB", "HW", "DHW"].includes(k));
 }
 
 /** Required fields (and required row cells) still empty — shown on the Masters page and blocking approval. */
@@ -404,4 +411,13 @@ export function unknownRuleMaterials(rules: RuleTables, lists: MaterialLists | u
     }
   }
   return out;
+}
+
+/**
+ * CHG-000075: rule tables for a new or refreshed draft: the owner's barrel length and heater rules
+ * fill in whatever the tables do not set. Drafts and revisions made earlier keep their own tables
+ * (without these keys), so their barrels stay 4D with the older heater count.
+ */
+export function withBarrelRules(tables: RuleTables): RuleTables {
+  return { ...tables, BL: tables.BL ?? DEFAULT_BARREL_RULES.BL, HPB: tables.HPB ?? DEFAULT_BARREL_RULES.HPB, HW: tables.HW ?? DEFAULT_BARREL_RULES.HW };
 }

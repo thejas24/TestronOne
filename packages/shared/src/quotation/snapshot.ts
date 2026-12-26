@@ -91,6 +91,8 @@ export type PartSnapshot = {
   inputs: Record<string, { label: string; value?: InputValue }>;
   lines: SnapshotLine[];
   barrels: string[] | null;
+  /** CHG-000075: each barrel's length in D; absent on snapshots made before (every barrel 4D). */
+  barrelLengths?: number[];
   calculated: Array<{ name: string; value: string }>;
   warnings: string[];
   sections: Array<{ title: string; text: string }>;
@@ -122,6 +124,7 @@ export function snapshotPart(S: QuoteState, requirementVersion = 1, type: QuoteP
     inputs: Object.fromEntries(inputFields(D.type).map((x) => [x.id, { label: x.label, value: D.v[x.id] }])),
     lines: D.all.map((l) => ({ key: l.key, group: l.grp, item: l.item, specification: l.spec, material: l.moc, qty: Number(l.qty), unit: l.unit, supply: l.sp, source: l.src, reason: l.why, make: makes.get(l.key) })),
     barrels: D.type === "machine" ? D.g.strip.map((s) => s.t) : null,
+    ...(D.type === "machine" && D.g.strip.some((s) => s.len !== undefined) ? { barrelLengths: D.g.strip.map((s) => s.len ?? 4) } : {}),
     calculated: D.g.calc.map((c) => ({ name: c[0], value: String(c[1]) })),
     warnings: D.g.fl,
     sections: D.sec.map((s) => ({ title: s.t, text: s.x })),

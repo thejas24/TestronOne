@@ -36,9 +36,27 @@ export type RuleTables = {
   P: Record<string, readonly [number, MaterialRef, MaterialRef]>;
   /** Screw diameter (mm) -> sample output limit (kg/hr). */
   CAP: Record<string, number>;
-  /** Screw diameter (mm) -> heater kW per barrel. */
+  /** Screw diameter (mm) -> heater kW per barrel (older tables; drafts made before CHG-000075). */
   HK: Record<string, number>;
+  /**
+   * CHG-000075: barrel lengths in D allowed by position. Present, the barrels follow the layout
+   * (mixed lengths, heaters by length); absent (older drafts and issued revisions), every barrel is
+   * 4D with HK heaters, as before.
+   */
+  BL?: BarrelLengthRules;
+  /** CHG-000075: heaters per barrel, by its length in D (e.g. "4": 4). */
+  HPB?: Record<string, number>;
+  /** CHG-000075: watts per barrel heater. */
+  HW?: number;
+  /** CHG-000075: die adapter and die head heater watts, added to the total heating when set. */
+  DHW?: { adapter?: number; head?: number };
 };
+
+/** CHG-000075: lengths (in D) a barrel may have at each position. Barrel 1 is the feed (never heated). */
+export type BarrelLengthRules = { feed: number[]; middle: number[]; last: number[] };
+
+/** CHG-000075: one barrel of a layout: its type and its length in D. */
+export type BarrelSpec = { t: string; len: number };
 
 /** Values from the masters that the machine rules read (POC: MASTERS.doDi and torqueLimit). */
 export type RuleMasters = {
@@ -63,7 +81,7 @@ export type GenLine = {
   why: string;
 };
 
-export type StripCell = { t: string; c: string; n?: number; g?: number };
+export type StripCell = { t: string; c: string; n?: number; g?: number; /** CHG-000075: barrel length in D (machine layouts). */ len?: number };
 
 /** [name, value, how it was worked out] */
 export type CalcRow = [string, string | number, string];
@@ -72,6 +90,8 @@ export type GenResult = {
   x: Record<string, number | string | boolean>;
   L: GenLine[];
   fl: string[];
+  /** CHG-000075: problems that stop submission and approval (a barrel layout that does not fit the rules). */
+  block?: string[];
   strip: StripCell[];
   cap: string;
   calc: CalcRow[];
@@ -142,7 +162,10 @@ export type PartState = {
   on: Record<string, boolean>;
   pending: boolean;
   ok: boolean;
-  bl?: string[];
+  /** Edited barrel layout: types only (older drafts, each 4D) or, from CHG-000075, type and length. */
+  bl?: Array<string | BarrelSpec>;
+  /** CHG-000075: the L/D the barrel layout was edited for; a different L/D sets the layout aside. */
+  blLd?: number;
   fb?: FormBomRow[] | null;
   dr?: { show?: Record<string, boolean>; text?: Record<string, string>; nums?: boolean; dim?: boolean; cap?: string };
   notes?: Note[];

@@ -43,6 +43,7 @@ export function reviewChecks(input: ReviewInput): ReviewIssue[] {
   if (!input.signatory?.trim()) block("no_signatory", "Choose who signs the quotation.");
   if (offer.totalMinor < 0) block("negative_total", "The total is below zero. Check the discount and charges.");
   for (const [type, d] of Object.entries(input.derived) as Array<[QuotePartType, DerivedPart]>) for (const w of d.g.fl) warn("rule_warning", w, type);
+  for (const [type, d] of Object.entries(input.derived) as Array<[QuotePartType, DerivedPart]>) for (const b of d.g.block ?? []) block("barrel_layout", b, type);
   for (const [type, n] of Object.entries(input.uncheckedNotes ?? {}) as Array<[QuotePartType, number]>) if (n) warn("unchecked_notes", `${n} ${n === 1 ? "note" : "notes"} from the requirement form not yet checked.`, type);
   return out;
 }
