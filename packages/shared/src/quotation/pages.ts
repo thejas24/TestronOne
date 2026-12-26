@@ -151,7 +151,7 @@ function slots(D: DerivedPart): Slot[] {
   }
 }
 function art(D: DerivedPart, id: string, cap: string): string {
-  if (id === "hero") return D.type === "machine" ? drawExtruder(barrelPurposes(D.g.strip), String(D.g.x.ld ?? ""), D.dr) : drawExtruder(defaultBarrels(10), 40);
+  if (id === "hero") return D.type === "machine" ? drawExtruder(barrelPurposes(D.g.strip), String(D.g.x.ld ?? ""), D.dr, D.g.strip.map((c) => c.len ?? 4)) : drawExtruder(defaultBarrels(10), 40);
   if (/crew/.test(cap) && !/gear/.test(cap)) return drawScrew();
   if (/shaft/.test(cap)) return drawShaft();
   if (/gearbox/i.test(cap)) return drawGearbox();

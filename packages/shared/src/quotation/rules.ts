@@ -283,6 +283,7 @@ export function barrelLayout(ld: number, side: number, vac: boolean, rules: Rule
   const HW = rules.HW ?? DEFAULT_BARREL_RULES.HW;
   const fl: string[] = [];
   const block: string[] = [];
+  if (!Number.isInteger(ld) || ld < 16 || ld > 80) block.push(`The L/D must be a whole number from 16 to 80 (now ${Number.isFinite(ld) ? ld : "blank"}).`);
   let cells: BarrelSpec[] | null = null;
   let custom = false;
   if (edited && edited.length) {

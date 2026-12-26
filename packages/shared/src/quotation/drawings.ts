@@ -33,13 +33,18 @@ type Equip = { show: boolean; text: string; cust?: boolean };
 const DEFAULT_TEXT: Record<string, string> = { motor: "Main motor", gear: "Gearbox", feed: "Main feeder", vent: "Vent", side: "Side feeder", vac: "Vacuum", die: "Die" };
 
 /** General arrangement of a twin-screw extruder. `o` is the engine's drawing options; without them the plain arrangement is drawn. */
-export function drawExtruder(bs: ReadonlyArray<readonly [string, string, string]>, ld: number | string, o?: Drawing | null): string {
+export function drawExtruder(bs: ReadonlyArray<readonly [string, string, string]>, ld: number | string, o?: Drawing | null, lens?: readonly number[]): string {
   const E = (k: string): Equip => o?.p[k] ?? { show: !["liq", "screen", "pel"].includes(k), text: DEFAULT_TEXT[k] ?? "" };
   const Tx = (k: string, x: number, y: number, a?: string) => (E(k).text ? T(x, y, E(k).text + (E(k).cust ? "*" : ""), a) : "");
   const n = bs.length;
   const pel = E("pel").show;
   const x0 = 232;
   const w = Math.min(34, (pel ? 232 : E("screen").show ? 322 : 350) / Math.max(n, 1));
+  // CHG-000075: with barrel lengths, each barrel is drawn in proportion to its length; the barrel run keeps its width.
+  const mixed = !!lens && lens.length === n && lens.some((l) => l !== lens[0]);
+  const sumLen = mixed ? lens!.reduce((a, b) => a + b, 0) : n;
+  const ws = bs.map((_b, i) => (mixed ? (w * n * lens![i]!) / sumLen : w));
+  const xs = ws.map((_w, i) => x0 + ws.slice(0, i).reduce((a, b) => a + b, 0));
   const y = 98;
   const once: Record<string, boolean> = {};
   const first = (k: string) => (once[k] ? false : (once[k] = true));
@@ -47,12 +52,12 @@ export function drawExtruder(bs: ReadonlyArray<readonly [string, string, string]
   if (E("motor").show) s += R(30, 86, 88, 64) + [46, 58, 70, 82, 94].map((x) => L(x, 94, x, 142, G, 1)).join("") + R(48, 150, 52, 26) + Tx("motor", 74, 80) + R(118, 110, 20, 18, "#e8f4fb", B);
   if (E("gear").show) s += P("M138 92H212L222 100V146H138Z") + R(148, 146, 56, 30) + Tx("gear", 180, 86) + R(222, 104, 10, 32, "#f2f2f2");
   bs.forEach((_b, i) => {
-    const x = x0 + i * w;
-    s += R(x, y, w, 42, i % 2 ? "#fff" : "#f5fafd") + L(x, y + 21, x + w, y + 21, B, 1, 'stroke-dasharray="4 3"') + (o && !o.nums ? "" : T(x + w / 2, 154, i + 1, "middle", 10, G));
+    const x = xs[i]!, bw = ws[i]!;
+    s += R(x, y, bw, 42, i % 2 ? "#fff" : "#f5fafd") + L(x, y + 21, x + bw, y + 21, B, 1, 'stroke-dasharray="4 3"') + (o && !o.nums ? "" : T(x + bw / 2, 154, i + 1, "middle", 10, G)) + (mixed && bw >= 12 ? T(x + bw / 2, y + 36, lens![i] + "D", "middle", 8, G) : "");
   });
   bs.forEach((b, i) => {
-    const c = x0 + i * w + w / 2;
-    const h = Math.min(7, w / 2 - 2);
+    const c = xs[i]! + ws[i]! / 2;
+    const h = Math.max(1, Math.min(7, ws[i]! / 2 - 2));
     if (b[0] === "feed" && E("feed").show) s += P(`M${c - 24} 40H${c + 24}L${c + 7} 76V${y}H${c - 7}V76Z`) + Tx("feed", c + 30, 50, "start");
     if (i === 1 && E("liq").show) s += L(c, 140, c, 158, B) + `<circle cx="${c}" cy="164" r="6" fill="#e8f4fb" stroke="${B}" stroke-width="1.5"/>` + Tx("liq", c - 10, 170, "end");
     if (b[0] === "vent" && E("vent").show) s += R(c - h, 84, h * 2, 14) + (first("vent") ? Tx("vent", c, 78, "start") : "");

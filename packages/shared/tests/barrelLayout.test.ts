@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_RULE_TABLES,
   derivePart,
+  drawExtruder,
+  barrelPurposes,
   diffPartRevisions,
   snapshotPart,
   formValuesToAnswers,
@@ -146,5 +148,31 @@ describe("machine BOM with barrel rules", () => {
   it("accepts the barrel keys in the rule tables", () => {
     expect(isRuleTables(withBarrelRules(DEFAULT_RULE_TABLES))).toBe(true);
     expect(isRuleTables({ ...withBarrelRules(DEFAULT_RULE_TABLES), BL: { feed: [], middle: [4], last: [4] } })).toBe(false);
+  });
+
+  it("draws barrels in proportion to their lengths, labelled with their length", () => {
+    const S = current();
+    S.q.machine!.bl = [{ t: "Feed", len: 6 }, ...Array.from({ length: 7 }, () => ({ t: "Closed", len: 4 })), { t: "Closed", len: 1 }, { t: "Closed", len: 1 }, { t: "Closed", len: 4 }];
+    S.q.machine!.blLd = 40;
+    const D = derivePart(S, "machine");
+    const svg = drawExtruder(barrelPurposes(D.g.strip), 40, D.dr, D.g.strip.map((c) => c.len ?? 4));
+    const widths = [...svg.matchAll(/<rect x="[\d.]+" y="98" width="([\d.]+)"/g)].map((m) => Number(m[1]));
+    expect(widths).toHaveLength(11);
+    expect(widths[0]! / widths[1]!).toBeCloseTo(1.5);
+    expect(widths[8]! / widths[1]!).toBeCloseTo(0.25);
+    expect(svg).toContain(">6D<");
+  });
+
+  it("blocks an L/D outside 16 to 80, and draws even very short barrels with a positive width", () => {
+    const S = current();
+    S.q.machine!.v.ld = 90;
+    expect(derivePart(S, "machine").g.block?.some((b) => b.startsWith("The L/D must be a whole number"))).toBe(true);
+    S.q.machine!.v.ld = 80;
+    S.q.machine!.v.vac = "Yes";
+    S.q.machine!.bl = [{ t: "Feed", len: 4 }, ...Array.from({ length: 70 }, () => ({ t: "Closed", len: 1 })), { t: "Vac", len: 1 }, { t: "Closed", len: 6 }];
+    S.q.machine!.blLd = 80;
+    const D = derivePart(S, "machine");
+    const svg = drawExtruder(barrelPurposes(D.g.strip), 80, D.dr, D.g.strip.map((c) => c.len ?? 4));
+    expect(svg).not.toMatch(/width="-/);
   });
 });
