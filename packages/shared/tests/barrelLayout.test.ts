@@ -16,6 +16,8 @@ import {
   quoteStateFromAnswers,
   suggestBarrels,
   withBarrelRules,
+  builtInMaterialRows,
+  materialsOf,
   type QuoteState,
 } from "../src/quotation/index.js";
 
@@ -174,5 +176,32 @@ describe("machine BOM with barrel rules", () => {
     const D = derivePart(S, "machine");
     const svg = drawExtruder(barrelPurposes(D.g.strip), 80, D.dr, D.g.strip.map((c) => c.len ?? 4));
     expect(svg).not.toMatch(/width="-/);
+  });
+});
+
+describe("review fixes (2026-12-26)", () => {
+  it("a huge L/D is blocked at once, without solving a layout for it", () => {
+    const S = current();
+    S.q.machine!.v.ld = 100_000_000;
+    const started = Date.now();
+    const g = derivePart(S, "machine").g;
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(g.block?.some((m) => m.includes("16 to 80"))).toBe(true);
+    expect(suggestBarrels(100_000_000, 0, false)).toBeNull();
+  });
+
+  it("choosing the material of one barrel line keeps the retired warning for another line of the same name", () => {
+    const S = current();
+    S.q.machine!.v.ld = 42;
+    const lines = derivePart(S, "machine").all.filter((l) => l.key === "bc" || l.key === "bc-6");
+    expect(lines.map((l) => l.key).sort()).toEqual(["bc", "bc-6"]);
+    const moc = lines[0]!.moc;
+    const mine = (m: string) => m.startsWith(`${lines[0]!.item}: ${moc} is no longer`);
+    S.m.materials = materialsOf({ materials: builtInMaterialRows().map((r) => (r.type === "barrel" && r.name === moc ? { ...r, active: "no" } : r)) });
+    expect(derivePart(S, "machine").g.fl.filter(mine).length).toBe(2);
+    S.q.machine!.e.bc = { moc: { v: "x", b: "x" } };
+    expect(derivePart(S, "machine").g.fl.filter(mine).length).toBe(1);
+    S.q.machine!.e["bc-6"] = { moc: { v: "x", b: "x" } };
+    expect(derivePart(S, "machine").g.fl.filter(mine).length).toBe(0);
   });
 });

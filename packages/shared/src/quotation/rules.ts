@@ -42,7 +42,7 @@ export function materialName(kind: "screw" | "barrel", ref: MaterialRef | undefi
  * that the master no longer has becomes the list's first; a material from the customer's form
  * (not a built-in name) is kept as written.
  */
-function withMaterialLists(L: GenLine[], lists: MaterialLists | undefined, fl: string[]): GenLine[] {
+function withMaterialLists(L: GenLine[], lists: MaterialLists | undefined, retired: Record<string, string>): GenLine[] {
   if (!lists) return L;
   return L.map((l) => {
     const kind = MATERIAL_KINDS.find((k) => MATERIALS[k] === l.mocs);
@@ -51,7 +51,7 @@ function withMaterialLists(L: GenLine[], lists: MaterialLists | undefined, fl: s
     const builtIn = (MATERIALS[kind] as readonly string[]).includes(l.moc);
     if (list.includes(l.moc) || !builtIn) return { ...l, mocs: list };
     const moc = list[0] ?? l.moc;
-    fl.push(`${l.item}: ${l.moc} is no longer in the Materials master, so ${moc} is shown. Choose the material in Bill of Materials.`);
+    retired[l.key] = (`${l.item}: ${l.moc} is no longer in the Materials master, so ${moc} is shown. Choose the material in Bill of Materials.`);
     return { ...l, mocs: list, moc };
   });
 }
@@ -241,7 +241,8 @@ function placeTypes(n: number, side: number, vac: boolean): string[] {
  */
 export function suggestBarrels(ld: number, side: number, vac: boolean, rules: Pick<RuleTables, "BL"> = DEFAULT_BARREL_RULES): BarrelSpec[] | null {
   const BL = rules.BL ?? DEFAULT_BARREL_RULES.BL;
-  if (!Number.isInteger(ld) || ld <= 0) return null;
+  // Only the L/D range the wizard allows is solved: a huge value must not tie up the server.
+  if (!Number.isInteger(ld) || ld < 16 || ld > 80) return null;
   for (const f of prefer(BL.feed)) {
     for (const l of prefer(BL.last)) {
       const rest = ld - f - l;
@@ -286,8 +287,9 @@ export function barrelLayout(ld: number, side: number, vac: boolean, rules: Rule
   if (!Number.isInteger(ld) || ld < 16 || ld > 80) block.push(`The L/D must be a whole number from 16 to 80 (now ${Number.isFinite(ld) ? ld : "blank"}).`);
   let cells: BarrelSpec[] | null = null;
   let custom = false;
+  const validLd = Number.isInteger(ld) && ld >= 16 && ld <= 80;
   if (edited && edited.length) {
-    const mine = barrelSpecs(edited);
+    const mine = barrelSpecs(edited.slice(0, 100));
     const ct = (t: string) => mine.filter((c) => c.t === t).length;
     const total = mine.reduce((s, c) => s + c.len, 0);
     // A layout edited for this L/D is kept while you finish it (Review blocks until it adds up); one made for another L/D is set aside.
@@ -298,7 +300,7 @@ export function barrelLayout(ld: number, side: number, vac: boolean, rules: Rule
     } else fl.push(total !== ld ? `Your edited barrel layout is ${total}D but the L/D is now ${ld}, so the suggested layout is used. Edit it again on the Drawing step, or reset it there.` : "Your edited barrel layout no longer fits the side feeders and vacuum venting in the inputs, so the suggested layout is used. Edit it again on the Drawing step, or reset it there.");
   }
   if (!cells) {
-    cells = suggestBarrels(ld, side, vac, rules);
+    cells = validLd ? suggestBarrels(ld, side, vac, rules) : [{ t: "Feed", len: BL.feed[0] ?? 4 }];
     if (!cells) {
       block.push(`${ld} L/D can't be made from the allowed barrel lengths. Set the barrels yourself on the Drawing step.`);
       cells = [{ t: "Feed", len: BL.feed[0] ?? 4 }];
@@ -674,6 +676,8 @@ const GENERATORS: Record<QuotePartType, (v: Inputs, ctx: GenContext) => GenResul
 /** Runs the rules for one part. Pure: the same inputs and tables always give the same result. */
 export function generatePart(type: QuotePartType, inputs: Inputs, ctx: GenContext): GenResult {
   const g = GENERATORS[type](inputs, ctx);
-  const fl = [...g.fl];
-  return { ...g, L: withMaterialLists(g.L, ctx.masters.materials, fl), fl };
+  const retired: Record<string, string> = {};
+  const L = withMaterialLists(g.L, ctx.masters.materials, retired);
+  // Retired-material warnings go in retired only: derivePart adds those whose line material is not chosen yet.
+  return { ...g, L, retired };
 }

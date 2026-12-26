@@ -92,6 +92,8 @@ export type GenResult = {
   fl: string[];
   /** CHG-000075: problems that stop submission and approval (a barrel layout that does not fit the rules). */
   block?: string[];
+  /** Retired-material warnings by line key (shown until that line's material is chosen). */
+  retired?: Record<string, string>;
   strip: StripCell[];
   cap: string;
   calc: CalcRow[];

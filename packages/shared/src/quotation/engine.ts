@@ -195,8 +195,8 @@ export function derivePart(S: QuoteState, type: QuotePartType = S.type): Derived
     }
   }
   // CHG-000074: a retired-material warning goes once the user has chosen that line's material.
-  const chosen = g.L.filter((l) => q.e[l.key]?.moc).map((l) => `${l.item}: `);
-  if (chosen.length) g.fl = g.fl.filter((m) => !(m.includes("Materials master") && chosen.some((c) => m.startsWith(c))));
+  // Keyed by line, so two lines with the same name (4D and 6D closed barrels) are told apart.
+  g.fl = [...g.fl, ...Object.entries(g.retired ?? {}).filter(([key]) => !q.e[key]?.moc).map(([, m]) => m)];
   for (const l of all) {
     const e = q.sp[l.key];
     l.ev = e ?? null;

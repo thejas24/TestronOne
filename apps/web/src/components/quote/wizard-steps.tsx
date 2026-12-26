@@ -1074,7 +1074,9 @@ function IncotermCard({ w }: { w: WizardCtx }) {
   const clash = row ? chargesAgainstIncoterm(charges, row) : [];
   const choose = (code: string) => {
     const next = rows.find((r) => r.code === code);
-    up((x) => { x.t.inco = code ? composeIncoterm(code, next?.code === NOT_APPLICABLE_CODE ? "" : got.place) : ""; });
+    // The place carries over only when it means the same thing (for example port of loading under FOB and FAS).
+    const keep = !!row && !!next && next.code !== NOT_APPLICABLE_CODE && row.place.trim().toLowerCase() === next.place.trim().toLowerCase();
+    up((x) => { x.t.inco = code ? composeIncoterm(code, keep ? got.place : "") : ""; });
     // Charges are for the whole quotation: they follow only when no other part has an Incoterm with other payers.
     const others = parts(w.state).filter((p) => p !== w.part).map((p) => parseIncoterm(w.state.q[p]?.t.inco ?? "", rows).row).filter((r): r is NonNullable<typeof r> => !!r && r.code !== NOT_APPLICABLE_CODE);
     if (next && others.some((r) => r.freight !== next.freight || r.insurance !== next.insurance)) {
