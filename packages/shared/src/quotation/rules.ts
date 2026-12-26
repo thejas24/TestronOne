@@ -5,12 +5,18 @@
  * shared tables on every run), and an unknown material gives a warning instead of a crash.
  * Expressions are kept as in the POC so the generated text matches it character for character.
  */
-import type { CalcRow, FormBomRow, GenLine, GenResult, InputField, InputOption, Inputs, InputValue, QuotePartType, RuleMasters, RuleTables, StripCell } from "./types.js";
+import type { CalcRow, FormBomRow, GenLine, GenResult, InputField, InputOption, Inputs, InputValue, MaterialLists, MaterialRef, QuotePartType, RuleMasters, RuleTables, StripCell } from "./types.js";
 
+/**
+ * Built-in material lists, and the starting rows of the Materials master. New names are only ever
+ * added at the end: older polymer tables point at screw and barrel materials by position.
+ * CHG-000074: screw, barrel and shaft grades added from extruder makers' literature (Coperion,
+ * Reifenhäuser, Husyca, voestalpine Böhler, Kennametal) and spline-shaft catalogues.
+ */
 export const MATERIALS = {
-  screw: ["EN 41B, nitrided", "D2 tool steel", "M2 high speed steel", "PM-HIP tool steel", "SS 316L", "Nickel alloy"],
-  barrel: ["EN 41B, nitrided", "Bimetallic liner, wear grade", "Bimetallic liner, corrosion grade", "PM-HIP liner", "SS 316L"],
-  shaft: ["EN 24", "EN 19", "17-4 PH stainless", "Maraging steel"],
+  screw: ["EN 41B, nitrided", "D2 tool steel", "M2 high speed steel", "PM-HIP tool steel", "SS 316L", "Nickel alloy", "38CrMoAl (1.8509), nitrided", "34CrAlNi7-10 (1.8550), nitrided", "CPM 10V powder tool steel", "Hastelloy C276"],
+  barrel: ["EN 41B, nitrided", "Bimetallic liner, wear grade", "Bimetallic liner, corrosion grade", "PM-HIP liner", "SS 316L", "38CrMoAl (1.8509), nitrided", "34CrAlNi7-10 (1.8550), nitrided liner", "CPM 10V liner", "WPR-29 HIP liner", "Stellite-coated liner"],
+  shaft: ["EN 24", "EN 19", "17-4 PH stainless", "Maraging steel", "34CrNiMo6 (1.6582)", "AISI 4340"],
   body: ["Mild steel, powder coated", "SS 304", "SS 316", "SS 316L", "Cast iron"],
   die: ["Tool steel, hardened", "Tool steel, hard chrome plated", "SS 316L", "Nickel alloy"],
   heat: ["Cast aluminium", "Cast bronze", "Ceramic band", "Cartridge, SS sheath"],
@@ -19,6 +25,36 @@ export const MATERIALS = {
   none: ["Bought-out item", "As per maker", "Customer supply", "Not applicable"],
 } as const satisfies Record<string, readonly string[]>;
 const M = MATERIALS;
+
+/** CHG-000074: the material types the Materials master holds ("none" stays built in: the rules read its names). */
+export const MATERIAL_KINDS = ["screw", "barrel", "shaft", "body", "die", "heat", "seal", "knife"] as const;
+export type MaterialKind = (typeof MATERIAL_KINDS)[number];
+export const MATERIAL_KIND_LABELS: Record<MaterialKind, string> = { screw: "Screw elements", barrel: "Barrels", shaft: "Screw shafts", body: "Bodies and frames", die: "Dies and heads", heat: "Heaters", seal: "Seals", knife: "Pelletizer knives" };
+
+/** A polymer table entry's screw or barrel material: its name, or (older tables) its position in the built-in list. */
+export function materialName(kind: "screw" | "barrel", ref: MaterialRef | undefined): string {
+  if (typeof ref === "string") return ref;
+  return (typeof ref === "number" ? MATERIALS[kind][ref] : undefined) ?? "";
+}
+
+/**
+ * Gives each generated line the Materials master's list for its type. A material the rules chose
+ * that the master no longer has becomes the list's first; a material from the customer's form
+ * (not a built-in name) is kept as written.
+ */
+function withMaterialLists(L: GenLine[], lists: MaterialLists | undefined, fl: string[]): GenLine[] {
+  if (!lists) return L;
+  return L.map((l) => {
+    const kind = MATERIAL_KINDS.find((k) => MATERIALS[k] === l.mocs);
+    const list = kind ? lists[kind] : undefined;
+    if (!kind || !list || !list.length) return l;
+    const builtIn = (MATERIALS[kind] as readonly string[]).includes(l.moc);
+    if (list.includes(l.moc) || !builtIn) return { ...l, mocs: list };
+    const moc = list[0] ?? l.moc;
+    fl.push(`${l.item}: ${l.moc} is no longer in the Materials master, so ${moc} is shown. Choose the material in Bill of Materials.`);
+    return { ...l, mocs: list, moc };
+  });
+}
 
 /** The POC's sample rule tables. Seeded into Masters as Unconfirmed. */
 export const DEFAULT_RULE_TABLES: RuleTables = {
@@ -133,7 +169,7 @@ type Line = [key: string, grp: string, item: string, spec: string, mocs: readonl
 const line = ([key, grp, item, spec, mocs, moc, qty, unit, src, why]: Line): GenLine => ({ key, grp, item, spec, mocs, moc, qty, unit, src, why });
 
 /** Rule tables entry for a material, or the first entry with a warning when the material is not in the tables. */
-function material(P: RuleTables["P"], poly: string, fl: string[]): readonly [number, number, number] {
+function material(P: RuleTables["P"], poly: string, fl: string[]): readonly [number, MaterialRef, MaterialRef] {
   const p = P[poly];
   if (p) return p;
   fl.push(`"${poly}" is not in the material rule tables. Choose the material in Inputs.`);
@@ -150,7 +186,7 @@ function machine(v: Inputs, ctx: GenContext): GenResult {
     vac = str(v.vac) === "Yes", rpm = num(v.rpm), z = n + 1, hk = (n - 1) * hkw(HK, d) + 2, tq = rpm ? Math.round((9550 * mot) / (2 * rpm)) : 0, st = up(o / 10) || 1;
   let L: GenLine[] = [];
   const a = (...x: Line) => L.push(line(x));
-  const sm = M.screw[p[1]] ?? "", bm = M.barrel[p[2]] ?? "", closed = n - 1 - side - (side ? 1 : 0) - (vac ? 1 : 0);
+  const sm = materialName("screw", p[1]), bm = materialName("barrel", p[2]), closed = n - 1 - side - (side ? 1 : 0) - (vac ? 1 : 0);
   const A = "Extruder", B = "Feeding and venting", C = "Die and downstream", E = "Electrical and control", K = "Tools and start-up spares";
   a("motor", A, "Main drive motor", mot + " kW AC motor", M.none, "Bought-out item", 1, "no.", "rule", `${o} kg/hr × ${p[0]} kWh/kg ÷ 0.85 = ${need.toFixed(1)} kW, ${num(v.kw) ? `motor size fixed at ${mot} kW` : `next standard size ${mot} kW`}`);
   a("gear", A, "Twin output gearbox", `For ${d} mm screws, ${tq || "—"} Nm per shaft`, M.none, "Bought-out item", 1, "no.", "rule", `9550 × ${mot} kW ÷ (2 shafts × ${rpm} rpm)`);
@@ -265,7 +301,7 @@ function spares(v: Inputs, ctx: GenContext): GenResult {
   const wear: Record<string, number> = { Light: 0.3, Medium: 0.6, Heavy: 1 };
   const parts = list(v.parts);
   const d = Number(v.d), ld = Number(v.ld), n = up(ld / 4), pc = wear[str(v.wear)] ?? NaN, p = material(P, str(v.poly), guard), has = (x: string) => parts.includes(x), nb = num(v.nb),
-    tot = 2 * up(ld * pc), kn = 2 * Math.round(tot * 0.125), ot = 2 * Math.round(tot * 0.05), cv = tot - kn - ot, sm = M.screw[p[1]] ?? "", bm = M.barrel[p[2]] ?? "", G = "Requested spares", H = "Suggested with these";
+    tot = 2 * up(ld * pc), kn = 2 * Math.round(tot * 0.125), ot = 2 * Math.round(tot * 0.05), cv = tot - kn - ot, sm = materialName("screw", p[1]), bm = materialName("barrel", p[2]), G = "Requested spares", H = "Suggested with these";
   let L: GenLine[] = [];
   const a = (...x: Line) => L.push(line(x));
   if (has("Screw elements")) {
@@ -403,7 +439,7 @@ function rnd(v: Inputs, ctx: GenContext): GenResult {
   a("bp", A, "Base polymer", poly, N, mo, q - fq, "kg", "rule", `${n} trials × ${b} kg + 15% for start-up and purging, less filler`);
   if (fq) a("fi", A, "Filler or additive", "Grade to be confirmed", N, mo, fq, "kg", "rule", f + "% of total material");
   a("pu", A, "Purging compound", "For cleaning between trials", N, "Bought-out item", n * 2, "kg", "rule", "2 kg for each trial");
-  a("ex", B, "Trial extruder time", `${d} mm lab line`, M.screw, M.screw[p[1]] ?? "", dy, "days", "rule", `${n} × (${b} kg ÷ ${thr} kg/hr + 2 hr set-up) ÷ 8 hr`);
+  a("ex", B, "Trial extruder time", `${d} mm lab line`, M.screw, materialName("screw", p[1]), dy, "days", "rule", `${n} × (${b} kg ÷ ${thr} kg/hr + 2 hr set-up) ÷ 8 hr`);
   a("en", B, "Process engineer", "Runs trials and records settings", N, na, dy, "days", "rule", "Same as extruder days");
   a("op", B, "Operator", "Feeding and pelletizing", N, na, dy, "days", "rule", "Same as extruder days");
   tests.forEach((t) => a("t" + t, C, t + " test", "Per sample", N, na, n, "tests", "rule", "One for each trial"));
@@ -441,5 +477,7 @@ const GENERATORS: Record<QuotePartType, (v: Inputs, ctx: GenContext) => GenResul
 
 /** Runs the rules for one part. Pure: the same inputs and tables always give the same result. */
 export function generatePart(type: QuotePartType, inputs: Inputs, ctx: GenContext): GenResult {
-  return GENERATORS[type](inputs, ctx);
+  const g = GENERATORS[type](inputs, ctx);
+  const fl = [...g.fl];
+  return { ...g, L: withMaterialLists(g.L, ctx.masters.materials, fl), fl };
 }

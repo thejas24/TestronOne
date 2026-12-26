@@ -26,7 +26,7 @@ import { buildTestApp, closeTestServer, loginAs, refreshCsrfToken } from "./setu
 import { createHash } from "node:crypto";
 import { allocateQuoteNumber, ensureQuotationNumbering } from "../src/lib/quotes.js";
 import { closeQuotationPdfBrowser } from "../src/lib/quotationPdf/htmlRenderer.js";
-import { SET_ROW, toBaseMinor } from "@testron/shared/quotation";
+import { DEFAULT_RULE_TABLES, SET_ROW, builtInMaterialRows, materialName, toBaseMinor } from "@testron/shared/quotation";
 
 let ctx: SeededContext;
 let app: Server;
@@ -6967,5 +6967,49 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     expect(st.f.currency).toBe("USD");
     expect(Object.values(st.q)[0]!.gp[SET_ROW]).toBe("10000.00");
     await prisma.exchangeRate.updateMany({ where: { entityId: uae }, data: { active: false } });
+  }, 120_000);
+
+  it("materials master: Super Admin only, polymer table names checked, new drafts get the lists, autosave cannot change them", async () => {
+    await makeEntityApprovable();
+    const uae = ctx.entityIds.uae;
+    const latest = async (kind: string) => (await prisma.quoteMasterVersion.findFirst({ where: { entityId: uae, kind }, orderBy: { version: "desc" } }))?.version ?? 0;
+    const rows = builtInMaterialRows();
+    rows.push({ type: "barrel", name: "Test bimetallic liner", active: "yes" });
+    expect((await call("adminUae", "put", `/api/quote-masters/${uae}/materials`, { content: { materials: rows }, expectedVersion: await latest("materials") })).status).toBe(403);
+    const saved = await call("superAdmin", "put", `/api/quote-masters/${uae}/materials`, { content: { materials: rows }, expectedVersion: await latest("materials") });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+
+    // The polymer table may only name materials in use.
+    const named = { ...DEFAULT_RULE_TABLES, P: Object.fromEntries(Object.entries(DEFAULT_RULE_TABLES.P).map(([k, r]) => [k, [r[0], materialName("screw", r[1]), materialName("barrel", r[2])]])) };
+    const bad = { ...named, P: { ...named.P, "Colour masterbatch": [0.24, "D2 tool steel", "No such barrel"] } };
+    const refused = await call("superAdmin", "put", `/api/quote-masters/${uae}/rules`, { content: { doDi: "1.55", torqueLimit: "11.3", tables: JSON.stringify(bad) }, expectedVersion: await latest("rules") });
+    expect(refused.status).toBe(400);
+    expect(String(refused.body.error)).toContain("No such barrel");
+    const withNew = { ...named, P: { ...named.P, "Colour masterbatch": [0.24, "D2 tool steel", "Test bimetallic liner"] } };
+    const ok = await call("superAdmin", "put", `/api/quote-masters/${uae}/rules`, { content: { doDi: "1.55", torqueLimit: "11.3", tables: JSON.stringify(withNew) }, expectedVersion: await latest("rules") });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+
+    // A material the polymer table uses cannot be retired.
+    const retire = rows.map((r) => (r.name === "Test bimetallic liner" ? { ...r, active: "no" } : r));
+    const blocked = await call("superAdmin", "put", `/api/quote-masters/${uae}/materials`, { content: { materials: retire }, expectedVersion: await latest("materials") });
+    expect(blocked.status).toBe(400);
+    expect(String(blocked.body.error)).toContain("Test bimetallic liner");
+
+    // A new draft carries the lists in state.m; an autosave cannot change them.
+    const l = await readyLead("salesUae");
+    const created = await call("salesUae", "post", "/api/quotes", { leadId: l.id });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.quote.id as number;
+    const revId = created.body.revision.id as number;
+    const open = (await call("salesUae", "get", `/api/quotes/${id}`)).body.quote.open as { state: { m: { materials?: Record<string, string[]> } }; lockVersion: number };
+    expect(open.state.m.materials?.barrel).toContain("Test bimetallic liner");
+    open.state.m.materials = { ...open.state.m.materials, barrel: ["Crafted"] };
+    expect((await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: open.lockVersion, state: open.state })).status).toBe(200);
+    const stored = (await prisma.quoteRevision.findUniqueOrThrow({ where: { id: revId } })).state as { m: { materials?: Record<string, string[]> } };
+    expect(stored.m.materials?.barrel).toContain("Test bimetallic liner");
+    expect(stored.m.materials?.barrel).not.toContain("Crafted");
+
+    // Put the rules back as they were for later tests (built-in positions).
+    expect((await call("superAdmin", "put", `/api/quote-masters/${uae}/rules`, { content: { doDi: "1.55", torqueLimit: "11.3", tables: JSON.stringify(DEFAULT_RULE_TABLES) }, expectedVersion: await latest("rules") })).status).toBe(200);
   }, 120_000);
 });

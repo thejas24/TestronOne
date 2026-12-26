@@ -63,7 +63,10 @@ Under **Masters**, each entity (Testron Engineering India and Testron Engineerin
 - tax;
 - clauses and terms;
 - commercial terms and charges;
-- the rule tables.
+- the rule tables;
+- the materials (CHG-000074).
+
+**Materials.** The Materials master lists what BOM lines can be made of, by type: screw elements, barrels, screw shafts, bodies and frames, dies and heads, heaters, seals and pelletizer knives. Left empty, quotations use the built-in lists; **Start from the built-in lists** fills them in to edit. Untick **In use** to retire a material: quotations already made keep it, and new BOM lines stop offering it. A type can't have every material retired (remove them all to go back to the built-in list). In **Suggestion rules**, the table of materials to be processed now shows the screw and barrel material by name, chosen from the Materials master. A material that table uses can't be retired until the table is changed, and the table can't name a material that isn't in use. New drafts take the lists when they start; an open draft picks up later changes with **Use Current Masters**.
 
 Products, machine models, makes and product categories are kept under **Catalogue**: see [the catalogue guide](../SPEC-0012-products/CATALOGUE_GUIDE.md).
 

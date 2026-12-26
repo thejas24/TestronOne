@@ -5,6 +5,7 @@ import {
   applyHouseDefaults,
   quoteStateFromLead,
   ruleOptionsOf,
+  materialsOf,
   DEFAULT_RULE_MASTERS,
   DEFAULT_RULE_TABLES,
   type MasterContent,
@@ -58,9 +59,12 @@ export async function currentMaster(tx: Prisma.TransactionClient, entityId: numb
   return tx.quoteMasterVersion.findFirst({ where: { entityId, kind }, orderBy: { version: "desc" } });
 }
 
+/** The rules master, plus (CHG-000074) the Materials master's lists, which travel in state.m with the rules. */
 async function ruleOptions(tx: Prisma.TransactionClient, entityId: number): Promise<{ rules?: RuleTables; masters?: RuleMasters }> {
-  const row = await currentMaster(tx, entityId, "rules");
-  return ruleOptionsOf(row?.content as MasterContent | null | undefined);
+  const [row, mats] = await Promise.all([currentMaster(tx, entityId, "rules"), currentMaster(tx, entityId, "materials")]);
+  const { rules, masters } = ruleOptionsOf(row?.content as MasterContent | null | undefined);
+  const materials = materialsOf(mats?.content as MasterContent | null | undefined);
+  return { rules, masters: materials ? { ...(masters ?? DEFAULT_RULE_MASTERS), materials } : masters };
 }
 
 /** The engineering rule tables (state.m) from the entity's current rules master. */

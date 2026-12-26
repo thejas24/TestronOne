@@ -1,14 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRightLeft,
-  ArrowDown, ArrowUp, BadgeCheck, Boxes, Building2, Check, Cog, History, Landmark, Lock, PenLine, Pencil, Percent, Plus,
+  ArrowDown, ArrowUp, BadgeCheck, Boxes, Building2, Check, Cog, History, Landmark, Layers, Lock, PenLine, Pencil, Percent, Plus,
   Receipt, ScrollText, ShieldAlert, SlidersHorizontal, Trash2, X, type LucideIcon,
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import {
+  MATERIAL_KINDS,
+  MATERIAL_KIND_LABELS,
+  MATERIALS,
   QUOTE_MASTER_DEFS,
   QUOTE_MASTER_KINDS,
+  builtInMaterialRows,
+  materialName,
+  materialsOf,
+  type MaterialLists,
   RETIRED_QUOTE_MASTER_KINDS,
   emptyMasterContent,
   type MasterContent,
@@ -43,7 +50,7 @@ import { notify } from "@/lib/notify";
  */
 const KIND_ICONS: Record<QuoteMasterKind, LucideIcon> = {
   company: Building2, bank: Landmark, signatories: PenLine, machine_models: Cog, component_makes: Boxes,
-  clauses: ScrollText, charges: Receipt, tax: Percent, rules: SlidersHorizontal,
+  clauses: ScrollText, charges: Receipt, tax: Percent, rules: SlidersHorizontal, materials: Layers,
 };
 
 const textareaClass = "w-full rounded-md border border-border bg-card px-3 py-2 text-table text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -97,7 +104,8 @@ export function QuotationMastersTab() {
           <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
             <nav aria-label="Quotation masters" className="flex flex-col gap-1">
               {QUOTE_MASTER_KINDS.map((k) => {
-                const view = masters.data.kinds.find((v) => v.kind === k)!;
+                const view = masters.data.kinds.find((v) => v.kind === k);
+                if (!view) return null;
                 const Icon = KIND_ICONS[k];
                 return (
                   <button
@@ -119,6 +127,7 @@ export function QuotationMastersTab() {
               entityId={active.profile.id}
               view={masters.data.kinds.find((v) => v.kind === kind)!}
               canEdit={masters.data.canEdit}
+              materials={materialsOf(masters.data.kinds.find((v) => v.kind === "materials")?.current?.content)}
             />
           </div>
         </>
@@ -127,7 +136,7 @@ export function QuotationMastersTab() {
   );
 }
 
-function MasterCard({ entityId, view, canEdit }: { entityId: number; view: QuoteMasterKindView; canEdit: boolean }) {
+function MasterCard({ entityId, view, canEdit, materials }: { entityId: number; view: QuoteMasterKindView; canEdit: boolean; materials: MaterialLists | undefined }) {
   const qc = useQueryClient();
   const def = QUOTE_MASTER_DEFS[view.kind];
   const [editing, setEditing] = useState(false);
@@ -182,9 +191,14 @@ function MasterCard({ entityId, view, canEdit }: { entityId: number; view: Quote
       ) : null}
       {showHistory ? <VersionHistory entityId={entityId} kind={view.kind} /> : null}
       {editing ? (
-        <MasterEditor entityId={entityId} kind={view.kind} initial={content} expectedVersion={current?.version ?? 0} onDone={() => { setEditing(false); refresh(); }} onCancel={() => setEditing(false)} />
+        <MasterEditor entityId={entityId} kind={view.kind} initial={content} expectedVersion={current?.version ?? 0} materials={materials} onDone={() => { setEditing(false); refresh(); }} onCancel={() => setEditing(false)} />
+      ) : view.kind === "materials" ? (
+        <MaterialsRead rows={(content.materials as MasterRow[] | undefined) ?? []} />
       ) : (
-        <MasterRead fields={def.fields} content={content} />
+        <>
+          {view.kind === "rules" ? <PolymerTable tables={String(content.tables ?? "")} /> : null}
+          <MasterRead fields={def.fields} content={content} />
+        </>
       )}
     </Card>
   );
@@ -269,8 +283,8 @@ function FieldInput({ id, field, value, onChange }: { id: string; field: MasterF
 
 const labelOf = (f: MasterField) => `${f.label}${f.required ? " *" : ""}`;
 
-function MasterEditor({ entityId, kind, initial, expectedVersion, onDone, onCancel }: {
-  entityId: number; kind: QuoteMasterKind; initial: MasterContent; expectedVersion: number; onDone: () => void; onCancel: () => void;
+function MasterEditor({ entityId, kind, initial, expectedVersion, materials, onDone, onCancel }: {
+  entityId: number; kind: QuoteMasterKind; initial: MasterContent; expectedVersion: number; materials: MaterialLists | undefined; onDone: () => void; onCancel: () => void;
 }) {
   const def = QUOTE_MASTER_DEFS[kind];
   const [draft, setDraft] = useState<MasterContent>(() => ({ ...emptyMasterContent(kind), ...structuredClone(initial) }));
@@ -283,6 +297,7 @@ function MasterEditor({ entityId, kind, initial, expectedVersion, onDone, onCanc
   const set = (key: string, value: string | MasterRow[]) => setDraft((d) => ({ ...d, [key]: value }));
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      {kind === "rules" ? <PolymerTable tables={String(draft.tables ?? "")} materials={materials} onChange={(v) => set("tables", v)} /> : null}
       {def.fields.some((f) => f.type !== "rows") ? (
         <div className="grid gap-3 sm:grid-cols-2">
           {def.fields.filter((f) => f.type !== "rows").map((f) => (
@@ -295,7 +310,9 @@ function MasterEditor({ entityId, kind, initial, expectedVersion, onDone, onCanc
           ))}
         </div>
       ) : null}
-      {def.fields.filter((f) => f.type === "rows").map((f) => (
+      {kind === "materials" ? (
+        <MaterialsEditor rows={(draft.materials as MasterRow[] | undefined) ?? []} onChange={(rows) => set("materials", rows)} />
+      ) : def.fields.filter((f) => f.type === "rows").map((f) => (
         <RowsEditor key={f.key} field={f} rows={(draft[f.key] as MasterRow[] | undefined) ?? []} onChange={(rows) => set(f.key, rows)} />
       ))}
       <Field label="What changed (optional)" htmlFor="qm-note"><Input id="qm-note" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
@@ -345,5 +362,129 @@ function RowsEditor({ field, rows, onChange }: { field: MasterField; rows: Maste
         <Button type="button" variant="secondary" size="sm" className="w-fit" onClick={() => onChange([...rows, blank()])}><Plus aria-hidden />Add {field.label.toLowerCase().replace(/s$/, "")}</Button>
       ) : null}
     </fieldset>
+  );
+}
+
+// ---------------------------------------------------------------- CHG-000074: Materials master
+
+const materialRowsByKind = (rows: MasterRow[]) => MATERIAL_KINDS.map((k) => [k, rows.map((r, i) => ({ r, i })).filter((x) => x.r.type === k)] as const);
+
+function MaterialsRead({ rows }: { rows: MasterRow[] }) {
+  if (!rows.length) return <p className="text-table text-muted-foreground">Not set up: quotations use the built-in lists. Edit to start from them.</p>;
+  return (
+    <dl className="grid gap-3 sm:grid-cols-2">
+      {materialRowsByKind(rows).map(([k, list]) => (
+        <div key={k} className="min-w-0">
+          <dt className="text-label text-muted-foreground">{MATERIAL_KIND_LABELS[k]}</dt>
+          <dd className="text-table">
+            {list.length ? list.map(({ r, i }) => (
+              <span key={i} className={cn("block", r.active === "no" && "text-muted-foreground line-through")}>{r.name}{r.active === "no" ? " (retired)" : ""}</span>
+            )) : <span className="text-muted-foreground">Built-in list</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function MaterialsEditor({ rows, onChange }: { rows: MasterRow[]; onChange: (rows: MasterRow[]) => void }) {
+  const edit = (i: number, patch: MasterRow) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <div className="flex flex-col gap-4">
+      {!rows.length ? (
+        <Notice icon={Layers}>
+          No materials yet, so quotations use the built-in lists.{" "}
+          <button type="button" className="font-medium text-link-foreground hover:underline" onClick={() => onChange(builtInMaterialRows())}>Start from the built-in lists</button>
+        </Notice>
+      ) : null}
+      {materialRowsByKind(rows).map(([k, list]) => (
+        <fieldset key={k} className="flex flex-col gap-2 rounded-md border border-border p-3">
+          <legend className="px-1 text-label font-medium text-muted-foreground">{MATERIAL_KIND_LABELS[k]} ({list.length})</legend>
+          {list.map(({ r, i }) => (
+            <div key={i} className="flex items-center gap-2">
+              <Input aria-label={`${MATERIAL_KIND_LABELS[k]} material name`} maxLength={80} value={r.name ?? ""} onChange={(e) => edit(i, { name: e.target.value })} />
+              <label className="flex shrink-0 items-center gap-1.5 text-label">
+                <input type="checkbox" className="accent-primary" checked={r.active !== "no"} onChange={(e) => edit(i, { active: e.target.checked ? "yes" : "no" })} />In use
+              </label>
+              <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${r.name || "material"}`} onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 aria-hidden /></Button>
+            </div>
+          ))}
+          <Button type="button" size="sm" variant="secondary" className="w-fit" onClick={() => onChange([...rows, { type: k, name: "", active: "yes" }])}><Plus aria-hidden />Add Material</Button>
+        </fieldset>
+      ))}
+      <p className="text-label text-muted-foreground">Untick In use to retire a material: quotations already made keep it; new BOM lines stop offering it. A material the polymer table uses cannot be retired until the table is changed.</p>
+    </div>
+  );
+}
+
+type PolymerRow = [number, number | string, number | string];
+
+/**
+ * The polymer table of the rule tables (kWh per kg, screw and barrel material), shown by material
+ * name. Editing it writes names, never list positions, back into the JSON.
+ */
+function PolymerTable({ tables, materials, onChange }: { tables: string; materials?: MaterialLists; onChange?: (json: string) => void }) {
+  let parsed: { P?: Record<string, PolymerRow> } & Record<string, unknown>;
+  try {
+    parsed = JSON.parse(tables || "{}");
+  } catch {
+    return null;
+  }
+  const P = parsed.P;
+  if (!P || typeof P !== "object" || !Object.keys(P).length) return null;
+  const options = (kind: "screw" | "barrel", current: string) => {
+    const list = [...(materials?.[kind] ?? MATERIALS[kind])];
+    return list.includes(current) || !current ? list : [current, ...list];
+  };
+  const write = (poly: string, at: 0 | 1 | 2, value: number | string) => {
+    const next: Record<string, PolymerRow> = {};
+    for (const [k, row] of Object.entries(P)) {
+      const named: PolymerRow = [row[0], materialName("screw", row[1]), materialName("barrel", row[2])];
+      if (k === poly) {
+        if (at === 0 && typeof value === "number") named[0] = value;
+        else if (at !== 0) named[at] = value;
+      }
+      next[k] = named;
+    }
+    onChange?.(JSON.stringify({ ...parsed, P: next }, null, 2));
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <h4 className="text-label font-medium text-muted-foreground">Material to be processed → power and metallurgy</h4>
+      <div className="overflow-x-auto rounded-md border border-border">
+        <table className="w-full text-table">
+          <thead className="bg-muted/40 text-label text-muted-foreground">
+            <tr><th className="px-3 py-2 text-left font-medium">Material to be processed</th><th className="px-3 py-2 text-left font-medium">kWh per kg</th><th className="px-3 py-2 text-left font-medium">Screw elements</th><th className="px-3 py-2 text-left font-medium">Barrels</th></tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {Object.entries(P).map(([poly, row]) => {
+              const screw = materialName("screw", row[1]);
+              const barrel = materialName("barrel", row[2]);
+              return (
+                <tr key={poly}>
+                  <td className="px-3 py-1.5 font-medium">{poly}</td>
+                  <td className="px-3 py-1.5">
+                    {onChange ? <Input key={`${poly}-${row[0]}`} aria-label={`kWh per kg for ${poly}`} inputMode="decimal" className="w-24" defaultValue={String(row[0])} onBlur={(e) => { const t = e.target.value.trim(); const n = Number(t); if (t && Number.isFinite(n) && n > 0) { if (n !== row[0]) write(poly, 0, n); } else e.target.value = String(row[0]); }} /> : row[0]}
+                  </td>
+                  {(["screw", "barrel"] as const).map((kind, j) => {
+                    const value = kind === "screw" ? screw : barrel;
+                    return (
+                      <td key={kind} className="px-3 py-1.5">
+                        {onChange ? (
+                          <select aria-label={`${kind === "screw" ? "Screw" : "Barrel"} material for ${poly}`} className={selectClass} value={value} onChange={(e) => write(poly, (j + 1) as 1 | 2, e.target.value)}>
+                            {options(kind, value).map((m) => <option key={m} value={m}>{m}{(materials?.[kind] ?? MATERIALS[kind]).includes(m) ? "" : " (not in Materials)"}</option>)}
+                          </select>
+                        ) : value || "—"}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-label text-muted-foreground">The choices come from the Materials master. Add or remove materials to be processed in the JSON below.</p>
+    </div>
   );
 }

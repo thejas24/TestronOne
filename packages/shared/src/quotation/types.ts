@@ -27,10 +27,13 @@ export type InputField = {
 /** Material choices per material list ("screw", "barrel", ...). */
 export type MaterialLists = Record<string, readonly string[]>;
 
+/** CHG-000074: a screw or barrel material in the polymer table: its name, or (older tables) its position in the built-in list. */
+export type MaterialRef = number | string;
+
 /** Tables the rules read. Super Admin edits them in Masters (POC: P, CAP, HK). */
 export type RuleTables = {
-  /** Material group -> [kWh per kg, screw metallurgy index, barrel metallurgy index]. */
-  P: Record<string, readonly [number, number, number]>;
+  /** Material group -> [kWh per kg, screw material, barrel material]. */
+  P: Record<string, readonly [number, MaterialRef, MaterialRef]>;
   /** Screw diameter (mm) -> sample output limit (kg/hr). */
   CAP: Record<string, number>;
   /** Screw diameter (mm) -> heater kW per barrel. */
@@ -38,7 +41,12 @@ export type RuleTables = {
 };
 
 /** Values from the masters that the machine rules read (POC: MASTERS.doDi and torqueLimit). */
-export type RuleMasters = { doDi: string; torqueLimit: string };
+export type RuleMasters = {
+  doDi: string;
+  torqueLimit: string;
+  /** CHG-000074: the Materials master's active lists by type (screw, barrel, ...); absent means the built-in lists. */
+  materials?: MaterialLists;
+};
 
 /** A generated BOM line before supply is decided. */
 export type GenLine = {

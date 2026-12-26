@@ -7,9 +7,10 @@
 import { DEFAULT_TAX_SETTINGS, type TaxSettings } from "./quoteTax.js";
 import { DEFAULT_CHARGES, type QuoteCharge } from "./combine.js";
 import type { MachineModel } from "./document.js";
-import type { RuleMasters, RuleTables } from "./types.js";
+import { MATERIAL_KINDS, MATERIAL_KIND_LABELS, MATERIALS, materialName, type MaterialKind } from "./rules.js";
+import type { MaterialLists, RuleMasters, RuleTables } from "./types.js";
 
-export const QUOTE_MASTER_KINDS = ["company", "bank", "signatories", "machine_models", "component_makes", "clauses", "charges", "tax", "rules"] as const;
+export const QUOTE_MASTER_KINDS = ["company", "bank", "signatories", "machine_models", "component_makes", "clauses", "charges", "tax", "rules", "materials"] as const;
 
 /**
  * SPEC-0019-ADD-005: kinds moved to the catalogue (Catalogue → Machine Models, and makes from the
@@ -181,6 +182,23 @@ export const QUOTE_MASTER_DEFS: Record<QuoteMasterKind, MasterKindDef> = {
     description: "The rules the wizard uses to suggest a model, BOM and materials from the requirement form.",
     fields: [dec("doDi", "Do/Di ratio"), dec("torqueLimit", "Torque limit (Nm/cm³)"), { key: "tables", label: "Rule tables (JSON)", type: "json", max: 200000 }],
   },
+  materials: {
+    kind: "materials",
+    label: "Materials",
+    description: "The materials a BOM line can be made of, by type. Empty, the built-in list is used. The polymer table in Suggestion rules picks the screw and barrel material from these.",
+    fields: [
+      rows(
+        "materials",
+        "Materials",
+        [
+          { key: "type", label: "Type", type: "select", required: true, options: MATERIAL_KINDS.map((k) => [k, MATERIAL_KIND_LABELS[k]] as const) },
+          t("name", "Name", 80, { required: true }),
+          { key: "active", label: "In use", type: "select", options: [["yes", "Yes"], ["no", "No, retired"]] },
+        ],
+        200,
+      ),
+    ],
+  },
 };
 
 export type MasterRow = Record<string, string>;
@@ -246,7 +264,20 @@ export function validateMasterContent(kind: QuoteMasterKind, input: unknown): { 
     return { ok: false, error: (e as Error).message };
   }
   if (kind === "rules" && out.tables && !isRuleTables(JSON.parse(out.tables as string))) {
-    return { ok: false, error: "Rule tables (JSON): needs P (material → three numbers), CAP and HK (diameter → number)" };
+    return { ok: false, error: "Rule tables (JSON): needs P (polymer → [kWh per kg, screw material, barrel material]), CAP and HK (diameter → number)" };
+  }
+  if (kind === "materials") {
+    const seen = new Set<string>();
+    for (const r of (out.materials as MasterRow[] | undefined) ?? []) {
+      const key = `${r.type}|${(r.name ?? "").toLowerCase()}`;
+      if (r.name && seen.has(key)) return { ok: false, error: `Materials: "${r.name}" is listed twice under ${MATERIAL_KIND_LABELS[r.type as MaterialKind] ?? r.type}` };
+      seen.add(key);
+    }
+    const listed = (out.materials as MasterRow[] | undefined) ?? [];
+    for (const k of MATERIAL_KINDS) {
+      const ofKind = listed.filter((r) => r.type === k);
+      if (ofKind.length && !ofKind.some((r) => r.active !== "no")) return { ok: false, error: `Materials: keep at least one ${MATERIAL_KIND_LABELS[k].toLowerCase()} material in use, or remove them all to use the built-in list` };
+    }
   }
   return { ok: true, value: out };
 }
@@ -258,7 +289,8 @@ export function isRuleTables(value: unknown): value is RuleTables {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   const P = v.P;
-  const pOk = !!P && typeof P === "object" && !Array.isArray(P) && Object.values(P).every((t) => Array.isArray(t) && t.length === 3 && t.every((n) => typeof n === "number" && Number.isFinite(n)));
+  const isRef = (r: unknown) => (typeof r === "number" && Number.isInteger(r) && r >= 0) || (typeof r === "string" && r.trim() !== "" && r.length <= 80);
+  const pOk = !!P && typeof P === "object" && !Array.isArray(P) && Object.values(P).every((t) => Array.isArray(t) && t.length === 3 && typeof t[0] === "number" && Number.isFinite(t[0]) && isRef(t[1]) && isRef(t[2]));
   return pOk && isNumberMap(v.CAP) && isNumberMap(v.HK) && Object.keys(v).every((k) => k === "P" || k === "CAP" || k === "HK");
 }
 
@@ -336,4 +368,40 @@ export function ruleOptionsOf(content: MasterContent | null | undefined): { rule
   const doDi = textOf(content, "doDi");
   const torqueLimit = textOf(content, "torqueLimit");
   return { rules, masters: doDi && torqueLimit ? { doDi, torqueLimit } : undefined };
+}
+
+/**
+ * CHG-000074: the Materials master's active names by type, or undefined (built-in lists) when the
+ * master is empty. A type with no rows at all keeps its built-in list (saving a type with every
+ * row retired is refused).
+ */
+export function materialsOf(content: MasterContent | null | undefined): MaterialLists | undefined {
+  const list = rowsOf(content, "materials");
+  if (!list.length) return undefined;
+  const out: Record<string, string[]> = {};
+  for (const kind of MATERIAL_KINDS) {
+    const ofKind = list.filter((r) => r.type === kind);
+    const names = ofKind.filter((r) => r.active !== "no" && r.name).map((r) => r.name!);
+    out[kind] = ofKind.length && names.length ? names : [...MATERIALS[kind]];
+  }
+  return out;
+}
+
+/** The built-in lists as Materials master rows, to start the master from. */
+export function builtInMaterialRows(): MasterRow[] {
+  return MATERIAL_KINDS.flatMap((type) => MATERIALS[type].map((name) => ({ type, name, active: "yes" })));
+}
+
+/** Polymer-table materials missing from the materials lists (built-in when none are given), as "polymer: name". */
+export function unknownRuleMaterials(rules: RuleTables, lists: MaterialLists | undefined): string[] {
+  const have = (kind: "screw" | "barrel") => new Set<string>(lists?.[kind] ?? MATERIALS[kind]);
+  const out: string[] = [];
+  for (const [poly, row] of Object.entries(rules.P)) {
+    for (const [kind, ref] of [["screw", row[1]], ["barrel", row[2]]] as const) {
+      const name = materialName(kind, ref);
+      if (!name) out.push(`${poly}: ${kind} no. ${String(ref)}`);
+      else if (!have(kind).has(name)) out.push(`${poly}: ${name}`);
+    }
+  }
+  return out;
 }

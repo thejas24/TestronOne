@@ -12,6 +12,10 @@ import {
   RETIRED_QUOTE_MASTER_KINDS,
   normalizeRate,
   isTwoDecimalCurrency,
+  materialsOf,
+  ruleOptionsOf,
+  DEFAULT_RULE_TABLES,
+  unknownRuleMaterials,
 } from "@testron/shared/quotation";
 import { baseCurrencyOf } from "../lib/exchangeRates.js";
 import { fieldError } from "../lib/http.js";
@@ -120,6 +124,7 @@ async function writeVersion(
   entityId: number,
   expectedVersion: number,
   build: (current: { version: number; content: Prisma.JsonValue; status: string } | null) => { content: MasterContent; status: "unconfirmed" | "confirmed"; note: string } | null,
+  check?: (tx: Prisma.TransactionClient) => Promise<void>,
 ) {
   try {
     const saved = await prisma.$transaction(async (tx) => {
@@ -130,6 +135,7 @@ async function writeVersion(
       }
       const next = build(current);
       if (!next) return current;
+      if (check) await check(tx);
       return tx.quoteMasterVersion.create({
         data: { entityId, kind, version: (current?.version ?? 0) + 1, content: next.content, status: next.status, note: next.note, changedById: userOf(res).id },
       });
@@ -175,8 +181,23 @@ quoteMastersRouter.put("/:entityId/:kind", superAdmin, async (req, res) => {
   await writeVersion(req, res, kind, entity.id, parsed.data.expectedVersion, (current) => {
     if (current && JSON.stringify(current.content) === JSON.stringify(checked.value)) return null;
     return { content: checked.value, status: "unconfirmed", note: parsed.data.note ?? "" };
-  });
+  }, kind === "rules" || kind === "materials" ? (tx) => checkRuleMaterials(tx, entity.id, kind, checked.value) : undefined);
 });
+
+/**
+ * CHG-000074: the polymer table may only name materials the Materials master has in use. Run in
+ * the save's own transaction, so a rules save and a materials save cannot pass each other.
+ */
+async function checkRuleMaterials(tx: Prisma.TransactionClient, entityId: number, kind: "rules" | "materials", saving: MasterContent) {
+  const other = await tx.quoteMasterVersion.findFirst({ where: { entityId, kind: kind === "rules" ? "materials" : "rules" }, orderBy: { version: "desc" } });
+  const rulesContent = (kind === "rules" ? saving : other?.content) as MasterContent | null | undefined;
+  const materialsContent = (kind === "materials" ? saving : other?.content) as MasterContent | null | undefined;
+  const rules = ruleOptionsOf(rulesContent).rules ?? DEFAULT_RULE_TABLES;
+  const unknown = unknownRuleMaterials(rules, materialsOf(materialsContent));
+  if (!unknown.length) return;
+  const list = unknown.slice(0, 5).join("; ") + (unknown.length > 5 ? "…" : "");
+  throw new MutationAuthorizationError(kind === "rules" ? `Not in the Materials master (or retired): ${list}` : `The polymer table in Suggestion rules still uses: ${list}. Change it there first.`, 400, "content");
+}
 
 const confirmSchema = z.object({ expectedVersion: z.number().int().min(1) }).strict();
 
