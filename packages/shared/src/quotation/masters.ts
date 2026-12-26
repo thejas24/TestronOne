@@ -9,8 +9,9 @@ import { DEFAULT_CHARGES, type QuoteCharge } from "./combine.js";
 import type { MachineModel } from "./document.js";
 import { DEFAULT_BARREL_RULES, MATERIAL_KINDS, MATERIAL_KIND_LABELS, MATERIALS, materialName, type MaterialKind } from "./rules.js";
 import type { MaterialLists, RuleMasters, RuleTables } from "./types.js";
+import { incotermRows } from "./incoterms.js";
 
-export const QUOTE_MASTER_KINDS = ["company", "bank", "signatories", "machine_models", "component_makes", "clauses", "charges", "tax", "rules", "materials"] as const;
+export const QUOTE_MASTER_KINDS = ["company", "bank", "signatories", "machine_models", "component_makes", "clauses", "charges", "tax", "rules", "materials", "incoterms"] as const;
 
 /**
  * SPEC-0019-ADD-005: kinds moved to the catalogue (Catalogue → Machine Models, and makes from the
@@ -156,8 +157,9 @@ export const QUOTE_MASTER_DEFS: Record<QuoteMasterKind, MasterKindDef> = {
         "Charges",
         [
           t("label", "Charge", 120, { required: true }),
-          { key: "mode", label: "Shown as", type: "select", options: [["extra_at_actual", "Extra at actual"], ["amount", "Amount"], ["included", "Included"]] },
+          { key: "mode", label: "Shown as", type: "select", options: [["extra_at_actual", "Extra at actual"], ["amount", "Amount"], ["included", "Included"], ["by_customer", "By customer"]] },
           dec("amount", "Amount"),
+          { key: "type", label: "Cost type", type: "select", options: [["packing", "Packing"], ["freight", "Freight / transport"], ["insurance", "Insurance"], ["other", "Other"]], hint: "Freight and insurance follow the Incoterm chosen on a quotation" },
         ],
         10,
       ),
@@ -181,6 +183,31 @@ export const QUOTE_MASTER_DEFS: Record<QuoteMasterKind, MasterKindDef> = {
     label: "Suggestion rules",
     description: "The rules the wizard uses to suggest a model, BOM and materials from the requirement form.",
     fields: [dec("doDi", "Do/Di ratio"), dec("torqueLimit", "Torque limit (Nm/cm³)"), { key: "tables", label: "Rule tables (JSON)", type: "json", max: 200000 }],
+  },
+  incoterms: {
+    kind: "incoterms",
+    label: "Incoterms",
+    description: "The Incoterms a quotation can use, what each means (printed with the offer), and who pays freight and insurance under it. Empty, the eleven Incoterms® 2020 rules are used.",
+    fields: [
+      t("goodsDefault", "Default for machinery and spares (code)", 3, { hint: "e.g. FOB; leave empty to choose on each quotation" }),
+      t("goodsPlace", "Default place for machinery and spares", 120, { hint: "e.g. Nhava Sheva Mumbai" }),
+      t("serviceDefault", "Default for service and process development (code)", 3, { hint: "NA for Not applicable" }),
+      t("servicePlace", "Default place for service and process development", 120),
+      rows(
+        "terms",
+        "Incoterms",
+        [
+          t("code", "Code", 3, { required: true, hint: "Three letters, e.g. CIF; NA for Not applicable" }),
+          t("name", "Name", 80, { required: true }),
+          ta("meaning", "What it means (printed)", 600),
+          t("place", "Place is the…", 60, { hint: "e.g. Port of loading" }),
+          { key: "freight", label: "Main freight paid by", type: "select", options: [["testron", "Testron"], ["customer", "Customer"]] },
+          { key: "insurance", label: "Insurance paid by", type: "select", options: [["testron", "Testron"], ["customer", "Customer"]] },
+          { key: "active", label: "In use", type: "select", options: [["yes", "Yes"], ["no", "No, retired"]] },
+        ],
+        30,
+      ),
+    ],
   },
   materials: {
     kind: "materials",
@@ -265,6 +292,23 @@ export function validateMasterContent(kind: QuoteMasterKind, input: unknown): { 
   }
   if (kind === "rules" && out.tables && !isRuleTables(JSON.parse(out.tables as string))) {
     return { ok: false, error: "Rule tables (JSON): needs P (polymer → [kWh per kg, screw material, barrel material]), CAP and HK (diameter → number); optional BL (feed, middle, last: lengths in D), HPB (length → heaters), HW (watts per heater), DHW (adapter, head watts)" };
+  }
+  if (kind === "incoterms") {
+    const terms = (out.terms as MasterRow[] | undefined) ?? [];
+    const codes = new Set<string>();
+    for (const r of terms) {
+      const code = (r.code ?? "").trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(code) && code !== "NA") return { ok: false, error: `Incoterms: "${r.code}" must be three letters (or NA)` };
+      if (codes.has(code)) return { ok: false, error: `Incoterms: ${code} is listed twice` };
+      codes.add(code);
+      r.code = code;
+    }
+    const active = new Set(incotermRows(out).filter((r) => r.active).map((r) => r.code));
+    for (const key of ["goodsDefault", "serviceDefault"] as const) {
+      const v = String(out[key] ?? "").trim().toUpperCase();
+      out[key] = v;
+      if (v && !active.has(v)) return { ok: false, error: `Incoterms: the default ${v} is not in the list, or is retired` };
+    }
   }
   if (kind === "materials") {
     const seen = new Set<string>();
@@ -357,7 +401,7 @@ export function machineModelsOf(content: MasterContent | null | undefined): Mach
 export function chargesOf(content: MasterContent | null | undefined): QuoteCharge[] {
   const list = rowsOf(content, "charges");
   if (!list.length) return DEFAULT_CHARGES.map((c) => ({ ...c }));
-  return list.map((r) => ({ label: r.label ?? "", mode: (r.mode as QuoteCharge["mode"]) || "extra_at_actual", amount: r.amount ?? "" }));
+  return list.map((r) => ({ label: r.label ?? "", mode: (r.mode as QuoteCharge["mode"]) || "extra_at_actual", amount: r.amount ?? "", ...(r.type ? { type: r.type } : {}) }));
 }
 
 /** Rule tables and limits for the suggestion engine, or undefined to use the built-in defaults. */

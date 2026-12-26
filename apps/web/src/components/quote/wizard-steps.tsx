@@ -1,7 +1,7 @@
 import {
   AlertTriangle, ArrowLeft, Coins, ArrowRight, Banknote, BookOpen, Boxes, Building2, Check, CheckCircle2, CircleSlash, ClipboardList, Cog, FileText,
   Files, GitCompare, Layers, Minus, ListChecks, MapPin, Package, PencilRuler, Plus, Receipt, RotateCcw, ScrollText, ShieldCheck, SlidersHorizontal,
-  Sparkles, Trash2, Undo2, UserRound, X, type LucideIcon,
+  Info, Ship, Sparkles, Trash2, Truck, Undo2, UserRound, X, type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -9,7 +9,7 @@ import { REQUIREMENT_FORMS, REQUIREMENT_TYPE_LABELS } from "@testron/shared";
 import {
   DEFAULT_BARREL_RULES, DRAWING_PARTS, MATERIALS, PART_FORMATS, PART_NAMES, PART_PAGES, PLACE_OF_SUPPLY_LABELS, QUOTE_PAGE_TOGGLES, QUOTE_PART_TYPES,
   REQUIREMENT_OF_PART, SCOPE_PRESETS, SET_ROW, barrelPurposes, canApprove, chargesOf, drawExtruder, formatMinor, inputFields,
-  chargesInQuoteCurrency, productRateIn, toBaseMinor, quoteAnnex, quoteModels, quotePagesInputFrom, quotePlace, quoteReview, catalogueReviewIssues, quoteSignatories, quoteStateFromAnswers, applyHouseDefaults,
+  chargesInQuoteCurrency, productRateIn, toBaseMinor, quoteAnnex, quoteModels, quotePagesInputFrom, quotePlace, quoteReview, catalogueReviewIssues, quoteSignatories, quoteStateFromAnswers, applyHouseDefaults, chargesAgainstIncoterm, chargesForIncoterm, composeIncoterm, defaultIncoterm, incotermRows, parseIncoterm, NOT_APPLICABLE_CODE,
   type DerivedLine, type DerivedPart, type InputOption, type PartState, type QuoteCharge, type QuoteDocContext, type QuotePages, type QuotePartType,
   type QuoteState, type Supply,
 } from "@testron/shared/quotation";
@@ -109,7 +109,9 @@ export function LeadStep({ w }: { w: WizardCtx }) {
   const addPart = (p: QuotePartType) =>
     w.update((s) => {
       const answers = req?.answers?.[REQUIREMENT_OF_PART[p]];
-      const fresh = quoteStateFromAnswers(p, answers, { today: s.f.date || new Date().toISOString().slice(0, 10), rules: s.m.rules, masters: { doDi: s.m.doDi, torqueLimit: s.m.torqueLimit } });
+      const fresh = quoteStateFromAnswers(p, answers, { today: s.f.date || new Date().toISOString().slice(0, 10), rules: s.m.rules, masters: { doDi: s.m.doDi, torqueLimit: s.m.torqueLimit },
+        // CHG-000077: the company's default Incoterm, unless the customer's form gave one.
+        inco: (t) => defaultIncoterm(w.ctx.masters.incoterms, w.ctx.issuing, t) });
       const q = fresh.q[p];
       if (q) s.q[p] = applyHouseDefaults(p, q);
     });
@@ -968,7 +970,7 @@ export function PriceStep({ w }: { w: WizardCtx }) {
               label={c.label}
               value={c.mode}
               disabled={w.readOnly}
-              options={[["extra_at_actual", "Extra at actual"], ["amount", "Amount"], ["included", "Included"]] as const}
+              options={[["extra_at_actual", "Extra at actual"], ["amount", "Amount"], ["included", "Included"], ["by_customer", "By customer"]] as const}
               onChange={(mode) => setCharges(charges.map((x, j) => (j === i ? { ...x, mode } : x)))}
             />
             <Input aria-label={`${c.label} amount`} inputMode="decimal" disabled={w.readOnly || c.mode !== "amount"} value={c.mode === "amount" ? c.amount : ""} onChange={(e) => setCharges(charges.map((x, j) => (j === i ? { ...x, amount: e.target.value.replace(/[^\d.]/g, "") } : x)))} />
@@ -1030,7 +1032,7 @@ function Totals({ w }: { w: WizardCtx }) {
 
 // ---------------------------------------------------------------- 10. Terms
 
-const TERMS: ReadonlyArray<[string, string]> = [["weeks", "Delivery (weeks)"], ["warranty", "Warranty (months)"], ["inco", "Incoterms and place"], ["origin", "Country of origin"]];
+const TERMS: ReadonlyArray<[string, string]> = [["weeks", "Delivery (weeks)"], ["warranty", "Warranty (months)"], ["origin", "Country of origin"]];
 const PAYMENT: ReadonlyArray<[string, string]> = [["p1", "Advance with order (%)"], ["p2", "Second payment (%)"], ["ev2", "Second payment due"], ["p3", "Third payment (%)"], ["ev3", "Third payment due"]];
 
 export function TermsStep({ w }: { w: WizardCtx }) {
@@ -1050,12 +1052,63 @@ export function TermsStep({ w }: { w: WizardCtx }) {
         <CardTitle icon={ScrollText}>Delivery and warranty</CardTitle>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">{TERMS.map(field)}</div>
       </Card>
+      <IncotermCard w={w} />
       <Card>
         <CardTitle icon={Banknote}>Payment</CardTitle>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">{PAYMENT.map(field)}</div>
         <div className="mt-3">{pay === 100 ? <Flag ok icon={CheckCircle2}>Payment stages add up to 100%.</Flag> : <Flag icon={AlertTriangle}>Payment stages add up to {pay}%.</Flag>}</div>
       </Card>
     </div>
+  );
+}
+
+/** CHG-000077: the Incoterm from the Incoterms master, its place, and freight and insurance to match. */
+function IncotermCard({ w }: { w: WizardCtx }) {
+  const up = usePartUpdate(w);
+  const rows = incotermRows(w.ctx.masters.incoterms);
+  const text = w.state.q[w.part]!.t.inco ?? "";
+  const got = parseIncoterm(text, rows);
+  const row = got.row;
+  const choices = rows.filter((r) => r.active || r.code === row?.code);
+  const charges: QuoteCharge[] = w.state.doc?.charges ?? chargesOf(chargesInQuoteCurrency(w.ctx.masters.charges ?? {}, w.ctx.fx));
+  const clash = row ? chargesAgainstIncoterm(charges, row) : [];
+  const choose = (code: string) => {
+    const next = rows.find((r) => r.code === code);
+    up((x) => { x.t.inco = code ? composeIncoterm(code, next?.code === NOT_APPLICABLE_CODE ? "" : got.place) : ""; });
+    // Charges are for the whole quotation: they follow only when no other part has an Incoterm with other payers.
+    const others = parts(w.state).filter((p) => p !== w.part).map((p) => parseIncoterm(w.state.q[p]?.t.inco ?? "", rows).row).filter((r): r is NonNullable<typeof r> => !!r && r.code !== NOT_APPLICABLE_CODE);
+    if (next && others.some((r) => r.freight !== next.freight || r.insurance !== next.insurance)) {
+      notify.warning("Charges not changed", `Another part uses ${others.map((r) => r.code).join(", ")}, with other freight or insurance payers. Set the charges on the Price step.`);
+    } else if (next && next.code !== NOT_APPLICABLE_CODE) {
+      const fixed = chargesForIncoterm(charges, next);
+      if (JSON.stringify(fixed) !== JSON.stringify(charges)) {
+        w.update((s) => { s.doc ??= {}; s.doc.charges = fixed; });
+        notify.info(`Set to match ${next.code}`, "Freight and insurance on the Price step now follow this Incoterm, and the charges are kept on this quotation. You can still change them.");
+      }
+    }
+  };
+  return (
+    <Card>
+      <CardTitle icon={Ship}>Incoterm</CardTitle>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <WField id="t-inco" label="Incoterm" tag="master" hint={row ? undefined : text ? `Now: "${text}" (not in the list)` : "None chosen yet"}>
+          <select id="t-inco" className={selectClass} disabled={w.readOnly} value={row?.code ?? ""} onChange={(e) => choose(e.target.value)}>
+            <option value="">Choose…</option>
+            {choices.map((r) => <option key={r.code} value={r.code}>{r.code === NOT_APPLICABLE_CODE ? r.name : `${r.code} · ${r.name}`}{r.active ? "" : " (retired)"}</option>)}
+          </select>
+        </WField>
+        {row && row.code !== NOT_APPLICABLE_CODE ? (
+          <WField id="t-inco-place" label={row.place || "Place"} tag="you">
+            <Input id="t-inco-place" disabled={w.readOnly} value={got.place} onChange={(e) => up((x) => { x.t.inco = e.target.value.trim() ? `${row.code} – ${e.target.value.replace(/^\s+/, "")}` : row.code; })} onBlur={() => { const tidy = composeIncoterm(row.code, got.place); if (tidy !== text) up((x) => { x.t.inco = tidy; }); }} />
+          </WField>
+        ) : null}
+      </div>
+      {row?.meaning ? <p className="mt-3 flex items-start gap-2 text-table text-muted-foreground"><Info className="mt-0.5 size-4 shrink-0" aria-hidden />{row.meaning}</p> : null}
+      {row && row.code !== NOT_APPLICABLE_CODE ? (
+        <p className="mt-2 flex items-center gap-2 text-label text-muted-foreground"><Truck className="size-4" aria-hidden />Main freight: {row.freight === "testron" ? "Testron" : "customer"} · Insurance: {row.insurance === "testron" ? "Testron" : "customer"}</p>
+      ) : null}
+      {clash.map((m) => <div key={m} className="mt-2"><Flag icon={AlertTriangle}>{m}</Flag></div>)}
+    </Card>
   );
 }
 

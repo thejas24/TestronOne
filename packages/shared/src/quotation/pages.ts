@@ -8,6 +8,7 @@
  * Drafts carry a DRAFT mark on every page and are never signed.
  */
 import { combineParts, type CombinedOffer, type CommercialSettings, type QuoteChange } from "./combine.js";
+import { NOT_APPLICABLE_CODE, incotermRows, parseIncoterm } from "./incoterms.js";
 import { formatMinor, toMinor } from "./decimal.js";
 import { buildQuoteDocument, type MachineModel, type QuoteDocument } from "./document.js";
 import { defaultBarrels, drawBarrel, drawExtruder, drawGearbox, drawPelletizer, drawScrew, drawShaft } from "./drawings.js";
@@ -34,7 +35,7 @@ export type QuotePagesInput = {
   subject?: string;
   preparedBy: string;
   customer: { name: string; address: string; contact: string; email: string; phone: string; taxLabel?: string; taxId?: string };
-  masters: { company: MasterContent; bank: MasterContent; clauses: MasterContent; charges: MasterContent; makes: MasterContent };
+  masters: { company: MasterContent; bank: MasterContent; clauses: MasterContent; charges: MasterContent; makes: MasterContent; /** CHG-000077 */ incoterms?: MasterContent };
   models: Partial<Record<QuotePartType, MachineModel | null>>;
   signatory: { name: string; title: string } | null;
   draft: boolean;
@@ -436,6 +437,12 @@ export function buildQuotePages(input: QuotePagesInput): QuotePages {
     signatory: input.signatory,
   });
   const { company, bank, clauses, charges, makes } = input.masters;
+  // CHG-000077: the terms page says what the Incoterm means, from the Incoterms master.
+  const incoRows = incotermRows(input.masters.incoterms);
+  const incoFull = (t: string) => {
+    const row = parseIncoterm(t, incoRows).row;
+    return row?.meaning && row.code !== NOT_APPLICABLE_CODE ? `${incoText(t)}. ${row.meaning}` : incoText(t);
+  };
   const legalName = str(company, "legalName") || "Testron Engineering";
   const types = offer.parts.map((p) => p.type);
   const parts = types.map((t) => derived[t]).filter((d): d is DerivedPart => !!d);
@@ -597,7 +604,7 @@ export function buildQuotePages(input: QuotePagesInput): QuotePages {
       ["Inspection", parts.some((D) => D.type === "machine" || D.type === "spares") ? fill(str(clauses, "inspection"), vars) : ""],
       ["Service Engineer Day Rate", onSite && dayRate ? `${formatMinor(toMinor(dayRate), cur)} ${cur}` : ""],
       ["Trial Days Included", onSite ? str(charges, "trialDays") : ""],
-      ["Incoterms", inco ? merged((D) => incoText(text(D.f.inco))) : ""],
+      ["Incoterms", inco ? merged((D) => incoFull(text(D.f.inco))) : ""],
       ["Country of Origin", merged((D) => text(D.f.origin))],
       ["Validity", `This offer is valid for ${input.validityDays} days from the quotation date unless extended in writing.`],
     ]),

@@ -13,7 +13,8 @@ import { QUOTE_PART_TYPES, type InputValue, type PartState, type QuoteFields, ty
 /** Names for customer-supplied items the rules have no line for (POC load-poc NAMES). */
 const CUSTOMER_ITEM_NAMES: Record<string, string> = { ht: "Barrel heaters", tc: "Thermocouples", sh: "Screw shafts", br: "Barrels", cv: "Screw elements", di: "Die", oil: "Gearbox oil", gs: "Seal kit", kv: "Pelletizer knives", lp: "Liquid dosing pump", sf: "Side feeder", vp: "Vacuum pump", wb: "Water bath", ak: "Air knife", pe: "Pelletizer", vs: "Classifier", fi: "Filler or additive" };
 
-export type StartOptions = { today: string; rules?: RuleTables; masters?: RuleMasters };
+/** CHG-000077: inco is the company's default Incoterm for the part; an Incoterm read from the form still wins. */
+export type StartOptions = { today: string; rules?: RuleTables; masters?: RuleMasters; inco?: (type: QuotePartType) => string };
 
 /** Default quotation-level fields (POC S.f). Number, currency and tax are set by the app. */
 export function defaultQuoteFields(today: string): QuoteFields {
@@ -21,8 +22,9 @@ export function defaultQuoteFields(today: string): QuoteFields {
 }
 
 /** Puts a form mapping into a fresh part (POC useForm), without the customer-item fix-up. */
-function partFromMapping(code: FormCode, vals: Record<string, string>, m: FormMapping, rules: RuleTables): PartState {
+function partFromMapping(code: FormCode, vals: Record<string, string>, m: FormMapping, rules: RuleTables, inco?: string): PartState {
   const q = freshPart(m.type, m.v, rules);
+  if (inco !== undefined) q.t.inco = inco;
   Object.assign(q.x, m.x);
   Object.assign(q.t, m.t);
   Object.assign(q, { sp: m.sp, notes: m.notes, from: m.from, rows: m.rows, fb: m.fb, deliver: m.deliver, pre: m.pre || "line", dates: m.dates, form: { code, date: vals[code === "002" ? "f0001" : code + "_1"] || "", filled: m.filled } });
@@ -38,7 +40,7 @@ export function quoteStateFromForm(code: FormCode, vals: Record<string, string>,
   const rules = opts.rules ?? DEFAULT_RULE_TABLES;
   const masters = opts.masters ?? DEFAULT_RULE_MASTERS;
   const m = mapFormValues(code, vals, opts.today, rules);
-  const q = partFromMapping(code, vals, m, rules);
+  const q = partFromMapping(code, vals, m, rules, opts.inco?.(m.type));
   const base = defaultQuoteFields(opts.today);
   const f: QuoteFields = { ...base, ...stripUndefined(fields), ...m.f };
   const S: QuoteState = { type: m.type, m: { ...masters, rules }, q: { [m.type]: q }, f };
@@ -69,6 +71,7 @@ export function quoteStateFromAnswers(type: QuotePartType, answers: TypeAnswers 
   if (!Object.keys(vals).length) {
     const rules = opts.rules ?? DEFAULT_RULE_TABLES;
     const q = freshPart(type, {}, rules);
+    if (opts.inco) q.t.inco = opts.inco(type);
     q.notes = [{ t: "No requirement form was filled. Enter the inputs in the wizard.", ok: false }];
     q.form = null;
     return { type, m: { ...(opts.masters ?? DEFAULT_RULE_MASTERS), rules }, q: { [type]: q }, f: { ...defaultQuoteFields(opts.today), ...stripUndefined(fields) } };

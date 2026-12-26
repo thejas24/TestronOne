@@ -14,14 +14,14 @@ import { diffPartRevisions, moneyText, type Change } from "./revisionDiff.js";
 import { snapshotPart, type PartSnapshot } from "./snapshot.js";
 import { QUOTE_PART_TYPES, type QuotePartType, type QuoteState } from "./types.js";
 
-/** A quotation-level charge: an amount, "Extra at actual", or included in the price. */
-export type QuoteCharge = { label: string; mode: "amount" | "extra_at_actual" | "included"; amount: string };
+/** A quotation-level charge: an amount, "Extra at actual", included in the price, or (CHG-000077) by the customer. */
+export type QuoteCharge = { label: string; mode: "amount" | "extra_at_actual" | "included" | "by_customer"; amount: string; /** CHG-000077: packing, freight, insurance or other (from the charges master). */ type?: string };
 
 /** Starting charges, as in the owner's quotes. */
 export const DEFAULT_CHARGES: QuoteCharge[] = [
-  { label: "Packing and forwarding", mode: "extra_at_actual", amount: "" },
-  { label: "Transport", mode: "extra_at_actual", amount: "" },
-  { label: "Insurance", mode: "extra_at_actual", amount: "" },
+  { label: "Packing and forwarding", mode: "extra_at_actual", amount: "", type: "packing" },
+  { label: "Transport", mode: "extra_at_actual", amount: "", type: "freight" },
+  { label: "Insurance", mode: "extra_at_actual", amount: "", type: "insurance" },
 ];
 
 export type CommercialSettings = {
@@ -72,7 +72,7 @@ export function combineParts(S: QuoteState, settings: CommercialSettings): { off
       const amountMinor = toMinor(c.amount);
       return { label: c.label, text: moneyText(amountMinor, settings.currency), amountMinor };
     }
-    return { label: c.label, text: c.mode === "included" ? "Included" : "Extra at actual", amountMinor: 0 };
+    return { label: c.label, text: c.mode === "included" ? "Included" : c.mode === "by_customer" ? "By customer" : "Extra at actual", amountMinor: 0 };
   });
   const chargesMinor = charges.reduce((s, c) => s + c.amountMinor, 0);
   const beforeTax = goods - discount + chargesMinor;

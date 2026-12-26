@@ -5,6 +5,8 @@
  * input for the printed PDF and for the wizard's live preview, so the two cannot disagree.
  */
 import type { RequirementAnswers } from "../requirementForms.js";
+import { PART_NAMES } from "./rules.js";
+import { NOT_APPLICABLE_CODE, type IncotermRow, chargesAgainstIncoterm, incotermRows, parseIncoterm } from "./incoterms.js";
 import { requirementAnnex, type RequirementAnnex } from "./annex.js";
 import { diffQuoteRevisions, snapshotQuote, type QuoteChange, type QuoteSnapshot } from "./combine.js";
 import type { MachineModel } from "./document.js";
@@ -19,7 +21,7 @@ import { reviewChecks, type ReviewIssue } from "./review.js";
 import { QUOTE_PART_TYPES, type QuotePartType, type QuoteState } from "./types.js";
 
 /** Masters the pages print from. */
-export const PAGE_MASTER_KINDS = ["company", "bank", "clauses", "charges", "component_makes", "machine_models", "signatories", "tax"] as const;
+export const PAGE_MASTER_KINDS = ["company", "bank", "clauses", "charges", "component_makes", "machine_models", "signatories", "tax", "incoterms"] as const;
 export type PageMasterKind = (typeof PAGE_MASTER_KINDS)[number];
 
 export type QuoteDocContext = {
@@ -142,7 +144,7 @@ export function quotePagesInputFrom(ctx: QuoteDocContext, state: QuoteState, opt
     ...(f.subject ? { subject: f.subject } : {}),
     preparedBy: f.by || ctx.creatorName,
     customer: { name: c.name, address: c.address, contact: c.contact, email: c.email, phone: c.phone, taxLabel: c.taxLabel, ...(c.taxId ? { taxId: c.taxId } : {}) },
-    masters: { company: ctx.masters.company ?? {}, bank: ctx.masters.bank ?? {}, clauses: ctx.masters.clauses ?? {}, charges, makes },
+    masters: { company: ctx.masters.company ?? {}, bank: ctx.masters.bank ?? {}, clauses: ctx.masters.clauses ?? {}, charges, makes, incoterms: ctx.masters.incoterms ?? {} },
     models,
     signatory: signer ?? null,
     draft: opts.draft,
@@ -205,6 +207,24 @@ export function quoteReview(ctx: QuoteDocContext, state: QuoteState, built: Quot
   if (isForeign(ctx.fx) && !ctx.fx.rate) {
     issues.push({ code: "no_exchange_rate", message: `No exchange rate for ${ctx.fx.currency}. Add one under Masters → Exchange Rates, or set the rate on this quotation (Price step).`, blocking: true });
   }
+  // CHG-000077: each goods part needs an Incoterm and its place; freight and insurance should follow it.
+  const incoRows = incotermRows(ctx.masters.incoterms);
+  const charges = state.doc?.charges ?? chargesOf(ctx.masters.charges ?? {});
+  const used: IncotermRow[] = [];
+  for (const p of QUOTE_PART_TYPES) {
+    const q = state.q[p];
+    if (!q) continue;
+    const text = String(q.t.inco ?? "").trim();
+    const got = parseIncoterm(text, incoRows);
+    if (!text) issues.push({ code: "no_incoterm", message: `Choose the Incoterm for ${PART_NAMES[p]} on the Terms step.`, blocking: false, part: p });
+    else if (!got.row) issues.push({ code: "unknown_incoterm", message: `"${text}" is not an Incoterm in Masters. Choose one on the Terms step.`, blocking: false, part: p });
+    else if (got.row.code !== NOT_APPLICABLE_CODE && !got.place) issues.push({ code: "no_incoterm_place", message: `Enter the ${(got.row.place || "place").toLowerCase()} for ${got.row.code} (${PART_NAMES[p]}, Terms step).`, blocking: false, part: p });
+    if (got.row && got.row.code !== NOT_APPLICABLE_CODE) used.push(got.row);
+  }
+  // Charges are for the whole quotation, so they are checked once, and only when the parts agree on who pays.
+  const payers = new Set(used.map((r) => `${r.freight}/${r.insurance}`));
+  if (payers.size > 1) issues.push({ code: "mixed_incoterms", message: `The parts use Incoterms with different freight or insurance payers (${[...new Set(used.map((r) => r.code))].join(", ")}). The charges are for the whole quotation: say on the Price step who pays.`, blocking: false });
+  else if (used[0]) for (const m of chargesAgainstIncoterm(charges, used[0])) issues.push({ code: "charge_vs_incoterm", message: m, blocking: false });
   const machine = built.derived.machine;
   const name = state.doc?.models?.machine;
   const model = name ? quoteModels(ctx).find((m) => m.name === name) : undefined;

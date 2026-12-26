@@ -2,8 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRightLeft,
   ArrowDown, ArrowUp, BadgeCheck, Boxes, Building2, Check, Cog, History, Landmark, Layers, Lock, PenLine, Pencil, Percent, Plus,
-  Receipt, ScrollText, ShieldAlert, SlidersHorizontal, Trash2, X, type LucideIcon,
-} from "lucide-react";
+  Receipt, ScrollText, ShieldAlert, SlidersHorizontal, Trash2, X, Ship, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 import {
@@ -13,6 +12,7 @@ import {
   QUOTE_MASTER_DEFS,
   QUOTE_MASTER_KINDS,
   builtInMaterialRows,
+  builtInIncotermRows,
   materialName,
   materialsOf,
   type MaterialLists,
@@ -50,7 +50,7 @@ import { notify } from "@/lib/notify";
  */
 const KIND_ICONS: Record<QuoteMasterKind, LucideIcon> = {
   company: Building2, bank: Landmark, signatories: PenLine, machine_models: Cog, component_makes: Boxes,
-  clauses: ScrollText, charges: Receipt, tax: Percent, rules: SlidersHorizontal, materials: Layers,
+  clauses: ScrollText, charges: Receipt, tax: Percent, rules: SlidersHorizontal, materials: Layers, incoterms: Ship,
 };
 
 const textareaClass = "w-full rounded-md border border-border bg-card px-3 py-2 text-table text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -312,7 +312,14 @@ function MasterEditor({ entityId, kind, initial, expectedVersion, materials, onD
       ) : null}
       {kind === "materials" ? (
         <MaterialsEditor rows={(draft.materials as MasterRow[] | undefined) ?? []} onChange={(rows) => set("materials", rows)} />
-      ) : def.fields.filter((f) => f.type === "rows").map((f) => (
+      ) : null}
+      {kind === "incoterms" && !((draft.terms as MasterRow[] | undefined) ?? []).length ? (
+        <p className="text-table text-muted-foreground">
+          No Incoterms yet, so quotations use the eleven Incoterms® 2020 rules.{" "}
+          <button type="button" className="font-medium text-link-foreground hover:underline" onClick={() => set("terms", builtInIncotermRows())}>Start from the built-in list</button>
+        </p>
+      ) : null}
+      {kind === "materials" ? null : def.fields.filter((f) => f.type === "rows").map((f) => (
         <RowsEditor key={f.key} field={f} rows={(draft[f.key] as MasterRow[] | undefined) ?? []} onChange={(rows) => set(f.key, rows)} />
       ))}
       <Field label="What changed (optional)" htmlFor="qm-note"><Input id="qm-note" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></Field>

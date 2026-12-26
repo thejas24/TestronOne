@@ -296,7 +296,7 @@ END;
 CREATE TRIGGER IF NOT EXISTS "QuoteMasterVersion_check_values"
 BEFORE INSERT ON "QuoteMasterVersion"
 WHEN NEW."status" NOT IN ('unconfirmed','confirmed')
-  OR NEW."kind" NOT IN ('company','bank','signatories','machine_models','component_makes','clauses','tax','rules','charges','materials')
+  OR NEW."kind" NOT IN ('company','bank','signatories','machine_models','component_makes','clauses','tax','rules','charges','materials','incoterms')
 BEGIN
   SELECT RAISE(ABORT, 'QuoteMasterVersion: invalid kind or status');
 END;

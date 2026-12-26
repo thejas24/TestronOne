@@ -31,7 +31,7 @@ The steps run along the top. The A4 preview on the right shows the PDF as it wil
 | Sections | The specification and technical text |
 | Pages | Which pages to print |
 | Price | One set price, by group, or line by line; extra charges; discount; tax preview |
-| Terms | Delivery, payment, warranty, Incoterms |
+| Terms | Delivery, payment, warranty; the **Incoterm** from the list in Masters, with its place. Choosing one prints what it means on the offer and sets freight and insurance on the Price step to Included or By customer (you can still change them). UAE goods quotations start with no Incoterm: Review reminds you to pick one |
 | Review | What is still missing, then **Submit for Approval** |
 
 **Saving.** Everything saves as you type. If you leave the wizard, the draft stays. When you open it again, choose **Continue**, or choose **Start Over** to rebuild it from the lead's saved requirement. **Discard Draft** removes it, after you confirm.

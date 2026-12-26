@@ -6,6 +6,7 @@ import {
   quoteStateFromLead,
   ruleOptionsOf,
   materialsOf,
+  defaultIncoterm,
   withBarrelRules,
   DEFAULT_RULE_MASTERS,
   DEFAULT_RULE_TABLES,
@@ -93,7 +94,11 @@ export async function buildDraftState(
   }
   const { currency, timezone } = await entityQuoteSettings(tx, entityId);
   const today = zonedDateKey(now, timezone);
-  const state = quoteStateFromLead(requirementTypesOf(parts), answers, { today, ...(await ruleOptions(tx, entityId)) }, { currency });
+  // CHG-000077: each part starts from the company's default Incoterm (Incoterms master, else India
+  // FOB Nhava Sheva and none for the UAE); an Incoterm read from the customer's form still wins.
+  const [entity, incoterms] = await Promise.all([tx.entity.findUnique({ where: { id: entityId }, select: { code: true } }), currentMaster(tx, entityId, "incoterms")]);
+  const inco = (p: QuotePartType) => defaultIncoterm(incoterms?.content as MasterContent | null | undefined, entity?.code ?? "", p);
+  const state = quoteStateFromLead(requirementTypesOf(parts), answers, { today, inco, ...(await ruleOptions(tx, entityId)) }, { currency });
   for (const p of parts) {
     const q = state.q[p];
     if (q) state.q[p] = applyHouseDefaults(p, q);

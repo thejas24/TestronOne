@@ -26,7 +26,7 @@ import { buildTestApp, closeTestServer, loginAs, refreshCsrfToken } from "./setu
 import { createHash } from "node:crypto";
 import { allocateQuoteNumber, ensureQuotationNumbering } from "../src/lib/quotes.js";
 import { closeQuotationPdfBrowser } from "../src/lib/quotationPdf/htmlRenderer.js";
-import { DEFAULT_RULE_TABLES, SET_ROW, builtInMaterialRows, materialName, toBaseMinor } from "@testron/shared/quotation";
+import { DEFAULT_RULE_TABLES, SET_ROW, builtInIncotermRows, builtInMaterialRows, materialName, toBaseMinor } from "@testron/shared/quotation";
 
 let ctx: SeededContext;
 let app: Server;
@@ -7015,5 +7015,33 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
 
     // Put the rules back as they were for later tests (built-in positions).
     expect((await call("superAdmin", "put", `/api/quote-masters/${uae}/rules`, { content: { doDi: "1.55", torqueLimit: "11.3", tables: JSON.stringify(DEFAULT_RULE_TABLES) }, expectedVersion: await latest("rules") })).status).toBe(200);
+  }, 120_000);
+
+  it("incoterms master: Super Admin only, a UAE goods draft starts with none, the master default fills new drafts", async () => {
+    await makeEntityApprovable();
+    const uae = ctx.entityIds.uae;
+    const latest = async () => (await prisma.quoteMasterVersion.findFirst({ where: { entityId: uae, kind: "incoterms" }, orderBy: { version: "desc" } }))?.version ?? 0;
+    const goodsInco = async (quoteId: number) => {
+      const q = (await call("salesUae", "get", `/api/quotes/${quoteId}`)).body.quote.open.state.q as Record<string, { t: { inco?: string } }>;
+      return Object.entries(q).filter(([p]) => p === "machine" || p === "spares").map(([, x]) => x.t.inco ?? "");
+    };
+    // No master: UAE goods parts start with no Incoterm (owner decision; Review flags it).
+    const first = await call("salesUae", "post", "/api/quotes", { leadId: (await readyLead("salesUae")).id });
+    expect(first.status, JSON.stringify(first.body)).toBe(201);
+    const before = await goodsInco(first.body.quote.id);
+    expect(before.length).toBeGreaterThan(0);
+    expect(before.every((t) => t === "")).toBe(true);
+
+    const content = { terms: builtInIncotermRows(), goodsDefault: "CIF", goodsPlace: "Jebel Ali", serviceDefault: "NA", servicePlace: "" };
+    expect((await call("adminUae", "put", `/api/quote-masters/${uae}/incoterms`, { content, expectedVersion: await latest() })).status).toBe(403);
+    expect((await call("superAdmin", "put", `/api/quote-masters/${uae}/incoterms`, { content: { ...content, goodsDefault: "XYZ" }, expectedVersion: await latest() })).status).toBe(400);
+    const saved = await call("superAdmin", "put", `/api/quote-masters/${uae}/incoterms`, { content, expectedVersion: await latest() });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    const second = await call("salesUae", "post", "/api/quotes", { leadId: (await readyLead("salesUae")).id });
+    expect(second.status, JSON.stringify(second.body)).toBe(201);
+    expect(await goodsInco(second.body.quote.id)).toContain("CIF – Jebel Ali");
+
+    // Leave a confirmed master with no goods default, so later tests behave as before.
+    await prisma.quoteMasterVersion.create({ data: { entityId: uae, kind: "incoterms", version: (await latest()) + 1, content: { ...content, goodsDefault: "", goodsPlace: "" }, status: "confirmed", changedById: ctx.userIds.superAdmin, note: "security test" } });
   }, 120_000);
 });

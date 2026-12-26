@@ -64,11 +64,14 @@ Under **Masters**, each entity (Testron Engineering India and Testron Engineerin
 - clauses and terms;
 - commercial terms and charges;
 - the rule tables;
-- the materials (CHG-000074).
+- the materials (CHG-000074);
+- the Incoterms (CHG-000077).
 
 **Materials.** The Materials master lists what BOM lines can be made of, by type: screw elements, barrels, screw shafts, bodies and frames, dies and heads, heaters, seals and pelletizer knives. Left empty, quotations use the built-in lists; **Start from the built-in lists** fills them in to edit. Untick **In use** to retire a material: quotations already made keep it, and new BOM lines stop offering it. A type can't have every material retired (remove them all to go back to the built-in list). In **Suggestion rules**, the table of materials to be processed now shows the screw and barrel material by name, chosen from the Materials master. A material that table uses can't be retired until the table is changed, and the table can't name a material that isn't in use. New drafts take the lists when they start; an open draft picks up later changes with **Use Current Masters**.
 
 **Barrel rules.** The rule tables (Suggestion rules) can hold the barrel rules: BL, the lengths in D allowed for the feed, middle and last barrel; HPB, heaters per barrel by length; HW, watts per heater; and DHW, the die adapter and die head heater watts. Left out, new quotations use: feed 4D or 6D (cooling only), middle 1D, 4D or 6D, last 2D or 4D, heaters 0, 2, 4 and 6 for 1D, 2D, 4D and 6D, at 250 W each. Die heaters are added to the total heating only once DHW is set, for example `"DHW": {"adapter": 500, "head": 1000}`.
+
+**Incoterms.** The Incoterms master lists the Incoterms a quotation can use: code, name, what it means (printed on the offer), what the place is (for example Port of loading), and who pays main freight and insurance. It also sets the default Incoterm and place for machinery and spares, and for service and process development. Left empty, quotations use the eleven Incoterms® 2020 rules; India machinery and spares then start at FOB – Nhava Sheva Mumbai and UAE ones with none. Click **Start from the built-in list** to edit them. In the charges master, set each charge's **Cost type** so freight and insurance follow the Incoterm.
 
 Products, machine models, makes and product categories are kept under **Catalogue**: see [the catalogue guide](../SPEC-0012-products/CATALOGUE_GUIDE.md).
 

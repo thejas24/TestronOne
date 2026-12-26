@@ -194,7 +194,7 @@ export type QuoteChoices = {
   /** Machine model name from the machine-models master, per part. */
   models?: Partial<Record<QuotePartType, string>>;
   /** Packing, transport, insurance: an amount, "Extra at actual" or included. */
-  charges?: Array<{ label: string; mode: "amount" | "extra_at_actual" | "included"; amount: string }>;
+  charges?: Array<{ label: string; mode: "amount" | "extra_at_actual" | "included" | "by_customer"; amount: string; type?: string }>;
   /** Signatory name from the signatories master. */
   signatory?: string;
   /** The customer's state and country for tax, when the company record has to be overridden. */

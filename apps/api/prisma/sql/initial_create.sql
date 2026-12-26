@@ -5,7 +5,7 @@
 -- crm_p0_db_initial_constraints.sql (partial indexes + triggers Prisma cannot express) +
 -- numbering_allocation_immutability.sql (append-only protection, DB-C01 §6).
 --
--- Generated: 2026-12-26T05:05:41Z from Prisma 6.19.3.
+-- Generated: 2026-12-26T07:52:12Z from Prisma 6.19.3.
 
 -- CreateTable
 CREATE TABLE "Session" (
@@ -1569,7 +1569,7 @@ END;
 CREATE TRIGGER IF NOT EXISTS "QuoteMasterVersion_check_values"
 BEFORE INSERT ON "QuoteMasterVersion"
 WHEN NEW."status" NOT IN ('unconfirmed','confirmed')
-  OR NEW."kind" NOT IN ('company','bank','signatories','machine_models','component_makes','clauses','tax','rules','charges','materials')
+  OR NEW."kind" NOT IN ('company','bank','signatories','machine_models','component_makes','clauses','tax','rules','charges','materials','incoterms')
 BEGIN
   SELECT RAISE(ABORT, 'QuoteMasterVersion: invalid kind or status');
 END;
