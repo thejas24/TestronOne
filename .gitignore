@@ -69,3 +69,6 @@ Desktop.ini
 .idea/
 .claude/settings.local.json
 CLAUDE.local.md
+
+# Owner decision 2026-12-26: one snapshot of the dev database (test data and users) is kept in git.
+!seed-data/dev.local.sqlite
