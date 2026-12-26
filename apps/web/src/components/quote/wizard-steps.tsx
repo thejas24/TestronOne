@@ -23,6 +23,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { cn } from "@/lib/cn";
+import { notify } from "@/lib/notify";
 import { formatDate } from "@/lib/format-date";
 import { CostMarginPanel, ProductLink, ProductPicker, QuoteCostingCard, productDisplay, useCanSeeCost, useLiveCosting } from "./catalogue-bits";
 import { QuoteCurrencyField, rateLine, type QuoteMoney } from "./currency-bits";
@@ -543,6 +544,7 @@ export function BomStep({ w }: { w: WizardCtx }) {
           {l.why}
           {edited && !w.readOnly ? <button type="button" className="inline-flex items-center gap-1 text-link-foreground hover:underline" onClick={() => up((x) => { delete x.e[l.key]; })}><Undo2 className="size-3" aria-hidden />Use generated values</button> : null}
           {l.old.length ? <span className="text-warning-foreground">Inputs have changed. The rule now gives: {l.old.map((o) => String(o[1])).join(", ")}</span> : null}
+          {l.src === "man" && !w.readOnly ? <GroupSelect w={w} line={l} /> : null}
           {changedFromModel(diff, l.key) ? <span className="inline-flex items-center gap-1 rounded-full bg-warning-surface px-2 py-0.5 text-warning-foreground"><Cog className="size-3" aria-hidden />{changedFromModel(diff, l.key)}</span> : null}
           {l.sp === "T" ? (
             <ProductLink
@@ -587,16 +589,65 @@ export function BomStep({ w }: { w: WizardCtx }) {
   );
 }
 
+const ADDITIONAL = "Additional items";
+
+/** CHG-000073: the BOM groups an added line can join: the part's own groups, then Additional items. */
+function bomGroups(w: WizardCtx): string[] {
+  return [...new Set([...w.D.g.L.map((l) => l.grp), ...w.D.groups].filter((g) => g !== ADDITIONAL)), ADDITIONAL];
+}
+
+/** A group the scope preset leaves out must not hide a line the user put there: it stays Testron supply unless the user chose otherwise. */
+function keepSupplied(q: PartState, key: string) {
+  if (!q.sp[key]) setSupply(q, key, "T");
+}
+
+/** Moves a line added from the item list into another BOM group. Machine model lines keep their model group. */
+function GroupSelect({ w, line }: { w: WizardCtx; line: DerivedLine }) {
+  const up = usePartUpdate(w);
+  const added = w.state.q[w.part]?.add.find((a) => a.key === line.key);
+  if (!added || added.ml != null) return null;
+  return (
+    <select
+      aria-label={`BOM group for ${line.item}`}
+      className={cn(selectClass, "h-7 w-auto py-0 text-label")}
+      value={added.g || ADDITIONAL}
+      onChange={(e) => {
+        const to = e.target.value;
+        const from = added.g || ADDITIONAL;
+        up((x) => {
+          const a = x.add.find((y) => y.key === line.key);
+          if (!a) return;
+          if (to === ADDITIONAL) delete a.g;
+          else a.g = to;
+          keepSupplied(x, line.key);
+        });
+        if (w.state.q[w.part]?.mode === "group") notify.warning("Check the group prices", `Prices are per group: look at the prices of ${from} and ${to} on the Price step.`);
+      }}
+    >
+      {bomGroups(w).map((g) => <option key={g} value={g}>{g}</option>)}
+    </select>
+  );
+}
+
 /** The item catalogue (Catalogue → Products): adds a line linked to its product, with its default rate in the quote currency. */
 function ItemList({ w }: { w: WizardCtx }) {
   const up = usePartUpdate(w);
   const makeLabel = useMasterLabel("make");
   const [added, setAdded] = useState<number[]>([]);
+  const [group, setGroup] = useState(ADDITIONAL);
+  const groups = bomGroups(w);
+  const into = groups.includes(group) ? group : ADDITIONAL;
   const cur = w.ctx.currency;
   return (
     <Card>
       <CardTitle icon={Package}>Item list</CardTitle>
-      <p className="mt-1 text-label text-muted-foreground">Added items join the bill of materials under Additional items, linked to their product, with their rate in {cur}: the product's own {cur} rate, else {w.ctx.fx && w.ctx.fx.currency !== w.ctx.fx.base ? `its ${w.ctx.fx.base} rate converted at this quotation's rate` : "none"}.</p>
+      <p className="mt-1 text-label text-muted-foreground">Added items join the bill of materials in the group chosen below, linked to their product, with their rate in {cur}: the product's own {cur} rate, else {w.ctx.fx && w.ctx.fx.currency !== w.ctx.fx.base ? `its ${w.ctx.fx.base} rate converted at this quotation's rate` : "none"}.</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <label htmlFor="item-group" className="text-table font-medium">Add to</label>
+        <select id="item-group" className={cn(selectClass, "w-auto")} value={into} onChange={(e) => setGroup(e.target.value)}>
+          {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+        </select>
+      </div>
       <div className="mt-3">
         <ProductPicker
           entityId={w.entityId}
@@ -609,7 +660,8 @@ function ItemList({ w }: { w: WizardCtx }) {
             const priced = productRateIn(p.prices, w.ctx.fx && w.ctx.fx.currency === cur ? w.ctx.fx : { base: cur, currency: cur, rate: null });
             const rate = priced?.rate;
             up((x) => {
-              x.add.push({ key, item: p.description, spec: [p.code, p.source === "bought_in" ? [makeLabel(p.makeCode), p.model].filter(Boolean).join(" ") : ""].filter(Boolean).join(" · "), m: "none", moc: p.material || MATERIALS.none[0] || "Not applicable", qty: 1, unit: p.unit });
+              x.add.push({ key, item: p.description, spec: [p.code, p.source === "bought_in" ? [makeLabel(p.makeCode), p.model].filter(Boolean).join(" ") : ""].filter(Boolean).join(" · "), m: "none", moc: p.material || MATERIALS.none[0] || "Not applicable", qty: 1, unit: p.unit, ...(into !== ADDITIONAL ? { g: into } : {}) });
+              if (into !== ADDITIONAL) keepSupplied(x, key);
               if (rate !== undefined) x.pr[key] = String(rate);
               if (p.hsnCode) x.hs[key] = p.hsnCode;
               (x.pl ??= {})[key] = p.id;

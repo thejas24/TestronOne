@@ -40,6 +40,8 @@ The steps run along the top. The A4 preview on the right shows the PDF as it wil
 
 **Machine models.** **Use this model** fills the part's name, summary, specification and BOM. Lines you change are marked "Changed from model"; lines you took out can be added back. If the model has a newer version, **Reapply** shows what will change first. See [the catalogue guide](../SPEC-0012-products/CATALOGUE_GUIDE.md).
 
+**Which BOM group an added product goes in.** Above the item list on **Bill of Materials**, **Add to** picks the group: any of the part's groups (for example Extruder), or **Additional items** (the default). Each product you added also has a group dropdown on its line, so you can move it later. A product put in a group the scope preset leaves out stays supplied. If prices are per group, check the group prices on **Price** after moving a product.
+
 **The customer's currency.** When the requirement form names a currency, New Quotation chooses it for you if the company has a rate for it; otherwise it says which rate to add.
 
 **Expired offers.** An offer past its validity date no longer counts in the open quoted value; the dashboard shows it as "Expired, no answer". To record the customer's approval on it, tick the confirmation in the answer dialog.
