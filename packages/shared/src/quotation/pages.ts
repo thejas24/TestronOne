@@ -8,7 +8,7 @@
  * Drafts carry a DRAFT mark on every page and are never signed.
  */
 import { combineParts, type CombinedOffer, type CommercialSettings, type QuoteChange } from "./combine.js";
-import { NOT_APPLICABLE_CODE, incotermRows, parseIncoterm } from "./incoterms.js";
+import { NOT_APPLICABLE_CODE, chargeCostType, incotermRows, parseIncoterm } from "./incoterms.js";
 import { formatMinor, toMinor } from "./decimal.js";
 import { buildQuoteDocument, type MachineModel, type QuoteDocument } from "./document.js";
 import { defaultBarrels, drawBarrel, drawExtruder, drawGearbox, drawPelletizer, drawScrew, drawShaft } from "./drawings.js";
@@ -461,6 +461,21 @@ export function buildQuotePages(input: QuotePagesInput): QuotePages {
     return vals.map(([t, v]) => `${SHORT[t]}: ${v}`).join("; ");
   };
   const inco = merged((D) => text(D.f.inco));
+  // CHG-000080: charges the customer pays (set by the Incoterm or by hand) are printed as exclusions.
+  // Freight and insurance get "from <place>" only under an E/F Incoterm (the place is where the
+  // customer's carriage starts), only from a known Incoterm, and only when every goods part agrees.
+  const ORIGIN_TERMS = new Set(["EXW", "FCA", "FAS", "FOB"]);
+  const goodsInco = parts.filter((D) => !isNotApplicable(text(D.f.inco))).map((D) => parseIncoterm(text(D.f.inco), incoRows));
+  const places = [...new Set(goodsInco.map((p) => (p.row && ORIGIN_TERMS.has(p.code) ? p.place.trim() : "")))];
+  const fromPlace = places.length === 1 ? places[0]! : "";
+  const listOf = (labels: string[]) => (labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)!.toLowerCase()}` : labels[0] ?? "");
+  const paid = input.settings.charges.filter((c) => c.mode === "by_customer" && c.label.trim());
+  const carriage = paid.filter((c) => ["freight", "insurance"].includes(chargeCostType(c))).map((c) => c.label.trim());
+  const others = paid.filter((c) => !["freight", "insurance"].includes(chargeCostType(c))).map((c) => c.label.trim());
+  const customerPays = [
+    carriage.length ? `${listOf(carriage)}${fromPlace ? ` from ${fromPlace}` : ""}: by the customer, not included in this offer.` : "",
+    others.length ? `${listOf(others)}: by the customer, not included in this offer.` : "",
+  ].filter(Boolean).join(" ");
   const allNotApplicable = parts.every((D) => isNotApplicable(text(D.f.inco)));
   const warrantyPart = parts.find((D) => num(D.f.warranty) > 0);
   const vars: Record<string, string> = {
@@ -605,6 +620,7 @@ export function buildQuotePages(input: QuotePagesInput): QuotePages {
       ["Service Engineer Day Rate", onSite && dayRate ? `${formatMinor(toMinor(dayRate), cur)} ${cur}` : ""],
       ["Trial Days Included", onSite ? str(charges, "trialDays") : ""],
       ["Incoterms", inco ? merged((D) => incoFull(text(D.f.inco))) : ""],
+      ["Exclusions", allNotApplicable ? "" : customerPays],
       ["Country of Origin", merged((D) => text(D.f.origin))],
       ["Validity", `This offer is valid for ${input.validityDays} days from the quotation date unless extended in writing.`],
     ]),
