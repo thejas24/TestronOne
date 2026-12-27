@@ -138,7 +138,7 @@ export function QuotationMastersTab() {
                         onClick={() => setKind(k)}
                       >
                         <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-foreground"><Icon className="size-4" aria-hidden /></span>
-                        <span className="min-w-0 flex-1 truncate font-medium">{QUOTE_MASTER_DEFS[k].label}</span>
+                        <span className="min-w-0 flex-1 font-medium leading-tight">{QUOTE_MASTER_DEFS[k].label}</span>
                         <StatusOf view={view} />
                       </button>
                     );

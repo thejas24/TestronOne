@@ -1000,8 +1000,9 @@ export function PriceStep({ w }: { w: WizardCtx }) {
         </div>
         <h3 className="mt-4 text-table font-semibold">Packing, transport and insurance</h3>
         {charges.map((c, i) => (
-          <div key={i} className="mt-2 grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_9rem]">
-            <span className="text-table">{c.label}</span>
+          // CHG-000084: the label gets its own line; beside the buttons it was cut to "Tran", "Insu" next to the preview.
+          <div key={i} className="mt-2 grid items-center gap-x-2 gap-y-1 sm:grid-cols-[auto_minmax(6rem,9rem)]">
+            <span className="text-table sm:col-span-2">{c.label}</span>
             <Segmented
               label={c.label}
               value={c.mode}
