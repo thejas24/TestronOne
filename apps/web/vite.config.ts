@@ -17,6 +17,10 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5174,
     strictPort: true,
+    // Owner decision 2026-12-26: reach the app from the owner's own devices through
+    // `tailscale serve` (private HTTPS on *.ts.net, forwarded to 127.0.0.1:5174). The server
+    // still binds 127.0.0.1 only; this just accepts the Tailscale host name.
+    allowedHosts: [".ts.net"],
     proxy: {
       "/api": {
         target: "http://127.0.0.1:3001",
