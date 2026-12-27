@@ -22,14 +22,16 @@ export const MATERIALS = {
   heat: ["Cast aluminium", "Cast bronze", "Ceramic band", "Cartridge, SS sheath"],
   seal: ["Nitrile (NBR)", "Viton (FKM)", "PTFE", "Copper"],
   knife: ["Tool steel", "Tungsten carbide", "Stellite tipped"],
+  // CHG-000081: no built-in bearings; the Materials master supplies them.
+  bearing: [],
   none: ["Bought-out item", "As per maker", "Customer supply", "Not applicable"],
 } as const satisfies Record<string, readonly string[]>;
 const M = MATERIALS;
 
 /** CHG-000074: the material types the Materials master holds ("none" stays built in: the rules read its names). */
-export const MATERIAL_KINDS = ["screw", "barrel", "shaft", "body", "die", "heat", "seal", "knife"] as const;
+export const MATERIAL_KINDS = ["screw", "barrel", "shaft", "body", "die", "heat", "seal", "knife", "bearing"] as const;
 export type MaterialKind = (typeof MATERIAL_KINDS)[number];
-export const MATERIAL_KIND_LABELS: Record<MaterialKind, string> = { screw: "Screw elements", barrel: "Barrels", shaft: "Screw shafts", body: "Bodies and frames", die: "Dies and heads", heat: "Heaters", seal: "Seals", knife: "Pelletizer knives" };
+export const MATERIAL_KIND_LABELS: Record<MaterialKind, string> = { screw: "Screw elements", barrel: "Barrels", shaft: "Screw shafts", body: "Bodies and frames", die: "Dies and heads", heat: "Heaters", seal: "Seals", knife: "Pelletizer knives", bearing: "Bearings" };
 
 /** A polymer table entry's screw or barrel material: its name, or (older tables) its position in the built-in list. */
 export function materialName(kind: "screw" | "barrel", ref: MaterialRef | undefined): string {

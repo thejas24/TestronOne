@@ -38,6 +38,8 @@ export type MasterField = {
   /** For "rows": the columns of each row (no nested rows). */
   columns?: readonly MasterField[];
   maxRows?: number;
+  /** CHG-000081: a row whose cell here is empty is dropped on save (an unused line in the editor). */
+  dropIfEmpty?: boolean;
 };
 
 export type MasterKindDef = { kind: QuoteMasterKind; label: string; description: string; fields: readonly MasterField[] };
@@ -242,12 +244,14 @@ export const QUOTE_MASTER_DEFS: Record<QuoteMasterKind, MasterKindDef> = {
         "materials",
         "Materials",
         [
-          { key: "type", label: "Type", type: "select", required: true, options: MATERIAL_KINDS.map((k) => [k, MATERIAL_KIND_LABELS[k]] as const) },
-          t("name", "Name", 80, { required: true }),
+          // CHG-000081: a built-in type key, or the name of one of the "Other material types" below.
+          t("type", "Type", 40, { required: true }),
+          t("name", "Name", 80, { required: true, dropIfEmpty: true }),
           { key: "active", label: "In use", type: "select", options: [["yes", "Yes"], ["no", "No, retired"]] },
         ],
         200,
       ),
+      rows("types", "Other material types", [t("name", "Type name", 40, { required: true, hint: "e.g. Gaskets; its materials are listed under it" })], 20),
     ],
   },
 };
@@ -302,14 +306,25 @@ export function validateMasterContent(kind: QuoteMasterKind, input: unknown): { 
       if (list.length > (field.maxRows ?? 100)) throw new Error(`${field.label}: at most ${field.maxRows ?? 100} rows`);
       const columns = field.columns ?? [];
       const colKeys = new Set(columns.map((c) => c.key));
-      out[field.key] = list.map((row, i) => {
+      const rowsOut: MasterRow[] = [];
+      list.forEach((row, i) => {
         if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error(`${field.label} row ${i + 1}: invalid`);
         const extra = Object.keys(row).find((k) => !colKeys.has(k));
         if (extra) throw new Error(`${field.label} row ${i + 1}: unknown field ${extra}`);
         const r: MasterRow = {};
         for (const c of columns) r[c.key] = checkValue(c, (row as Record<string, unknown>)[c.key], `${field.label} row ${i + 1}, ${c.label}`);
-        return r;
+        // CHG-000081: a row with nothing typed in its required cells is dropped. A half-filled Materials row is
+        // refused, so that master can't be saved in a state Confirm refuses; other masters still save a half-filled
+        // row and Confirm lists it (missingRequired).
+        const required = columns.filter((c) => c.required);
+        const empty = required.filter((c) => !String(r[c.key] ?? "").trim());
+        const typed = columns.some((c) => c.type !== "select" && String(r[c.key] ?? "").trim());
+        if (required.length && empty.length === required.length && !typed) return;
+        if (columns.some((c) => c.dropIfEmpty && !String(r[c.key] ?? "").trim())) return;
+        if (empty.length && kind === "materials") throw new Error(`${field.label} row ${i + 1}: ${empty.map((c) => c.label).join(", ")} is required`);
+        rowsOut.push(r);
       });
+      out[field.key] = rowsOut;
     }
   } catch (e) {
     return { ok: false, error: (e as Error).message };
@@ -335,6 +350,26 @@ export function validateMasterContent(kind: QuoteMasterKind, input: unknown): { 
     }
   }
   if (kind === "materials") {
+    const custom = new Set<string>();
+    for (const r of (out.types as MasterRow[] | undefined) ?? []) {
+      const n = (r.name ?? "").trim();
+      const clash = MATERIAL_KINDS.some((k) => k === n.toLowerCase() || MATERIAL_KIND_LABELS[k].toLowerCase() === n.toLowerCase()) || n.toLowerCase() === "none";
+      if (clash) return { ok: false, error: `Materials: "${n}" is already a built-in material type` };
+      if (n === "__proto__" || n === "prototype" || n in Object.prototype) return { ok: false, error: `Materials: "${n}" can't be used as a type name` };
+      if (custom.has(n.toLowerCase())) return { ok: false, error: `Materials: the type "${n}" is listed twice` };
+      custom.add(n.toLowerCase());
+      r.name = n;
+    }
+    for (const r of (out.materials as MasterRow[] | undefined) ?? []) {
+      const t = (r.type ?? "").trim();
+      const builtIn = (MATERIAL_KINDS as readonly string[]).includes(t);
+      const own = ((out.types as MasterRow[] | undefined) ?? []).find((x) => x.name!.toLowerCase() === t.toLowerCase());
+      if (!builtIn && !own) return { ok: false, error: `Materials: "${r.name}" has the type "${t}", which is not a material type` };
+      r.type = builtIn ? t : own!.name!;
+    }
+    const usedTypes = new Set(((out.materials as MasterRow[] | undefined) ?? []).map((r) => r.type));
+    const idle = ((out.types as MasterRow[] | undefined) ?? []).find((x) => !usedTypes.has(x.name));
+    if (idle) return { ok: false, error: `Materials: add at least one material under "${idle.name}", or remove the type` };
     const seen = new Set<string>();
     for (const r of (out.materials as MasterRow[] | undefined) ?? []) {
       const key = `${r.type}|${(r.name ?? "").toLowerCase()}`;
@@ -342,9 +377,9 @@ export function validateMasterContent(kind: QuoteMasterKind, input: unknown): { 
       seen.add(key);
     }
     const listed = (out.materials as MasterRow[] | undefined) ?? [];
-    for (const k of MATERIAL_KINDS) {
+    for (const k of materialKindsOf(out)) {
       const ofKind = listed.filter((r) => r.type === k);
-      if (ofKind.length && !ofKind.some((r) => r.active !== "no")) return { ok: false, error: `Materials: keep at least one ${MATERIAL_KIND_LABELS[k].toLowerCase()} material in use, or remove them all to use the built-in list` };
+      if (ofKind.length && !ofKind.some((r) => r.active !== "no")) return { ok: false, error: `Materials: keep at least one ${materialKindLabel(k).toLowerCase()} material in use, or remove them all to use the built-in list` };
     }
   }
   return { ok: true, value: out };
@@ -453,14 +488,23 @@ export function ruleOptionsOf(content: MasterContent | null | undefined): { rule
 export function materialsOf(content: MasterContent | null | undefined): MaterialLists | undefined {
   const list = rowsOf(content, "materials");
   if (!list.length) return undefined;
-  const out: Record<string, string[]> = {};
-  for (const kind of MATERIAL_KINDS) {
+  const out: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
+  for (const kind of materialKindsOf(content)) {
     const ofKind = list.filter((r) => r.type === kind);
     const names = ofKind.filter((r) => r.active !== "no" && r.name).map((r) => r.name!);
-    out[kind] = ofKind.length && names.length ? names : [...MATERIALS[kind]];
+    out[kind] = ofKind.length && names.length ? names : [...(Object.hasOwn(MATERIALS, kind) ? (MATERIALS as Record<string, readonly string[]>)[kind]! : [])];
   }
   return out;
 }
+
+/** CHG-000081: the built-in material types, then the master's own ("Other material types"). */
+export function materialKindsOf(content: MasterContent | null | undefined): string[] {
+  return [...MATERIAL_KINDS, ...rowsOf(content, "types").map((r) => (r.name ?? "").trim()).filter(Boolean)];
+}
+
+/** A material type's name on screen: the built-in label, or the master's own type name. */
+export const materialKindLabel = (kind: string): string =>
+  Object.hasOwn(MATERIAL_KIND_LABELS, kind) ? (MATERIAL_KIND_LABELS as Record<string, string>)[kind]! : kind === "none" ? "Other (bought-out)" : String(kind);
 
 /** The built-in lists as Materials master rows, to start the master from. */
 export function builtInMaterialRows(): MasterRow[] {

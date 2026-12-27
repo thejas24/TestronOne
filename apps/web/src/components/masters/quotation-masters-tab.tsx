@@ -2,12 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRightLeft,
   ArrowDown, ArrowUp, BadgeCheck, Boxes, Building2, Check, Cog, History, Landmark, Layers, Lock, PenLine, Pencil, Percent, Plus,
-  Receipt, ScrollText, ShieldAlert, SlidersHorizontal, Trash2, X, Ship, MapPin, Archive, Code2, Info, type LucideIcon } from "lucide-react";
+  Receipt, ScrollText, ShieldAlert, SlidersHorizontal, Trash2, X, Ship, MapPin, Archive, Code2, Info, Copy, GitCompare, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import {
-  MATERIAL_KINDS,
-  MATERIAL_KIND_LABELS,
+  materialKindsOf,
+  materialKindLabel,
   MATERIALS,
   QUOTE_MASTER_DEFS,
   QUOTE_MASTER_GROUPS,
@@ -155,6 +155,7 @@ export function QuotationMastersTab() {
               view={masters.data.kinds.find((v) => v.kind === kind)!}
               canEdit={masters.data.canEdit}
               materials={materialsOf(masters.data.kinds.find((v) => v.kind === "materials")?.current?.content)}
+              others={list.filter((e) => e.profile.id !== active.profile.id).map((e) => ({ id: e.profile.id, name: e.profile.name }))}
             />
           </div>
         </>
@@ -163,14 +164,17 @@ export function QuotationMastersTab() {
   );
 }
 
-function MasterCard({ entityId, view, canEdit, materials }: { entityId: number; view: QuoteMasterKindView; canEdit: boolean; materials: MaterialLists | undefined }) {
+function MasterCard({ entityId, view, canEdit, materials, others }: { entityId: number; view: QuoteMasterKindView; canEdit: boolean; materials: MaterialLists | undefined; others: Array<{ id: number; name: string }> }) {
   const qc = useQueryClient();
   const def = QUOTE_MASTER_DEFS[view.kind];
   const [editing, setEditing] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const current = view.current;
   const content = current?.content ?? emptyMasterContent(view.kind);
-  const refresh = () => void qc.invalidateQueries({ queryKey: mastersKey(entityId) });
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: mastersKey(entityId) });
+    void qc.invalidateQueries({ queryKey: ["quote-master-versions", entityId] });
+  };
   const confirm = useMutation({
     mutationFn: () => confirmQuoteMaster(entityId, view.kind, current?.version ?? 0),
     onSuccess: () => { notify.success("Master confirmed", def.label); refresh(); },
@@ -187,7 +191,7 @@ function MasterCard({ entityId, view, canEdit, materials }: { entityId: number; 
         action={editable && !editing ? (
           <div className="flex flex-wrap gap-1">
             {current && current.status !== "confirmed" ? (
-              <Button size="sm" variant="secondary" disabled={confirm.isPending || view.missing.length > 0} title={view.missing.length ? "Fill in the required details first" : undefined} onClick={() => confirm.mutate()}>
+              <Button size="sm" variant="secondary" disabled={confirm.isPending || view.missing.length > 0} title={view.missing.length ? `Fill in first: ${view.missing.slice(0, 3).join("; ")}${view.missing.length > 3 ? " …" : ""}` : undefined} onClick={() => confirm.mutate()}>
                 <BadgeCheck aria-hidden />{confirm.isPending ? "Confirming…" : "Confirm"}
               </Button>
             ) : null}
@@ -219,9 +223,12 @@ function MasterCard({ entityId, view, canEdit, materials }: { entityId: number; 
       ) : null}
       {showHistory ? <VersionHistory entityId={entityId} kind={view.kind} /> : null}
       {editing ? (
-        <MasterEditor entityId={entityId} kind={view.kind} initial={content} expectedVersion={current?.version ?? 0} materials={materials} onDone={() => { setEditing(false); refresh(); }} onCancel={() => setEditing(false)} />
+        <MasterEditor entityId={entityId} kind={view.kind} initial={content} expectedVersion={current?.version ?? 0} materials={materials} others={others} onDone={() => { setEditing(false); refresh(); }} onCancel={() => setEditing(false)} />
       ) : view.kind === "materials" ? (
-        <MaterialsRead rows={(content.materials as MasterRow[] | undefined) ?? []} />
+        <>
+          {current && current.status !== "confirmed" ? <MaterialsChanges entityId={entityId} current={content} /> : null}
+          <MaterialsRead content={content} />
+        </>
       ) : (
         <>
           {view.kind === "rules" ? <PolymerTable tables={String(content.tables ?? "")} /> : null}
@@ -324,8 +331,8 @@ function FieldInput({ id, field, value, onChange }: { id: string; field: MasterF
 
 const labelOf = (f: MasterField) => `${f.label}${f.required ? " *" : ""}`;
 
-function MasterEditor({ entityId, kind, initial, expectedVersion, materials, onDone, onCancel }: {
-  entityId: number; kind: QuoteMasterKind; initial: MasterContent; expectedVersion: number; materials: MaterialLists | undefined; onDone: () => void; onCancel: () => void;
+function MasterEditor({ entityId, kind, initial, expectedVersion, materials, others = [], onDone, onCancel }: {
+  entityId: number; kind: QuoteMasterKind; initial: MasterContent; expectedVersion: number; materials: MaterialLists | undefined; others?: Array<{ id: number; name: string }>; onDone: () => void; onCancel: () => void;
 }) {
   const def = QUOTE_MASTER_DEFS[kind];
   const [draft, setDraft] = useState<MasterContent>(() => ({ ...emptyMasterContent(kind), ...structuredClone(initial) }));
@@ -359,7 +366,24 @@ function MasterEditor({ entityId, kind, initial, expectedVersion, materials, onD
         </div>
       ) : null}
       {kind === "materials" ? (
-        <MaterialsEditor rows={(draft.materials as MasterRow[] | undefined) ?? []} onChange={(rows) => set("materials", rows)} />
+        <>
+          {others.map((o) => (
+            <Button key={o.id} type="button" size="sm" variant="secondary" className="w-fit" onClick={async () => {
+              try {
+                // The other company's last confirmed list; its latest only when it was never confirmed.
+                const versions = (await fetchQuoteMasterVersions(o.id, "materials")).versions;
+                const pick = versions.find((v) => v.status === "confirmed") ?? versions[0];
+                const other = pick?.content as MasterContent | undefined;
+                const rows = (other?.materials as MasterRow[] | undefined) ?? [];
+                if (!rows.length) { notify.warning("Nothing to copy", `${o.name} uses the built-in lists.`); return; }
+                if (((draft.materials as MasterRow[] | undefined) ?? []).length && !window.confirm(`Replace this list with the ${rows.length} materials of ${o.name} (version ${pick!.version}, ${pick!.status})? Unsaved changes here are lost.`)) return;
+                setDraft((d) => ({ ...d, materials: structuredClone(rows), types: structuredClone((other?.types as MasterRow[] | undefined) ?? []) }));
+                notify.info("Copied", `Version ${pick!.version} (${pick!.status}) of ${o.name} replaces this list. Save to keep it.`);
+              } catch (e) { notify.error("Could not copy", errorText(e)); }
+            }}><Copy aria-hidden />Copy materials from {o.name}</Button>
+          ))}
+          <MaterialsEditor rows={(draft.materials as MasterRow[] | undefined) ?? []} types={(draft.types as MasterRow[] | undefined) ?? []} onChange={(rows) => set("materials", rows)} onTypes={(rows) => set("types", rows)} />
+        </>
       ) : null}
       {kind === "incoterms" && !((draft.terms as MasterRow[] | undefined) ?? []).length ? (
         <p className="text-table text-muted-foreground">
@@ -422,19 +446,21 @@ function RowsEditor({ field, rows, onChange }: { field: MasterField; rows: Maste
 
 // ---------------------------------------------------------------- CHG-000074: Materials master
 
-const materialRowsByKind = (rows: MasterRow[]) => MATERIAL_KINDS.map((k) => [k, rows.map((r, i) => ({ r, i })).filter((x) => x.r.type === k)] as const);
+const materialRowsByKind = (rows: MasterRow[], types: MasterRow[]) =>
+  materialKindsOf({ types }).map((k) => [k, rows.map((r, i) => ({ r, i })).filter((x) => x.r.type === k)] as const);
 
-function MaterialsRead({ rows }: { rows: MasterRow[] }) {
+function MaterialsRead({ content }: { content: MasterContent }) {
+  const rows = (content.materials as MasterRow[] | undefined) ?? [];
   if (!rows.length) return <p className="text-table text-muted-foreground">Not set up: quotations use the built-in lists. Edit to start from them.</p>;
   return (
     <dl className="grid gap-3 sm:grid-cols-2">
-      {materialRowsByKind(rows).map(([k, list]) => (
+      {materialRowsByKind(rows, (content.types as MasterRow[] | undefined) ?? []).map(([k, list]) => (
         <div key={k} className="min-w-0">
-          <dt className="text-label text-muted-foreground">{MATERIAL_KIND_LABELS[k]}</dt>
+          <dt className="text-label text-muted-foreground">{materialKindLabel(k)} ({list.length})</dt>
           <dd className="text-table">
             {list.length ? list.map(({ r, i }) => (
               <span key={i} className={cn("block", r.active === "no" && "text-muted-foreground line-through")}>{r.name}{r.active === "no" ? " (retired)" : ""}</span>
-            )) : <span className="text-muted-foreground">Built-in list</span>}
+            )) : <span className="text-muted-foreground">{MATERIALS[k as keyof typeof MATERIALS]?.length ? "Built-in list" : "None yet"}</span>}
           </dd>
         </div>
       ))}
@@ -442,7 +468,28 @@ function MaterialsRead({ rows }: { rows: MasterRow[] }) {
   );
 }
 
-function MaterialsEditor({ rows, onChange }: { rows: MasterRow[]; onChange: (rows: MasterRow[]) => void }) {
+/** CHG-000081: what an Unconfirmed Materials version adds or removes against the last confirmed one. */
+function MaterialsChanges({ entityId, current }: { entityId: number; current: MasterContent }) {
+  const q = useQuery({ queryKey: ["quote-master-versions", entityId, "materials"], queryFn: ({ signal }) => fetchQuoteMasterVersions(entityId, "materials", signal) });
+  const confirmed = q.data?.versions.find((v) => v.status === "confirmed");
+  if (!q.data) return null;
+  const keyOf = (r: MasterRow) => `${materialKindLabel(r.type ?? "")}: ${r.name}${r.active === "no" ? " (retired)" : ""}`;
+  const now = new Set(((current.materials as MasterRow[] | undefined) ?? []).map(keyOf));
+  const before = new Set((((confirmed?.content as MasterContent | undefined)?.materials as MasterRow[] | undefined) ?? []).map(keyOf));
+  const added = [...now].filter((x) => !before.has(x));
+  const removed = [...before].filter((x) => !now.has(x));
+  return (
+    <div className="flex flex-col gap-1 rounded-md border border-border bg-muted/30 p-3 text-label">
+      <p className="flex items-center gap-1.5 font-medium"><GitCompare className="size-3.5" aria-hidden />{confirmed ? `Changed since version ${confirmed.version} (last confirmed)` : "Never confirmed"}</p>
+      {added.length ? <p><span className="font-medium text-success-foreground">Added: </span>{added.join("; ")}</p> : null}
+      {removed.length ? <p><span className="font-medium text-danger-foreground">Removed: </span>{removed.join("; ")}</p> : null}
+      {confirmed && !added.length && !removed.length ? <p className="text-muted-foreground">No change to the materials.</p> : null}
+    </div>
+  );
+}
+
+function MaterialsEditor({ rows, types, onChange, onTypes }: { rows: MasterRow[]; types: MasterRow[]; onChange: (rows: MasterRow[]) => void; onTypes: (rows: MasterRow[]) => void }) {
+  const [newType, setNewType] = useState("");
   const edit = (i: number, patch: MasterRow) => onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
     <div className="flex flex-col gap-4">
@@ -452,12 +499,17 @@ function MaterialsEditor({ rows, onChange }: { rows: MasterRow[]; onChange: (row
           <button type="button" className="font-medium text-link-foreground hover:underline" onClick={() => onChange(builtInMaterialRows())}>Start from the built-in lists</button>
         </Notice>
       ) : null}
-      {materialRowsByKind(rows).map(([k, list]) => (
+      {materialRowsByKind(rows, types).map(([k, list]) => (
         <fieldset key={k} className="flex flex-col gap-2 rounded-md border border-border p-3">
-          <legend className="px-1 text-label font-medium text-muted-foreground">{MATERIAL_KIND_LABELS[k]} ({list.length})</legend>
+          <legend className="flex items-center gap-2 px-1 text-label font-medium text-muted-foreground">
+            {materialKindLabel(k)} ({list.length})
+            {types.some((t) => t.name === k) ? (
+              <button type="button" className="font-normal text-link-foreground hover:underline" onClick={() => { onTypes(types.filter((t) => t.name !== k)); onChange(rows.filter((r) => r.type !== k)); }}>Remove type</button>
+            ) : null}
+          </legend>
           {list.map(({ r, i }) => (
             <div key={i} className="flex items-center gap-2">
-              <Input aria-label={`${MATERIAL_KIND_LABELS[k]} material name`} maxLength={80} value={r.name ?? ""} onChange={(e) => edit(i, { name: e.target.value })} />
+              <Input aria-label={`${materialKindLabel(k)} material name`} placeholder="Name (an empty row is not saved)" maxLength={80} value={r.name ?? ""} onChange={(e) => edit(i, { name: e.target.value })} />
               <label className="flex shrink-0 items-center gap-1.5 text-label">
                 <input type="checkbox" className="accent-primary" checked={r.active !== "no"} onChange={(e) => edit(i, { active: e.target.checked ? "yes" : "no" })} />In use
               </label>
@@ -467,6 +519,10 @@ function MaterialsEditor({ rows, onChange }: { rows: MasterRow[]; onChange: (row
           <Button type="button" size="sm" variant="secondary" className="w-fit" onClick={() => onChange([...rows, { type: k, name: "", active: "yes" }])}><Plus aria-hidden />Add Material</Button>
         </fieldset>
       ))}
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="New material type" htmlFor="qm-new-type"><Input id="qm-new-type" maxLength={40} placeholder="e.g. Gaskets" value={newType} onChange={(e) => setNewType(e.target.value)} /></Field>
+        <Button type="button" size="sm" variant="secondary" disabled={!newType.trim() || materialKindsOf({ types }).some((k) => k.toLowerCase() === newType.trim().toLowerCase() || materialKindLabel(k).toLowerCase() === newType.trim().toLowerCase())} onClick={() => { const name = newType.trim(); onTypes([...types, { name }]); onChange([...rows, { type: name, name: "", active: "yes" }]); setNewType(""); }}><Plus aria-hidden />Add Type</Button>
+      </div>
       <p className="text-label text-muted-foreground">Untick In use to retire a material: quotations already made keep it; new BOM lines stop offering it. A material the polymer table uses cannot be retired until the table is changed.</p>
     </div>
   );

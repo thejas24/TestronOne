@@ -13,6 +13,8 @@ import {
   isRuleTables,
   materialName,
   materialsOf,
+  materialKindsOf,
+  missingRequired,
   quoteStateFromAnswers,
   unknownRuleMaterials,
   validateMasterContent,
@@ -90,5 +92,44 @@ describe("materials master", () => {
   it("refuses the same material twice under one type", () => {
     const r = validateMasterContent("materials", { materials: [{ type: "die", name: "SS 316L", active: "yes" }, { type: "die", name: "ss 316l", active: "yes" }] });
     expect(r.ok).toBe(false);
+  });
+});
+
+const saveCHG81 = (materials: object[], types: object[] = []) => validateMasterContent("materials", { materials, types });
+
+describe("CHG-000081: Materials master saving", () => {
+  it("drops empty rows on save, so the saved version can be confirmed", () => {
+    const r = saveCHG81([{ type: "barrel", name: "EN 41B", active: "yes" }, { type: "barrel", name: "", active: "yes" }, { type: "body", name: "  ", active: "yes" }]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.materials).toEqual([{ type: "barrel", name: "EN 41B", active: "yes" }]);
+    expect(missingRequired("materials", r.value)).toEqual([]);
+  });
+  it("refuses a half-filled Materials row; other masters still save it and Confirm lists it", () => {
+    expect(saveCHG81([{ type: "", name: "PTFE", active: "yes" }])).toEqual({ ok: false, error: "Materials row 1: Type is required" });
+    const r = validateMasterContent("signatories", { people: [{ name: "", title: "Director", phone: "", email: "" }] });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(missingRequired("signatories", r.value)).toEqual(["Signatories row 1: Name"]);
+  });
+  it("refuses type names that are object property names", () => {
+    for (const name of ["constructor", "__proto__", "toString"]) expect(saveCHG81([{ type: name, name: "X", active: "yes" }], [{ name }]).ok).toBe(false);
+  });
+  it("refuses the same material twice under one type, ignoring case", () => {
+    expect(saveCHG81([{ type: "seal", name: "PTFE", active: "yes" }, { type: "seal", name: "ptfe", active: "yes" }]).ok).toBe(false);
+    expect(saveCHG81([{ type: "seal", name: "PTFE", active: "yes" }, { type: "die", name: "PTFE", active: "yes" }]).ok).toBe(true);
+  });
+  it("has a Bearings type, and takes the master's own types", () => {
+    const r = saveCHG81([{ type: "bearing", name: "Roller bearing (SKF)", active: "yes" }, { type: "gaskets", name: "Graphite gasket", active: "yes" }], [{ name: "Gaskets" }]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.materials).toContainEqual({ type: "Gaskets", name: "Graphite gasket", active: "yes" });
+    expect(materialKindsOf(r.value)).toContain("Gaskets");
+    expect(materialsOf(r.value)?.bearing).toEqual(["Roller bearing (SKF)"]);
+    expect(materialsOf(r.value)?.Gaskets).toEqual(["Graphite gasket"]);
+  });
+  it("refuses an unknown type, a type clashing with a built-in one, and a type with no materials", () => {
+    expect(saveCHG81([{ type: "widgets", name: "X", active: "yes" }]).ok).toBe(false);
+    expect(saveCHG81([{ type: "Seals", name: "X", active: "yes" }], [{ name: "Seals" }]).ok).toBe(false);
+    expect(saveCHG81([{ type: "seal", name: "PTFE", active: "yes" }], [{ name: "Gaskets" }]).ok).toBe(false);
   });
 });

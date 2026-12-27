@@ -7,7 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { REQUIREMENT_FORMS, REQUIREMENT_TYPE_LABELS } from "@testron/shared";
 import {
-  DEFAULT_BARREL_RULES, DRAWING_PARTS, MATERIALS, PART_FORMATS, PART_NAMES, PART_PAGES, PLACE_OF_SUPPLY_LABELS, QUOTE_PAGE_TOGGLES, QUOTE_PART_TYPES,
+  DEFAULT_BARREL_RULES, DRAWING_PARTS, MATERIALS, materialKindLabel, PART_FORMATS, PART_NAMES, PART_PAGES, PLACE_OF_SUPPLY_LABELS, QUOTE_PAGE_TOGGLES, QUOTE_PART_TYPES,
   REQUIREMENT_OF_PART, SCOPE_PRESETS, SET_ROW, barrelPurposes, canApprove, chargesOf, drawExtruder, formatMinor, inputFields,
   chargesInQuoteCurrency, productRateIn, toBaseMinor, quoteAnnex, quoteModels, quotePagesInputFrom, quotePlace, quoteReview, catalogueReviewIssues, quoteSignatories, quoteStateFromAnswers, applyHouseDefaults, chargesAgainstIncoterm, chargesForIncoterm, composeIncoterm, defaultIncoterm, incotermRows, parseIncoterm, NOT_APPLICABLE_CODE,
   type DerivedLine, type DerivedPart, type InputOption, type PartState, type QuoteCharge, type QuoteDocContext, type QuotePages, type QuotePartType,
@@ -539,6 +539,33 @@ export function ScopeStep({ w }: { w: WizardCtx }) {
 
 // ---------------------------------------------------------------- 5. Bill of materials
 
+/**
+ * CHG-000081: an added line's material type (Bearings, Seals, a type of the Materials master…), so its
+ * material comes from that type's list. Changing it picks the list's first material.
+ */
+function AddedMaterialType({ w, lineKey }: { w: WizardCtx; lineKey: string }) {
+  const up = usePartUpdate(w);
+  const lists: Record<string, readonly string[]> = w.state.m.materials ?? MATERIALS;
+  const added = w.state.q[w.part]?.add.find((a) => a.key === lineKey);
+  if (!added) return null;
+  const kinds = ["none", ...Object.keys(lists).filter((k) => k !== "none" && lists[k]?.length)];
+  if (!kinds.includes(added.m)) kinds.push(added.m);
+  return (
+    <select aria-label="Material type" className={selectClass} disabled={w.readOnly} value={added.m} onChange={(e) => {
+      const m = e.target.value;
+      up((x) => {
+        const a = x.add.find((y) => y.key === lineKey);
+        if (!a) return;
+        a.m = m;
+        a.moc = (lists[m] ?? MATERIALS.none)[0] ?? a.moc;
+        if (x.e[lineKey]) { delete x.e[lineKey].moc; if (!Object.keys(x.e[lineKey]).length) delete x.e[lineKey]; }
+      });
+    }}>
+      {kinds.map((k) => <option key={k} value={k}>{materialKindLabel(k)}</option>)}
+    </select>
+  );
+}
+
 const SRC_TAG: Record<string, "rule" | "tpl" | "man" | "form" | "opt"> = { rule: "rule", tpl: "tpl", man: "man", form: "form", opt: "opt" };
 
 export function BomStep({ w }: { w: WizardCtx }) {
@@ -563,9 +590,12 @@ export function BomStep({ w }: { w: WizardCtx }) {
         <div className="grid gap-2 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_5rem_auto]">
           <Input aria-label="Item" disabled={w.readOnly} value={l.item} onChange={(e) => edit(l, "item", e.target.value)} />
           <Input aria-label="Specification" placeholder="Specification" disabled={w.readOnly} value={l.spec} onChange={(e) => edit(l, "spec", e.target.value)} />
-          <select aria-label="Material" className={selectClass} disabled={w.readOnly} value={l.moc} onChange={(e) => edit(l, "moc", e.target.value)}>
-            {(l.mocs.includes(l.moc) ? l.mocs : [l.moc, ...l.mocs]).map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
+          <div className="flex min-w-0 flex-col gap-1">
+            {l.src === "man" ? <AddedMaterialType w={w} lineKey={l.key} /> : null}
+            <select aria-label="Material" className={selectClass} disabled={w.readOnly} value={l.moc} onChange={(e) => edit(l, "moc", e.target.value)}>
+              {(l.mocs.includes(l.moc) ? l.mocs : [l.moc, ...l.mocs]).map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </div>
           <div className="flex items-center gap-1.5">
             <Input aria-label="Quantity" inputMode="decimal" disabled={w.readOnly} value={String(l.qty)} onChange={(e) => edit(l, "qty", e.target.value)} />
             <span className="shrink-0 text-label text-muted-foreground">{l.unit}</span>
