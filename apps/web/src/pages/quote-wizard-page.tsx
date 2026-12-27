@@ -180,8 +180,9 @@ function Wizard({ entityId, quote, open, ctx, currency }: { entityId: number; qu
         </Banner>
       ) : null}
 
-      <nav aria-label="Wizard steps" className="-mx-1 overflow-x-auto px-1">
-        <ol className="flex min-w-max gap-1">
+      {/* CHG-000085: the steps wrap onto a second line rather than hiding Terms and Review off the edge. */}
+      <nav aria-label="Wizard steps" className="-mx-1 px-1">
+        <ol className="flex flex-wrap gap-1">
           {steps.map((s, i) => (
             <li key={s.key}>
               <button

@@ -407,22 +407,29 @@ function LdField({ id, options, value, readOnly, onChange }: { id: string; optio
   );
 }
 
+/** CHG-000085: short codes for barrels in the narrow strip, with a key below; own types use their initials. */
+const BARREL_CODES: Record<string, string> = { Feed: "F", Closed: "C", Vent: "V", Side: "S", Vac: "VV" };
+const BARREL_NAMES: Record<string, string> = { Feed: "Feed", Closed: "Closed", Vent: "Atmospheric vent", Side: "Side feed", Vac: "Vacuum vent" };
+const barrelCode = (s: { t: string }) => BARREL_CODES[s.t] ?? s.t.split(/\s+/).map((w) => w[0]?.toUpperCase() ?? "").join("").slice(0, 3);
+
 /** What the inputs work out (POC "What it generates"). */
 function LiveBox({ D }: { D: DerivedPart }) {
   const g = D.g;
+  const codes = D.type === "machine";
   return (
     <Card>
       <CardTitle icon={Layers}>What the inputs work out</CardTitle>
       {g.strip.length ? (
         <div className="mt-3 flex overflow-hidden rounded-md border border-border" aria-label="Barrel layout">
           {g.strip.map((s, i) => (
-            <div key={i} style={{ flex: `${s.g || 1} 1 0` }} className={cn("min-w-0 border-r border-border px-1 py-1.5 text-center text-[11px] last:border-r-0", s.c ? "bg-primary/10" : "bg-muted/30")}>
+            <div key={i} title={s.t} style={{ flex: `${s.g || 1} 1 0` }} className={cn("min-w-0 border-r border-border px-1 py-1.5 text-center text-[11px] last:border-r-0", s.c ? "bg-primary/10" : "bg-muted/30")}>
               <b className="block tabular-nums">{s.n ?? i + 1}</b>
-              <span className="block truncate text-muted-foreground">{s.t}</span>
+              <span className="block truncate text-muted-foreground">{codes ? barrelCode(s) : s.t}</span>
             </div>
           ))}
         </div>
       ) : null}
+      {codes ? <p className="mt-1.5 text-label text-muted-foreground">{[...new Map(g.strip.map((s) => [s.t, `${barrelCode(s)} ${BARREL_NAMES[s.t] ?? s.t}`])).values()].join(" · ")}</p> : null}
       {g.cap ? <p className="mt-1.5 text-label text-muted-foreground">{g.cap}</p> : null}
       {g.fl.length ? <div className="mt-3 flex flex-col gap-2">{g.fl.map((x, i) => <Flag key={i} icon={AlertTriangle}>{x}</Flag>)}</div> : null}
       <dl className="mt-3 grid gap-2 sm:grid-cols-2">
