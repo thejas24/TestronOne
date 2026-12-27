@@ -740,6 +740,9 @@ function ItemList({ w }: { w: WizardCtx }) {
 
 // ---------------------------------------------------------------- 6. Drawing (machinery)
 
+/** CHG-000083: an <img> shows an SVG only with its namespace; the shared drawings are made for inline use and leave it out. */
+const svgDataUrl = (svg: string) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.startsWith("<svg ") && !svg.includes("xmlns=") ? svg.replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" ') : svg)}`;
+
 export function DrawingStep({ w }: { w: WizardCtx }) {
   const D = w.built.derived.machine;
   if (!D || !D.dr) return <Notice icon={PencilRuler}>The drawing is for machinery only.</Notice>;
@@ -751,7 +754,7 @@ export function DrawingStep({ w }: { w: WizardCtx }) {
     <div className="flex flex-col gap-4">
       <StepHead icon={PencilRuler} title="Machine drawing">Barrel changes also update the barrel table, inputs and BOM. Equipment and labels change the drawing only.</StepHead>
       <Card>
-        <img alt="General arrangement drawing" className="w-full rounded-md border border-border bg-white" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`} />
+        <img alt="General arrangement drawing" className="w-full rounded-md border border-border bg-white" src={svgDataUrl(svg)} />
       </Card>
       <BarrelsCard w={w} />
       <Card>
@@ -819,25 +822,26 @@ function BarrelsCard({ w }: { w: WizardCtx }) {
       <p className="mt-1 text-label text-muted-foreground">Barrel 1 is always the feed. Up to two side feeds.{BL ? " Lengths are limited to what each position allows (Masters → Suggestion rules)." : ""}</p>
       {BL ? <p className={cn("mt-2 text-table font-medium", total === ld ? "text-success-foreground" : "text-warning-foreground")}>Barrels: {total}D of {ld} L/D{total === ld ? "" : ` — ${total < ld ? "add" : "remove"} ${Math.abs(ld - total)}D`}</p> : null}
       {BL ? <BarrelStrip cells={cells.map((c) => ({ t: c.t, as: as(c.t), len: c.len ?? 4 }))} /> : null}
-      <div className="mt-3 grid gap-2 lg:grid-cols-2">
+      {/* CHG-000083: one barrel per row; the card sits beside the preview, too narrow for two columns. */}
+      <div className="mt-3 flex flex-col gap-2">
         {strip.map((t, i) => (
           <div key={i} className="flex items-center gap-2">
-            <span className="w-6 text-right text-label font-semibold tabular-nums">{i + 1}</span>
+            <span className="w-6 shrink-0 text-right text-label font-semibold tabular-nums">{i + 1}</span>
             {i ? (
               <>
-                <select aria-label={`Barrel ${i + 1} type`} className={selectClass} disabled={w.readOnly} value={t} onChange={(e) => { const a = [...cells]; a[i] = { ...a[i]!, t: e.target.value }; layout(a); }}>
+                <select aria-label={`Barrel ${i + 1} type`} className={cn(selectClass, "min-w-36 flex-1")} disabled={w.readOnly} value={t} onChange={(e) => { const a = [...cells]; a[i] = { ...a[i]!, t: e.target.value }; layout(a); }}>
                   {[...types, ...(types.some((x) => x.t === t) ? [] : [{ t, label: t, as: as(t) }])].map((x) => <option key={x.t} value={x.t} disabled={x.as === "Side" && as(t) !== "Side" && sides > 1}>{x.label}{x.as !== x.t ? ` (like ${types.find((y) => y.t === x.as)?.label ?? x.as})` : ""}</option>)}
                 </select>
                 <Button size="sm" variant="ghost" aria-label={`Move barrel ${i + 1} towards the feed`} disabled={w.readOnly || i < 2} onClick={() => move(i, -1)}><ArrowLeft aria-hidden /></Button>
                 <Button size="sm" variant="ghost" aria-label={`Move barrel ${i + 1} towards the die`} disabled={w.readOnly || i === strip.length - 1} onClick={() => move(i, 1)}><ArrowRight aria-hidden /></Button>
               </>
-            ) : <span className="text-table text-muted-foreground">Feed</span>}
+            ) : <span className="min-w-36 flex-1 text-table text-muted-foreground">Feed</span>}
             {BL ? (
               <select aria-label={`Barrel ${i + 1} length`} className={cn(selectClass, "w-20 shrink-0")} disabled={w.readOnly} value={cells[i]?.len ?? 4} onChange={(e) => { const a = [...cells]; a[i] = { ...a[i]!, len: Number(e.target.value) }; layout(a); }}>
                 {[...new Set([...allowed(i), cells[i]?.len ?? 4])].sort((x, y) => x - y).map((l) => <option key={l} value={l}>{l}D{allowed(i).includes(l) ? "" : " (not allowed here)"}</option>)}
               </select>
             ) : null}
-            {BL ? <span className="shrink-0 text-label text-muted-foreground">{i === 0 ? "Feed, cooling only" : `${i === cells.length - 1 ? "Last" : "Middle"}, ${heatText(cells[i]?.len ?? 4)}`}</span> : null}
+            {BL ? <span className="w-40 shrink-0 truncate text-label text-muted-foreground">{i === 0 ? "Feed, cooling only" : `${i === cells.length - 1 ? "Last" : "Middle"}, ${heatText(cells[i]?.len ?? 4)}`}</span> : null}
           </div>
         ))}
       </div>
