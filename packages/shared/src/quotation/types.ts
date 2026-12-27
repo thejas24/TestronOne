@@ -50,7 +50,12 @@ export type RuleTables = {
   HW?: number;
   /** CHG-000075: die adapter and die head heater watts, added to the total heating when set. */
   DHW?: { adapter?: number; head?: number };
+  /** CHG-000082: the company's own barrel types, each counted and drawn like one of the four built-in ones. */
+  BT?: BarrelType[];
 };
+
+/** CHG-000082: an own barrel type: its name (on screen and in the layout), its BOM line name and the built-in type it behaves like. */
+export type BarrelType = { t: string; item: string; as: "Closed" | "Vent" | "Side" | "Vac"; /** Retired: still counted and listed for layouts that use it, no longer offered. */ off?: true };
 
 /** CHG-000075: lengths (in D) a barrel may have at each position. Barrel 1 is the feed (never heated). */
 export type BarrelLengthRules = { feed: number[]; middle: number[]; last: number[] };
@@ -81,7 +86,7 @@ export type GenLine = {
   why: string;
 };
 
-export type StripCell = { t: string; c: string; n?: number; g?: number; /** CHG-000075: barrel length in D (machine layouts). */ len?: number };
+export type StripCell = { t: string; /** CHG-000082: the built-in type an own barrel type behaves like. */ k?: string; c: string; n?: number; g?: number; /** CHG-000075: barrel length in D (machine layouts). */ len?: number };
 
 /** [name, value, how it was worked out] */
 export type CalcRow = [string, string | number, string];

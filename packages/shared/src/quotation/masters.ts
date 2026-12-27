@@ -7,8 +7,8 @@
 import { DEFAULT_TAX_SETTINGS, type TaxSettings } from "./quoteTax.js";
 import { DEFAULT_CHARGES, type QuoteCharge } from "./combine.js";
 import type { MachineModel } from "./document.js";
-import { DEFAULT_BARREL_RULES, MATERIAL_KINDS, MATERIAL_KIND_LABELS, MATERIALS, materialName, type MaterialKind } from "./rules.js";
-import type { MaterialLists, RuleMasters, RuleTables } from "./types.js";
+import { BARREL_BEHAVIOURS, DEFAULT_BARREL_RULES, reservedBarrelTypeName, DEFAULT_RULE_TABLES, MATERIAL_KINDS, MATERIAL_KIND_LABELS, MATERIALS, materialName, type MaterialKind } from "./rules.js";
+import type { BarrelType, MaterialLists, RuleMasters, RuleTables } from "./types.js";
 import { incotermRows } from "./incoterms.js";
 
 export const QUOTE_MASTER_KINDS = ["company", "bank", "signatories", "machine_models", "component_makes", "clauses", "charges", "tax", "rules", "materials", "incoterms"] as const;
@@ -208,7 +208,23 @@ export const QUOTE_MASTER_DEFS: Record<QuoteMasterKind, MasterKindDef> = {
     kind: "rules",
     label: "Suggestion rules",
     description: "The rules the wizard uses to suggest a model, BOM and materials from the requirement form.",
-    fields: [dec("doDi", "Do/Di ratio"), dec("torqueLimit", "Torque limit (Nm/cm³)"), { key: "tables", label: "Rule tables (JSON)", type: "json", max: 200000 }],
+    fields: [
+      dec("doDi", "Do/Di ratio"),
+      dec("torqueLimit", "Torque limit (Nm/cm³)"),
+      { key: "tables", label: "Rule tables (JSON)", type: "json", max: 200000 },
+      // CHG-000082: own barrel types, offered after the built-in Closed, Atmospheric vent, Side feed and Vacuum vent.
+      rows(
+        "barrelTypes",
+        "Other barrel types",
+        [
+          t("name", "Name on screen", 40, { required: true, hint: "e.g. Closed with liner" }),
+          t("item", "BOM line name", 80, { required: true, hint: "e.g. Lined closed barrel" }),
+          { key: "as", label: "Counts and draws like", type: "select", required: true, options: BARREL_BEHAVIOURS.map(([v, l]) => [v, l] as const) },
+          { key: "active", label: "In use", type: "select", options: [["yes", "Yes"], ["no", "No, retired"]] },
+        ],
+        20,
+      ),
+    ],
   },
   incoterms: {
     kind: "incoterms",
@@ -321,7 +337,7 @@ export function validateMasterContent(kind: QuoteMasterKind, input: unknown): { 
         const typed = columns.some((c) => c.type !== "select" && String(r[c.key] ?? "").trim());
         if (required.length && empty.length === required.length && !typed) return;
         if (columns.some((c) => c.dropIfEmpty && !String(r[c.key] ?? "").trim())) return;
-        if (empty.length && kind === "materials") throw new Error(`${field.label} row ${i + 1}: ${empty.map((c) => c.label).join(", ")} is required`);
+        if (empty.length && (kind === "materials" || field.key === "barrelTypes")) throw new Error(`${field.label} row ${i + 1}: ${empty.map((c) => c.label).join(", ")} is required`);
         rowsOut.push(r);
       });
       out[field.key] = rowsOut;
@@ -331,6 +347,15 @@ export function validateMasterContent(kind: QuoteMasterKind, input: unknown): { 
   }
   if (kind === "rules" && out.tables && !isRuleTables(JSON.parse(out.tables as string))) {
     return { ok: false, error: "Rule tables (JSON): needs P (polymer → [kWh per kg, screw material, barrel material]), CAP and HK (diameter → number); optional BL (feed, middle, last: lengths in D), HPB (length → heaters), HW (watts per heater), DHW (adapter, head watts)" };
+  }
+  if (kind === "rules") {
+    const seen = new Set<string>();
+    for (const r of (out.barrelTypes as MasterRow[] | undefined) ?? []) {
+      const n = (r.name ?? "").trim();
+      if (reservedBarrelTypeName(n)) return { ok: false, error: `Other barrel types: "${n}" is a built-in barrel type or a reserved name` };
+      if (seen.has(n.toLowerCase())) return { ok: false, error: `Other barrel types: "${n}" is listed twice` };
+      seen.add(n.toLowerCase());
+    }
   }
   if (kind === "incoterms") {
     const terms = (out.terms as MasterRow[] | undefined) ?? [];
@@ -401,7 +426,9 @@ export function isRuleTables(value: unknown): value is RuleTables {
   const hwOk = v.HW === undefined || (typeof v.HW === "number" && Number.isFinite(v.HW) && v.HW > 0);
   const D = v.DHW as Record<string, unknown> | undefined;
   const dOk = D === undefined || (!!D && typeof D === "object" && Object.entries(D).every(([k, n]) => ["adapter", "head"].includes(k) && typeof n === "number" && Number.isFinite(n) && n >= 0));
-  return pOk && isNumberMap(v.CAP) && isNumberMap(v.HK) && blOk && hpbOk && hwOk && dOk && Object.keys(v).every((k) => ["P", "CAP", "HK", "BL", "HPB", "HW", "DHW"].includes(k));
+  const txt = (s: unknown, max: number) => typeof s === "string" && s.trim() !== "" && s.length <= max;
+  const btOk = v.BT === undefined || (Array.isArray(v.BT) && v.BT.length <= 20 && v.BT.every((b) => !!b && typeof b === "object" && txt(b.t, 40) && txt(b.item, 80) && BARREL_BEHAVIOURS.some(([x]) => x === b.as) && Object.keys(b).every((k) => ["t", "item", "as", "off"].includes(k)) && (b.off === undefined || b.off === true)) && v.BT.every((b, i, a) => !reservedBarrelTypeName(b.t) && a.findIndex((x) => x.t.trim().toLowerCase() === b.t.trim().toLowerCase()) === i));
+  return pOk && isNumberMap(v.CAP) && isNumberMap(v.HK) && blOk && hpbOk && hwOk && dOk && btOk && Object.keys(v).every((k) => ["P", "CAP", "HK", "BL", "HPB", "HW", "DHW", "BT"].includes(k));
 }
 
 /** Required fields (and required row cells) still empty — shown on the Masters page and blocking approval. */
@@ -475,6 +502,12 @@ export function ruleOptionsOf(content: MasterContent | null | undefined): { rule
       rules = undefined;
     }
   }
+  // CHG-000082: own barrel types in use go into the tables a draft copies, so its layout keeps working after the master changes.
+  const BT: BarrelType[] = rowsOf(content, "barrelTypes")
+    .filter((r) => r.name && r.item && BARREL_BEHAVIOURS.some(([x]) => x === r.as))
+    .map((r) => ({ t: r.name!, item: r.item!, as: r.as as BarrelType["as"], ...(r.active === "no" ? { off: true as const } : {}) }));
+  // Retired types stay in the tables (marked off), so a draft refreshed with Use Current Masters still counts them.
+  if (BT.length) rules = { ...(rules ?? DEFAULT_RULE_TABLES), BT };
   const doDi = textOf(content, "doDi");
   const torqueLimit = textOf(content, "torqueLimit");
   return { rules, masters: doDi && torqueLimit ? { doDi, torqueLimit } : undefined };

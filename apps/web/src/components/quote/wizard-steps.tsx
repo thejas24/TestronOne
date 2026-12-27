@@ -8,7 +8,7 @@ import { Link } from "react-router";
 import { REQUIREMENT_FORMS, REQUIREMENT_TYPE_LABELS } from "@testron/shared";
 import {
   DEFAULT_BARREL_RULES, DRAWING_PARTS, MATERIALS, materialKindLabel, PART_FORMATS, PART_NAMES, PART_PAGES, PLACE_OF_SUPPLY_LABELS, QUOTE_PAGE_TOGGLES, QUOTE_PART_TYPES,
-  REQUIREMENT_OF_PART, SCOPE_PRESETS, SET_ROW, barrelPurposes, canApprove, chargesOf, drawExtruder, formatMinor, inputFields,
+  REQUIREMENT_OF_PART, SCOPE_PRESETS, SET_ROW, barrelBehaviour, barrelPurposes, barrelTypesOf, canApprove, chargesOf, drawExtruder, formatMinor, inputFields,
   chargesInQuoteCurrency, productRateIn, toBaseMinor, quoteAnnex, quoteModels, quotePagesInputFrom, quotePlace, quoteReview, catalogueReviewIssues, quoteSignatories, quoteStateFromAnswers, applyHouseDefaults, chargesAgainstIncoterm, chargesForIncoterm, composeIncoterm, defaultIncoterm, incotermRows, parseIncoterm, NOT_APPLICABLE_CODE,
   type DerivedLine, type DerivedPart, type InputOption, type PartState, type QuoteCharge, type QuoteDocContext, type QuotePages, type QuotePartType,
   type QuoteState, type Supply,
@@ -740,8 +740,6 @@ function ItemList({ w }: { w: WizardCtx }) {
 
 // ---------------------------------------------------------------- 6. Drawing (machinery)
 
-const BARREL_TYPES: ReadonlyArray<[string, string]> = [["Closed", "Closed"], ["Vent", "Atmospheric vent"], ["Side", "Side feed"], ["Vac", "Vacuum vent"]];
-
 export function DrawingStep({ w }: { w: WizardCtx }) {
   const D = w.built.derived.machine;
   if (!D || !D.dr) return <Notice icon={PencilRuler}>The drawing is for machinery only.</Notice>;
@@ -796,7 +794,11 @@ function BarrelsCard({ w }: { w: WizardCtx }) {
   const strip = D.g.strip.map((s) => s.t);
   // CHG-000075: a layout with lengths keeps each barrel's length with it; older layouts stay types only (4D).
   const cells = D.g.strip.map((s) => ({ t: s.t, len: s.len }));
-  const sides = strip.filter((t) => t === "Side").length;
+  const rules = w.state.m.rules;
+  const as = (t: string) => barrelBehaviour(t, rules);
+  const sides = strip.filter((t) => as(t) === "Side").length;
+  // CHG-000082: own barrel types (Masters → Suggestion rules) need barrel length rules; a type no longer listed stays shown.
+  const types = barrelTypesOf(rules.BL ? rules : null);
   const BL = w.state.m.rules.BL;
   const ld = Number(D.g.x.ld) || 0;
   const total = cells.reduce((s, c) => s + (c.len ?? 4), 0);
@@ -804,8 +806,8 @@ function BarrelsCard({ w }: { w: WizardCtx }) {
   const layout = (a: Array<{ t: string; len?: number }>) => upm((q) => {
     q.bl = a.map((c) => (c.len === undefined ? c.t : { t: c.t, len: c.len }));
     if (BL) q.blLd = ld;
-    q.v.side = a.filter((c) => c.t === "Side").length;
-    q.v.vac = a.some((c) => c.t === "Vac") ? "Yes" : "No";
+    q.v.side = a.filter((c) => as(c.t) === "Side").length;
+    q.v.vac = a.some((c) => as(c.t) === "Vac") ? "Yes" : "No";
   });
   const move = (i: number, d: number) => { const a = [...cells]; const j = i + d; if (j < 1 || j >= a.length) return; [a[i], a[j]] = [a[j]!, a[i]!]; layout(a); };
   const HPB = w.state.m.rules.HPB ?? DEFAULT_BARREL_RULES.HPB;
@@ -816,7 +818,7 @@ function BarrelsCard({ w }: { w: WizardCtx }) {
       <CardTitle icon={Layers}>Barrels</CardTitle>
       <p className="mt-1 text-label text-muted-foreground">Barrel 1 is always the feed. Up to two side feeds.{BL ? " Lengths are limited to what each position allows (Masters → Suggestion rules)." : ""}</p>
       {BL ? <p className={cn("mt-2 text-table font-medium", total === ld ? "text-success-foreground" : "text-warning-foreground")}>Barrels: {total}D of {ld} L/D{total === ld ? "" : ` — ${total < ld ? "add" : "remove"} ${Math.abs(ld - total)}D`}</p> : null}
-      {BL ? <BarrelStrip cells={cells.map((c) => ({ t: c.t, len: c.len ?? 4 }))} /> : null}
+      {BL ? <BarrelStrip cells={cells.map((c) => ({ t: c.t, as: as(c.t), len: c.len ?? 4 }))} /> : null}
       <div className="mt-3 grid gap-2 lg:grid-cols-2">
         {strip.map((t, i) => (
           <div key={i} className="flex items-center gap-2">
@@ -824,7 +826,7 @@ function BarrelsCard({ w }: { w: WizardCtx }) {
             {i ? (
               <>
                 <select aria-label={`Barrel ${i + 1} type`} className={selectClass} disabled={w.readOnly} value={t} onChange={(e) => { const a = [...cells]; a[i] = { ...a[i]!, t: e.target.value }; layout(a); }}>
-                  {BARREL_TYPES.map(([v, l]) => <option key={v} value={v} disabled={v === "Side" && t !== "Side" && sides > 1}>{l}</option>)}
+                  {[...types, ...(types.some((x) => x.t === t) ? [] : [{ t, label: t, as: as(t) }])].map((x) => <option key={x.t} value={x.t} disabled={x.as === "Side" && as(t) !== "Side" && sides > 1}>{x.label}{x.as !== x.t ? ` (like ${types.find((y) => y.t === x.as)?.label ?? x.as})` : ""}</option>)}
                 </select>
                 <Button size="sm" variant="ghost" aria-label={`Move barrel ${i + 1} towards the feed`} disabled={w.readOnly || i < 2} onClick={() => move(i, -1)}><ArrowLeft aria-hidden /></Button>
                 <Button size="sm" variant="ghost" aria-label={`Move barrel ${i + 1} towards the die`} disabled={w.readOnly || i === strip.length - 1} onClick={() => move(i, 1)}><ArrowRight aria-hidden /></Button>
@@ -852,11 +854,11 @@ function BarrelsCard({ w }: { w: WizardCtx }) {
 const BARREL_TINT: Record<string, string> = { Feed: "bg-primary/25", Side: "bg-primary/25", Vent: "bg-warning-surface", Vac: "bg-warning-surface", Closed: "bg-muted" };
 
 /** The barrels drawn to scale, feed on the left. */
-function BarrelStrip({ cells }: { cells: Array<{ t: string; len: number }> }) {
+function BarrelStrip({ cells }: { cells: Array<{ t: string; as: string; len: number }> }) {
   return (
     <div aria-hidden className="mt-3 flex h-9 w-full overflow-hidden rounded-md border border-border">
       {cells.map((c, i) => (
-        <div key={i} style={{ flexGrow: c.len, flexBasis: 0 }} className={cn("flex min-w-0 items-center justify-center border-r border-border text-[10px] font-medium tabular-nums text-foreground last:border-r-0", BARREL_TINT[c.t] ?? "bg-muted")} title={`${i + 1}: ${c.t}, ${c.len}D`}>
+        <div key={i} style={{ flexGrow: c.len, flexBasis: 0 }} className={cn("flex min-w-0 items-center justify-center border-r border-border text-[10px] font-medium tabular-nums text-foreground last:border-r-0", BARREL_TINT[c.as] ?? "bg-muted")} title={`${i + 1}: ${c.t}, ${c.len}D`}>
           {c.len}D
         </div>
       ))}

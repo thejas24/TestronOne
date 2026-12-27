@@ -189,6 +189,31 @@ export const DEFAULT_BARREL_RULES: Required<Pick<RuleTables, "BL" | "HPB" | "HW"
   HW: 250,
 };
 
+/** CHG-000082: the four built-in barrel types after the feed, with their names on screen. */
+export const BARREL_BEHAVIOURS: ReadonlyArray<readonly [type: "Closed" | "Vent" | "Side" | "Vac", label: string]> = [["Closed", "Closed"], ["Vent", "Atmospheric vent"], ["Side", "Side feed"], ["Vac", "Vacuum vent"]];
+
+/** CHG-000082: the built-in type a barrel counts as: itself for Feed and the four built-ins, an own type's "behaves like", else Closed. */
+export function barrelBehaviour(t: string, rules?: Pick<RuleTables, "BT"> | null): string {
+  if (t === "Feed" || BARREL_BEHAVIOURS.some(([b]) => b === t)) return t;
+  return rules?.BT?.find((b) => b.t === t)?.as ?? "Closed";
+}
+
+/** CHG-000082: barrel types offered after the feed: the four built-ins, then the company's own in use. */
+export function barrelTypesOf(rules?: Pick<RuleTables, "BT"> | null): Array<{ t: string; label: string; as: string }> {
+  return [...BARREL_BEHAVIOURS.map(([t, label]) => ({ t, label, as: t })), ...(rules?.BT ?? []).filter((b) => !b.off).map((b) => ({ t: b.t, label: b.t, as: b.as }))];
+}
+
+/** CHG-000082: a BOM line key for an own barrel type, from its name, so it stays with the type when the list changes. */
+export function barrelTypeKey(t: string): string {
+  return "bx-" + (t.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "type");
+}
+
+/** CHG-000082: a built-in barrel type name, Feed or a name reserved by JavaScript objects; own types can't use these. */
+export function reservedBarrelTypeName(n: string): boolean {
+  const l = n.trim().toLowerCase();
+  return l === "feed" || BARREL_BEHAVIOURS.some(([v, label]) => v.toLowerCase() === l || label.toLowerCase() === l) || n === "__proto__" || n === "prototype" || n in Object.prototype;
+}
+
 const cellColour = (t: string) => (t === "Feed" || t === "Side" ? "k" : t === "Closed" ? "" : "o");
 
 /** A layout entry as written by any version: a bare type (older drafts, 4D) or type and length. */
@@ -292,7 +317,7 @@ export function barrelLayout(ld: number, side: number, vac: boolean, rules: Rule
   const validLd = Number.isInteger(ld) && ld >= 16 && ld <= 80;
   if (edited && edited.length) {
     const mine = barrelSpecs(edited.slice(0, 100));
-    const ct = (t: string) => mine.filter((c) => c.t === t).length;
+    const ct = (t: string) => mine.filter((c) => barrelBehaviour(c.t, rules) === t).length;
     const total = mine.reduce((s, c) => s + c.len, 0);
     // A layout edited for this L/D is kept while you finish it (Review blocks until it adds up); one made for another L/D is set aside.
     const forThis = editedFor != null ? editedFor === ld : total === ld;
@@ -317,7 +342,7 @@ export function barrelLayout(ld: number, side: number, vac: boolean, rules: Rule
   cells.slice(1, -1).forEach((c, i) => {
     if (!BL.middle.includes(c.len)) block.push(`Barrel ${i + 2} is ${c.len}D. Middle barrels can be ${BL.middle.map((l) => l + "D").join(", ")}.`);
   });
-  if (cells.length > 1 && cells[cells.length - 1]!.t !== "Closed") fl.push("The last barrel is not closed. It is normally closed to build pressure before the die.");
+  if (cells.length > 1 && barrelBehaviour(cells[cells.length - 1]!.t, rules) !== "Closed") fl.push("The last barrel is not closed. It is normally closed to build pressure before the die.");
   const heaters = cells.slice(1).reduce((s, c) => s + (HPB[String(c.len)] ?? 0), 0);
   const dieW = (rules.DHW?.adapter ?? 0) + (rules.DHW?.head ?? 0);
   const kw = (heaters * HW + dieW) / 1000;
@@ -343,7 +368,12 @@ function barrelLines(L: GenLine[], lay: BarrelLayout, d: number, bm: string, rul
   const HW = rules.HW ?? DEFAULT_BARREL_RULES.HW;
   const why = lay.custom ? "Counted from your barrel layout" : "Counted from the suggested barrel layout";
   const barrels: GenLine[] = [];
-  for (const [t, key, item] of BARREL_KINDS) {
+  // Own types, then any type in the layout that the tables no longer list (removed from the master), as a plain barrel line.
+  const own = (rules.BT ?? []).map((b) => [b.t, barrelTypeKey(b.t), b.item] as const);
+  const known = new Set([...BARREL_KINDS, ...own].map((k) => k[0]));
+  const gone = [...new Set(lay.cells.map((c) => c.t).filter((t) => !known.has(t)))].map((t) => [t, barrelTypeKey(t), `${t} barrel`] as const);
+  const kinds = [...BARREL_KINDS, ...own, ...gone];
+  for (const [t, key, item] of kinds) {
     const lens = [...new Set(lay.cells.filter((c) => c.t === t).map((c) => c.len))].sort((a, b) => (a === 4 ? -1 : b === 4 ? 1 : b - a));
     for (const len of lens) {
       const qty = lay.cells.filter((c) => c.t === t && c.len === len).length;
@@ -425,7 +455,7 @@ function machine(v: Inputs, ctx: GenContext): GenResult {
   }
   if (side > 1) strip[5] = { t: "Side", c: "k" };
   if (vac) strip[n - 2] = { t: "Vac", c: "o" };
-  if (lay) strip = lay.cells.map((c) => ({ t: c.t, c: cellColour(c.t), len: c.len }));
+  if (lay) strip = lay.cells.map((c) => { const k = barrelBehaviour(c.t, ctx.rules); return { t: c.t, ...(k !== c.t ? { k } : {}), c: cellColour(k), len: c.len }; });
   const fl: string[] = [...guard, ...(lay?.fl ?? [])];
   if (!o) fl.push("Enter the required output.");
   if (num(v.kw) && num(v.kw) < need) fl.push(`The ${mot} kW motor is below the ${need.toFixed(1)} kW this output needs.`);

@@ -109,7 +109,7 @@ function drawing(q: PartState, g: GenResult, lines: DerivedLine[]): Drawing {
   const d = q.dr ?? {};
   const has = (k: string) => lines.some((l) => l.key === k && l.sp !== "N");
   const cust = (k: string) => lines.some((l) => l.key === k && l.sp === "C");
-  const on = (t: string) => g.strip.some((s) => s.t === t);
+  const on = (t: string) => g.strip.some((s) => (s.k ?? s.t) === t);
   const p: Record<string, DrawingPart> = {};
   for (const [k, l, need] of DRAWING_PARTS) {
     const ok = need === "Vent" || need === "Vac" ? on(need) : need === "pel" ? has("pe") || (has("di") && q.v.pel !== "Strand") : has(need);
@@ -148,8 +148,8 @@ function scope(k: QuotePartType, g: GenResult, at: (key: string) => Supply, all:
     S.Exclusions = ["Civil work and foundations", "Power cabling up to the panel", ...(at("ch") === "N" ? ["Chiller and cooling tower"] : []), ...(at("cmp") === "N" ? ["Air compressor"] : []), "Unloading at site and raw material for trials", ...(at("in") !== "T" ? ["Installation and commissioning"] : [])];
     if (at("motor") === "C") S["Technical specification"] = (S["Technical specification"] ?? []).map((x) => (/^Main motor/.test(x) ? x + ", supplied by customer" : x));
     for (const y of ["motor", "gear", "lube", "coup", "sh", "el", "fr", "bf", "bc", "dr", "cp", "il"]) if (at(y) === "N" && all.some((l) => l.key === y)) fl.push(`The machine cannot run without the ${nm(y)}, but it is marked Not needed. Choose Testron or Customer.`);
-    if (g.strip.some((s) => s.t === "Vac") && at("vp") === "N") fl.push("There is a vacuum vent barrel, but nobody supplies the vacuum pump.");
-    if (g.strip.some((s) => s.t === "Side") && at("sf") === "N") fl.push("There is a side-feed barrel, but nobody supplies the side feeder.");
+    if (g.strip.some((s) => (s.k ?? s.t) === "Vac") && at("vp") === "N") fl.push("There is a vacuum vent barrel, but nobody supplies the vacuum pump.");
+    if (g.strip.some((s) => (s.k ?? s.t) === "Side") && at("sf") === "N") fl.push("There is a side-feed barrel, but nobody supplies the side feeder.");
     if (at("pe") === "T" && at("wb") === "N") fl.push("Testron supplies the strand pelletizer, but nobody supplies the water bath.");
     if (at("pe") === "T" && at("di") === "N") fl.push("Testron supplies the pelletizer, but nobody supplies the strand die.");
   }
@@ -285,16 +285,21 @@ export function offerTotals(rows: Array<{ q: number | string; r: string; a: numb
 }
 
 /** Purpose of each barrel in a layout, for the drawing: [kind, purpose, opening]. */
-export function barrelPurposes(st: ReadonlyArray<{ t: string }>): Array<[string, string, string]> {
+export function barrelPurposes(st: ReadonlyArray<{ t: string; k?: string }>): Array<[string, string, string]> {
   const n = st.length;
-  const v = st.findIndex((s) => s.t === "Vent");
+  const as = (s: { t: string; k?: string }) => s.k ?? s.t;
+  const v = st.findIndex((s) => as(s) === "Vent");
   const cut = v > 0 ? v : Math.round(n * 0.4);
-  return st.map((s, i) =>
-    s.t === "Feed" ? ["feed", "Main feeding", "Feed opening"]
-    : s.t === "Vent" ? ["vent", "Atmospheric venting", "Open vent"]
-    : s.t === "Side" ? ["side", "Side feeding", "Side-feed opening"]
-    : s.t === "Vac" ? ["vac", "Vacuum degassing", "Vacuum vent"]
-    : ["close", i === n - 1 ? "Pressure build-up" : i < cut ? "Conveying and melting" : "Mixing and dispersion", "Closed"]);
+  // CHG-000082: an own barrel type is drawn like the type it behaves like, with its own name as the opening.
+  return st.map((s, i) => {
+    const p: [string, string, string] = as(s) === "Feed" ? ["feed", "Main feeding", "Feed opening"]
+      : as(s) === "Vent" ? ["vent", "Atmospheric venting", "Open vent"]
+      : as(s) === "Side" ? ["side", "Side feeding", "Side-feed opening"]
+      : as(s) === "Vac" ? ["vac", "Vacuum degassing", "Vacuum vent"]
+      : ["close", i === n - 1 ? "Pressure build-up" : i < cut ? "Conveying and melting" : "Mixing and dispersion", "Closed"];
+    if (s.k) p[2] = s.t;
+    return p;
+  });
 }
 
 export type { QuoteFields };
