@@ -2,15 +2,17 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRightLeft,
   ArrowDown, ArrowUp, BadgeCheck, Boxes, Building2, Check, Cog, History, Landmark, Layers, Lock, PenLine, Pencil, Percent, Plus,
-  Receipt, ScrollText, ShieldAlert, SlidersHorizontal, Trash2, X, Ship, type LucideIcon } from "lucide-react";
-import { useState } from "react";
+  Receipt, ScrollText, ShieldAlert, SlidersHorizontal, Trash2, X, Ship, MapPin, Archive, Code2, Info, type LucideIcon } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import {
   MATERIAL_KINDS,
   MATERIAL_KIND_LABELS,
   MATERIALS,
   QUOTE_MASTER_DEFS,
-  QUOTE_MASTER_KINDS,
+  QUOTE_MASTER_GROUPS,
+  QUOTE_MASTER_USED_IN,
+  PAGE_MASTER_KINDS,
   builtInMaterialRows,
   builtInIncotermRows,
   materialName,
@@ -67,6 +69,7 @@ export function QuotationMastersTab() {
   const entities = useQuery({ queryKey: ["masters-entities"], queryFn: ({ signal }) => fetchMastersEntities(signal) });
   const [entityId, setEntityId] = useState<number | null>(null);
   const [kind, setKind] = useState<QuoteMasterKind>("company");
+  const [showRetired, setShowRetired] = useState(false);
   const list = entities.data?.entities ?? [];
   const active = list.find((e) => e.profile.id === entityId) ?? list[0];
   const masters = useQuery({
@@ -98,29 +101,53 @@ export function QuotationMastersTab() {
       ) : (
         <>
           {!masters.data.canEdit ? <Notice icon={Lock}>Read only. Only a Super Admin can change quotation masters.</Notice> : null}
-          {masters.data.kinds.some((k) => k.current?.status !== "confirmed") ? (
-            <Notice icon={ShieldAlert}>A quotation cannot be approved while a master it uses is Unconfirmed or missing required details.</Notice>
-          ) : null}
+          {(() => {
+            // CHG-000079: the same rule as the server (quoteDocument.ts): only a master that is set,
+            // Unconfirmed, not retired and printed (PAGE_MASTER_KINDS) blocks approval; rules and materials never do. One never set uses the built-in values.
+            const blocking = masters.data.kinds.filter((v) => v.current && v.current.status !== "confirmed" && !RETIRED_QUOTE_MASTER_KINDS.includes(v.kind) && (PAGE_MASTER_KINDS as readonly string[]).includes(v.kind));
+            const notSet = masters.data.kinds.filter((v) => !v.current && !RETIRED_QUOTE_MASTER_KINDS.includes(v.kind));
+            const link = (v: QuoteMasterKindView, i: number) => (
+              <span key={v.kind}>{i ? ", " : ""}<button type="button" className="font-medium text-link-foreground hover:underline" onClick={() => setKind(v.kind)}>{QUOTE_MASTER_DEFS[v.kind].label}</button></span>
+            );
+            return (
+              <>
+                {blocking.length ? (
+                  <Notice icon={ShieldAlert}>
+                    {blocking.length === 1 ? "1 master needs" : `${blocking.length} masters need`} confirming before a quotation can be approved: {blocking.map(link)}.
+                  </Notice>
+                ) : null}
+                {notSet.length ? <Notice icon={Info}>Not set up, so quotations use the built-in values: {notSet.map(link)}.</Notice> : null}
+              </>
+            );
+          })()}
           <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)]">
-            <nav aria-label="Quotation masters" className="flex flex-col gap-1">
-              {QUOTE_MASTER_KINDS.map((k) => {
-                const view = masters.data.kinds.find((v) => v.kind === k);
-                if (!view) return null;
-                const Icon = KIND_ICONS[k];
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    aria-current={kind === k ? "true" : undefined}
-                    className={cn("flex items-center gap-2 rounded-md border border-transparent px-3 py-2 text-left text-table transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", kind === k && "border-border bg-card shadow-subtle")}
-                    onClick={() => setKind(k)}
-                  >
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-foreground"><Icon className="size-4" aria-hidden /></span>
-                    <span className="min-w-0 flex-1 truncate font-medium">{QUOTE_MASTER_DEFS[k].label}</span>
-                    <StatusOf view={view} />
-                  </button>
-                );
-              })}
+            <nav aria-label="Quotation masters" className="flex flex-col gap-3">
+              {[...QUOTE_MASTER_GROUPS, ...(showRetired ? [{ label: "Retired (kept for old quotations)", kinds: RETIRED_QUOTE_MASTER_KINDS as readonly QuoteMasterKind[] }] : [])].map((g) => (
+                <div key={g.label} className="flex flex-col gap-1">
+                  <h3 className="px-3 text-label font-medium uppercase tracking-wide text-muted-foreground">{g.label}</h3>
+                  {g.kinds.map((k) => {
+                    const view = masters.data.kinds.find((v) => v.kind === k);
+                    if (!view) return null;
+                    const Icon = KIND_ICONS[k];
+                    return (
+                      <button
+                        key={k}
+                        type="button"
+                        aria-current={kind === k ? "true" : undefined}
+                        className={cn("flex items-center gap-2 rounded-md border border-transparent px-3 py-2 text-left text-table transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", kind === k && "border-border bg-card shadow-subtle")}
+                        onClick={() => setKind(k)}
+                      >
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-foreground"><Icon className="size-4" aria-hidden /></span>
+                        <span className="min-w-0 flex-1 truncate font-medium">{QUOTE_MASTER_DEFS[k].label}</span>
+                        <StatusOf view={view} />
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+              <button type="button" className="inline-flex items-center gap-1.5 px-3 text-label font-medium text-link-foreground hover:underline" aria-pressed={showRetired} onClick={() => { if (showRetired && RETIRED_QUOTE_MASTER_KINDS.includes(kind)) setKind("company"); setShowRetired(!showRetired); }}>
+                <Archive className="size-3.5" aria-hidden />{showRetired ? "Hide retired masters" : "Show retired masters"}
+              </button>
             </nav>
             <MasterCard
               key={`${active.profile.id}-${kind}-${masters.data.kinds.find((v) => v.kind === kind)?.current?.version ?? 0}`}
@@ -171,6 +198,7 @@ function MasterCard({ entityId, view, canEdit, materials }: { entityId: number; 
         {def.label}
       </CardTitle>
       <p className="text-label text-muted-foreground">{def.description}</p>
+      <p className="flex items-start gap-1.5 text-label"><MapPin className="mt-0.5 size-3.5 shrink-0 text-brand-foreground" aria-hidden /><span><span className="font-medium">Used in: </span>{QUOTE_MASTER_USED_IN[view.kind]}</span></p>
       {retired ? (
         <Notice icon={ArrowRightLeft}>
           Moved to the catalogue: {view.kind === "machine_models" ? <>edit models and their BOMs in <Link className="font-medium text-link-foreground hover:underline" to="/catalogue/models">Catalogue → Machine Models</Link></> : <>makes now come from the bought-in products in a model&apos;s BOM (<Link className="font-medium text-link-foreground hover:underline" to="/catalogue/products">Catalogue → Products</Link>)</>}. The versions below stay for quotations already issued.
@@ -238,11 +266,14 @@ function MasterRead({ fields, content }: { fields: readonly MasterField[]; conte
     <div className="flex flex-col gap-4">
       {fields.some((f) => f.type !== "rows") ? (
         <dl className="grid gap-3 sm:grid-cols-2">
-          {fields.filter((f) => f.type !== "rows").map((f) => (
-            <ReadValue key={f.key} label={f.label} value={String(content[f.key] ?? "")} long={f.type === "textarea" || f.type === "json"} mono={f.type === "json"} />
+          {fields.filter((f) => f.type !== "rows" && f.type !== "json").map((f) => (
+            <ReadValue key={f.key} label={f.label} value={String(content[f.key] ?? "")} long={f.type === "textarea"} />
           ))}
         </dl>
       ) : null}
+      {fields.filter((f) => f.type === "json").map((f) => (
+        <Advanced key={f.key} label={f.label}><ReadValue label={f.label} value={String(content[f.key] ?? "")} long mono /></Advanced>
+      ))}
       {fields.filter((f) => f.type === "rows").map((f) => {
         const rows = (content[f.key] as MasterRow[] | undefined) ?? [];
         const cols = f.columns ?? [];
@@ -263,6 +294,16 @@ function MasterRead({ fields, content }: { fields: readonly MasterField[]; conte
         );
       })}
     </div>
+  );
+}
+
+/** CHG-000079: developer-only content (the raw rule tables) stays folded away. */
+function Advanced({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="rounded-md border border-border bg-muted/20 px-3 py-2">
+      <summary className="flex cursor-pointer items-center gap-1.5 text-label font-medium text-muted-foreground"><Code2 className="size-3.5" aria-hidden />Advanced: {label}</summary>
+      <div className="mt-2">{children}</div>
+    </details>
   );
 }
 
@@ -300,14 +341,21 @@ function MasterEditor({ entityId, kind, initial, expectedVersion, materials, onD
       {kind === "rules" ? <PolymerTable tables={String(draft.tables ?? "")} materials={materials} onChange={(v) => set("tables", v)} /> : null}
       {def.fields.some((f) => f.type !== "rows") ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          {def.fields.filter((f) => f.type !== "rows").map((f) => (
-            <div key={f.key} className={cn((f.type === "textarea" || f.type === "json") && "sm:col-span-2")}>
-              <Field label={labelOf(f)} htmlFor={`qm-${f.key}`}>
-                <FieldInput id={`qm-${f.key}`} field={f} value={String(draft[f.key] ?? "")} onChange={(v) => set(f.key, v)} />
-              </Field>
-              {f.hint ? <p className="mt-0.5 text-label text-muted-foreground">{f.hint}</p> : null}
-            </div>
-          ))}
+          {def.fields.filter((f) => f.type !== "rows").map((f) => {
+            const input = (
+              <>
+                <Field label={labelOf(f)} htmlFor={`qm-${f.key}`}>
+                  <FieldInput id={`qm-${f.key}`} field={f} value={String(draft[f.key] ?? "")} onChange={(v) => set(f.key, v)} />
+                </Field>
+                {f.hint ? <p className="mt-0.5 text-label text-muted-foreground">{f.hint}</p> : null}
+              </>
+            );
+            return (
+              <div key={f.key} className={cn((f.type === "textarea" || f.type === "json") && "sm:col-span-2")}>
+                {f.type === "json" ? <Advanced label={f.label}>{input}</Advanced> : input}
+              </div>
+            );
+          })}
         </div>
       ) : null}
       {kind === "materials" ? (

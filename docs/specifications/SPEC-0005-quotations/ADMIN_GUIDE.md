@@ -67,6 +67,25 @@ Under **Masters**, each entity (Testron Engineering India and Testron Engineerin
 - the materials (CHG-000074);
 - the Incoterms (CHG-000077).
 
+**What each master changes and where you see it** (CHG-000079). Masters → Quotations groups them under three headings; each master's card shows the same "Used in" line.
+
+| Group | Master | What it sets | Where you see it |
+|---|---|---|---|
+| Printed on the quotation | Company and letterhead | Legal name, registration, address, profile texts | Printed letterhead, footer and company profile pages |
+| | Bank details | The payment account | Printed terms page; approval is blocked while the required details are missing |
+| | Signatories | Who signs | Signatory choice in the wizard; printed sign-off |
+| | Clauses and terms | Standard texts, terms and conditions | Printed offer note and terms and conditions pages |
+| Prices and terms | Commercial terms and charges | Validity, delivery, payment, warranty, charges | Starting values of a new quotation; wizard Price step; printed price page |
+| | Tax | GST / VAT and export wording | Wizard Price step totals; printed price page |
+| | Incoterms | Incoterm list, meanings, who pays, defaults | Wizard Terms step (Incoterm card); printed terms page; freight and insurance lines |
+| How the wizard suggests | Suggestion rules | Model, BOM, polymer and barrel rules | Wizard Inputs, BOM and Drawing steps |
+| | Materials | Material lists by type | BOM material dropdowns; the polymer table in Suggestion rules |
+| Retired (hidden; **Show retired masters**) | Machine models, Component makes | — | Only quotations issued before they moved to the Catalogue |
+
+Only a printed master that is set up and **Unconfirmed** blocks approval; the screen names those. Suggestion rules and Materials never block approval. A master never set up uses the built-in values and is listed separately. The raw rule tables (JSON) are folded under **Advanced**; the polymer table above them is the normal way to edit.
+
+The other Masters tabs: **Lists** (dropdowns on companies, leads and the catalogue), **Countries** (the fixed country list and which office handles each), **Products** (product fields), **Exchange Rates** (quotation currencies).
+
 **Materials.** The Materials master lists what BOM lines can be made of, by type: screw elements, barrels, screw shafts, bodies and frames, dies and heads, heaters, seals and pelletizer knives. Left empty, quotations use the built-in lists; **Start from the built-in lists** fills them in to edit. Untick **In use** to retire a material: quotations already made keep it, and new BOM lines stop offering it. A type can't have every material retired (remove them all to go back to the built-in list). In **Suggestion rules**, the table of materials to be processed now shows the screw and barrel material by name, chosen from the Materials master. A material that table uses can't be retired until the table is changed, and the table can't name a material that isn't in use. New drafts take the lists when they start; an open draft picks up later changes with **Use Current Masters**.
 
 **Barrel rules.** The rule tables (Suggestion rules) can hold the barrel rules: BL, the lengths in D allowed for the feed, middle and last barrel; HPB, heaters per barrel by length; HW, watts per heater; and DHW, the die adapter and die head heater watts. Left out, new quotations use: feed 4D or 6D (cooling only), middle 1D, 4D or 6D, last 2D or 4D, heaters 0, 2, 4 and 6 for 1D, 2D, 4D and 6D, at 250 W each. Die heaters are added to the total heating only once DHW is set, for example `"DHW": {"adapter": 500, "head": 1000}`.

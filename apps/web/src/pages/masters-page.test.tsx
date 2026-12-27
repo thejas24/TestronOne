@@ -189,6 +189,22 @@ describe("Masters page", () => {
     expect(screen.queryByRole("button", { name: /Edit Bank details/ })).not.toBeInTheDocument();
   });
 
+  it("CHG-000079: masters are grouped, retired ones hidden, the warning names only what blocks approval, each says where it is used", async () => {
+    stub("admin");
+    render(renderWithProviders(<Routes><Route path="/masters" element={<MastersPage />} /></Routes>, { initialEntries: ["/masters"] }).tree);
+    await userEvent.click(await screen.findByRole("tab", { name: "Quotations" }));
+    const nav = await screen.findByRole("navigation", { name: "Quotation masters" });
+    expect(within(nav).getAllByRole("heading").map((h) => h.textContent)).toEqual(["Printed on the quotation", "Prices and terms", "How the wizard suggests"]);
+    expect(within(nav).queryByRole("button", { name: /Machine models/ })).not.toBeInTheDocument();
+    // Only the set-but-Unconfirmed bank blocks approval; a never-set master uses the built-in values.
+    expect(screen.getByText(/1 master needs confirming/)).toHaveTextContent("Bank details");
+    expect(screen.getByText(/Not set up, so quotations use the built-in values/)).toHaveTextContent("Signatories");
+    expect(screen.getByText(/Not set up, so quotations use the built-in values/)).not.toHaveTextContent("Machine models");
+    expect(screen.getByText(/Printed letterhead, footer/)).toBeInTheDocument();
+    await userEvent.click(within(nav).getByRole("button", { name: "Show retired masters" }));
+    expect(within(nav).getByRole("button", { name: /Machine models/ })).toBeInTheDocument();
+  });
+
   it("SPEC-0019-ADD-004: a Super Admin saves a master as a new version and cannot confirm one with required details missing", async () => {
     const calls: Call[] = [];
     stub("super_admin", calls);

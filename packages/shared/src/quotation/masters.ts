@@ -48,6 +48,30 @@ const dec = (key: string, label: string, extra: Partial<MasterField> = {}): Mast
 const int = (key: string, label: string, extra: Partial<MasterField> = {}): MasterField => ({ key, label, type: "integer", max: 9, ...extra });
 const rows = (key: string, label: string, columns: MasterField[], maxRows = 100, extra: Partial<MasterField> = {}): MasterField => ({ key, label, type: "rows", columns, maxRows, ...extra });
 
+/**
+ * CHG-000079: how Masters → Quotations groups the masters, and where each one takes effect.
+ * Text for the screen only; nothing reads it to build a quotation.
+ */
+export const QUOTE_MASTER_GROUPS: ReadonlyArray<{ label: string; kinds: readonly QuoteMasterKind[] }> = [
+  { label: "Printed on the quotation", kinds: ["company", "bank", "signatories", "clauses"] },
+  { label: "Prices and terms", kinds: ["charges", "tax", "incoterms"] },
+  { label: "How the wizard suggests", kinds: ["rules", "materials"] },
+];
+
+export const QUOTE_MASTER_USED_IN: Record<QuoteMasterKind, string> = {
+  company: "Printed letterhead, footer and the company profile pages.",
+  bank: "Printed terms page. Approval is blocked while the required details are missing.",
+  signatories: "The signatory choice in the wizard and the printed sign-off.",
+  clauses: "The standard texts and the terms and conditions pages of the printed quotation.",
+  charges: "Starting values of a new quotation: validity, delivery, payment, warranty and the charges in the wizard Price step and printed price page. Freight and insurance lines follow the Incoterm chosen on the quotation.",
+  tax: "GST or VAT on the wizard Price step totals and the printed price page.",
+  rules: "The wizard Inputs, BOM and Drawing steps: suggested model, BOM lines, materials and barrel layout.",
+  materials: "The material dropdowns of BOM lines in the wizard, and the polymer table in Suggestion rules.",
+  incoterms: "The Incoterm card of the wizard Terms step, the printed terms page, and the freight and insurance charge lines.",
+  machine_models: "Only quotations issued before models moved to Catalogue → Machine Models.",
+  component_makes: "Only quotations issued before makes moved to Catalogue → Products.",
+};
+
 const LINES_HINT = "One per line as: Label | Value";
 
 export const QUOTE_MASTER_DEFS: Record<QuoteMasterKind, MasterKindDef> = {
@@ -126,7 +150,7 @@ export const QUOTE_MASTER_DEFS: Record<QuoteMasterKind, MasterKindDef> = {
       ta("summary", "Offer summary", 2000),
       ta("offerNote", "Price note", 2000),
       ta("siteNote", "Erection and commissioning note", 2000),
-      ta("packing", "Packing", 1000),
+      ta("packing", "Packing", 1000, { hint: "Printed wording only; the packing price is a line in Commercial terms and charges" }),
       ta("inspection", "Inspection", 1000),
       rows(
         "terms",
