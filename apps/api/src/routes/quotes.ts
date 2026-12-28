@@ -26,6 +26,7 @@ import {
   partsOfState,
   toQuoteSummary,
   toRevisionSummary,
+  stableJson,
 } from "../lib/quotes.js";
 import { freezeRequirement } from "../lib/requirementFreeze.js";
 import { lostReasonLabel } from "../lib/companyMasterLists.js";
@@ -303,7 +304,7 @@ quotesRouter.get("/:id", async (req, res) => {
     where: { id, entityId: activeEntityId(res) },
     include: {
       lead: { select: { id: true, entityId: true, ownerId: true, leadNumber: true, companyName: true, customerName: true, status: true, industryType: true } },
-      revisions: { orderBy: { revision: "asc" }, include: { createdBy: { select: { id: true, name: true } }, approvedBy: { select: { id: true, name: true } }, document: { select: { id: true, originalName: true, size: true } }, requirementVersion: true } },
+      revisions: { orderBy: { revision: "asc" }, include: { createdBy: { select: { id: true, name: true } }, updatedBy: { select: { id: true, name: true } }, approvedBy: { select: { id: true, name: true } }, document: { select: { id: true, originalName: true, size: true } }, requirementVersion: true } },
       events: { orderBy: { createdAt: "asc" }, include: { actor: { select: { id: true, name: true } } } },
     },
   });
@@ -321,7 +322,7 @@ quotesRouter.get("/:id", async (req, res) => {
       ...toQuoteSummary(quote),
       lead: { id: quote.lead.id, leadNumber: quote.lead.leadNumber, companyName: quote.lead.companyName, customerName: quote.lead.customerName, status: quote.lead.status, industryType: quote.lead.industryType ?? "" },
       revisions: quote.revisions.map(toRevisionSummary),
-      open: open ? { id: open.id, revision: open.revision, status: open.status, state: open.state, wizardStep: open.wizardStep, lockVersion: open.lockVersion, updatedAt: open.updatedAt.toISOString(), mastersChanged } : null,
+      open: open ? { id: open.id, revision: open.revision, status: open.status, state: open.state, wizardStep: open.wizardStep, lockVersion: open.lockVersion, updatedAt: open.updatedAt.toISOString(), updatedBy: open.updatedBy ?? open.createdBy, mastersChanged } : null,
       requirement: frozen
         ? { version: frozen.version, requirementTypes: frozenTypesOf(frozen), answers: answersOfVersion(frozen), formRevisions: frozen.formRevisions, frozenAt: frozen.createdAt.toISOString() }
         : null,
@@ -348,7 +349,7 @@ quotesRouter.put("/:id/draft", async (req, res) => {
     fieldError(res, String(parsed.error.issues[0]?.path[0] ?? "state"), "Invalid draft");
     return;
   }
-  const result = await quoteMutation(req, res, async (tx, { quote }) => {
+  const result = await quoteMutation(req, res, async (tx, { quote, user }) => {
     const open = await openRevision(tx, quote.id);
     if (!open) throw new MutationAuthorizationError("This quotation has no draft to save.", 409);
     if (open.status !== "draft") throw new MutationAuthorizationError("This revision is waiting for approval and cannot be changed.", 409);
@@ -357,9 +358,16 @@ quotesRouter.put("/:id/draft", async (req, res) => {
     const sent = checkDraftState(parsed.data.state);
     const stored = open.state as unknown as Partial<QuoteState> | null;
     const state = await fillCatalogueLines(tx, quote.entityId, { ...sent, m: stored?.m ?? sent.m, f: { ...sent.f, currency: open.currency } });
+    // CHG-000089: the stored draft through the same steps, so a save that changes nothing compares equal.
+    let before: unknown = stored;
+    try {
+      const was = checkDraftState(stored);
+      before = await fillCatalogueLines(tx, quote.entityId, { ...was, m: stored?.m ?? was.m, f: { ...was.f, currency: open.currency } });
+    } catch { /* an older stored shape: any save counts as a change */ }
     const saved = await tx.quoteRevision.updateMany({
       where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion },
-      data: { state: state as object, wizardStep: parsed.data.wizardStep ?? open.wizardStep, lockVersion: { increment: 1 } },
+      // CHG-000089: only a change to the draft itself names you as its last saver; moving between steps does not.
+      data: { state: state as object, wizardStep: parsed.data.wizardStep ?? open.wizardStep, ...(stableJson(state) !== stableJson(before) ? { updatedById: user.id } : {}), lockVersion: { increment: 1 } },
     });
     if (saved.count === 0) {
       throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
@@ -408,7 +416,7 @@ quotesRouter.post("/:id/start-over", async (req, res) => {
     }
     const saved = await tx.quoteRevision.updateMany({
       where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion },
-      data: { state, wizardStep: 0, lockVersion: { increment: 1 } },
+      data: { state, wizardStep: 0, updatedById: user.id, lockVersion: { increment: 1 } },
     });
     if (saved.count === 0) throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
     await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: open.id, type: "started_over", actorId: user.id } });
@@ -650,7 +658,7 @@ quotesRouter.post("/:id/submit", async (req, res) => {
     await tx.quoteRevisionCosting.deleteMany({ where: { quoteRevisionId: open.id } });
     const saved = await tx.quoteRevision.updateMany({
       where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion },
-      data: { status: "awaiting_approval", submittedById: user.id, submittedAt: now, lockVersion: { increment: 1 } },
+      data: { status: "awaiting_approval", submittedById: user.id, submittedAt: now, updatedById: user.id, lockVersion: { increment: 1 } },
     });
     if (saved.count === 0) throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
     await freezeCosting(tx, open, evaluated.costing, user.id);
@@ -676,7 +684,7 @@ quotesRouter.post("/:id/return", async (req, res) => {
     const open = await openRevision(tx, quote.id);
     if (!open || open.status !== "awaiting_approval") throw new MutationAuthorizationError("This quotation is not waiting for approval.", 409);
     const now = new Date();
-    await tx.quoteRevision.update({ where: { id: open.id }, data: { status: "draft", returnedById: user.id, returnedAt: now, returnComment: parsed.data.comment, lockVersion: { increment: 1 } } });
+    await tx.quoteRevision.update({ where: { id: open.id }, data: { status: "draft", returnedById: user.id, returnedAt: now, returnComment: parsed.data.comment, updatedById: user.id, lockVersion: { increment: 1 } } });
     await tx.quote.update({ where: { id: quote.id }, data: { updatedAt: now } });
     await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: open.id, type: "returned", actorId: user.id, comment: parsed.data.comment } });
     await recordActivity({ leadId: lead.id, type: "note", summary: `Quotation Rev ${open.revision} returned for changes: ${parsed.data.comment}`, actorId: user.id }, tx);
@@ -948,7 +956,7 @@ quotesRouter.post("/:id/update-masters", async (req, res) => {
     const rateData = master ? { exchangeRate: master.rate, exchangeRateSource: "master" } : fromMasters && open.exchangeRate ? { exchangeRateSource: "manual" } : {};
     const saved = await tx.quoteRevision.updateMany({
       where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion },
-      data: { masterVersionIds: Prisma.DbNull, ...rateData, state: { ...(open.state as object), m: await currentRuleState(tx, quote.entityId) } as object, lockVersion: { increment: 1 } },
+      data: { masterVersionIds: Prisma.DbNull, ...rateData, state: { ...(open.state as object), m: await currentRuleState(tx, quote.entityId) } as object, updatedById: user.id, lockVersion: { increment: 1 } },
     });
     if (saved.count === 0) throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
     await tx.quoteEvent.create({ data: { entityId: quote.entityId, quoteId: quote.id, quoteRevisionId: open.id, type: "masters_updated", actorId: user.id, ...(fromMasters && !master ? { data: { rateNoLongerInMasters: open.currency } } : {}) } });
@@ -1078,7 +1086,7 @@ quotesRouter.post("/:id/currency", async (req, res) => {
       : { state: { ...state, f: { ...(state.f ?? {}), currency: money.currency } }, changed: 0 };
     const saved = await tx.quoteRevision.updateMany({
       where: { id: open.id, status: "draft", lockVersion: parsed.data.lockVersion },
-      data: { ...money, state: next.state as object, lockVersion: { increment: 1 } },
+      data: { ...money, state: next.state as object, updatedById: user.id, lockVersion: { increment: 1 } },
     });
     if (saved.count === 0) throw new MutationAuthorizationError("Someone else changed this draft. Reload to see their changes.", 409, "lockVersion");
     await tx.quoteEvent.create({

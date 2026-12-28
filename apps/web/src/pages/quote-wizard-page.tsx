@@ -16,6 +16,7 @@ import {
   blockingByStep, useReviewIssues, type StepDef, type StepKey, type WizardCtx,
 } from "@/components/quote/wizard-steps";
 import { Button } from "@/components/ui/button";
+import { shouldAskResume } from "@/components/quote/resume";
 import { MASTERS_PATH, NAV_ITEMS } from "@/app/nav-config";
 import { usePermissions } from "@/context/use-permissions";
 import { Card } from "@/components/ui/card";
@@ -88,7 +89,7 @@ function Wizard({ entityId, quote, open, ctx, currency }: { entityId: number; qu
   const step = steps[stepIndex]!;
   const [part, setPartState] = useState<QuotePartType>(state.type);
   const currentPart = state.q[part] ? part : (QUOTE_PART_TYPES.find((p) => state.q[p]) ?? state.type);
-  const [resume, setResume] = useState(editable && !stepKey && (open.lockVersion > 1 || open.wizardStep > 0));
+  const [resume, setResume] = useState(() => shouldAskResume({ editable, hasStepInUrl: !!stepKey, lockVersion: open.lockVersion, wizardStep: open.wizardStep, updatedAt: open.updatedAt, updatedById: open.updatedBy?.id, meId: user?.id }));
   const [discarding, setDiscarding] = useState(false);
   const [confirmOver, setConfirmOver] = useState(false);
   const [view, setView] = useState<"form" | "preview">("form");
@@ -215,7 +216,7 @@ function Wizard({ entityId, quote, open, ctx, currency }: { entityId: number; qu
         open={resume}
         onClose={() => setResume(false)}
         title="Continue this draft?"
-        description={`Last saved ${formatDateTime(open.updatedAt)}. Continue where it was left, or start over from the lead's requirement.`}
+        description={`Last saved ${formatDateTime(open.updatedAt)}${open.updatedBy && open.updatedBy.id !== user?.id ? ` by ${open.updatedBy.name}` : ""}. Continue where it was left, or start over from the lead's requirement.`}
         footer={
           <>
             <Button variant="secondary" onClick={() => { setResume(false); setConfirmOver(true); }}><RotateCcw aria-hidden />Start Over</Button>

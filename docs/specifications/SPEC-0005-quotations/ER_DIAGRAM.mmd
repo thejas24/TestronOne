@@ -112,6 +112,7 @@ erDiagram
         String exchangeRateSource
         BigInt beforeTaxBaseMinor
         BigInt totalBaseMinor
+        Int updatedById
     }
     Quote ||--o{ QuoteRevision : quote
     RequirementVersion |o--o{ QuoteRevision : requirementVersion
@@ -120,6 +121,7 @@ erDiagram
     User |o--o{ QuoteRevision : approvedBy
     User |o--o{ QuoteRevision : returnedBy
     User |o--o{ QuoteRevision : discardedBy
+    User |o--o{ QuoteRevision : updatedBy
     QuoteLine {
         Int id PK
         Int entityId

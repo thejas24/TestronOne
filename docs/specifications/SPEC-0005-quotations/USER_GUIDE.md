@@ -34,7 +34,7 @@ The steps run along the top. The A4 preview on the right shows the PDF as it wil
 | Terms | Delivery, payment, warranty; the **Incoterm** from the list in Masters, with its place. Choosing one prints what it means on the offer and sets freight and insurance on the Price step to Included or By customer (you can still change them). UAE goods quotations start with no Incoterm: Review reminds you to pick one |
 | Review | What is still missing, then **Submit for Approval** |
 
-**Saving.** Everything saves as you type. If you leave the wizard, the draft stays. When you open it again, choose **Continue**, or choose **Start Over** to rebuild it from the lead's saved requirement. **Discard Draft** removes it, after you confirm.
+**Saving.** Everything saves as you type. If you leave the wizard, the draft stays. Your own draft opens again where you left it. When someone else changed it last (an Admin's edit or a return for changes), or it has not been changed for more than 7 days, opening it asks first: the message says when, and by whom if not you. Choose **Continue**, or choose **Start Over** to rebuild it from the lead's saved requirement; Start Over is also in the header (CHG-000089). Only looking through the steps does not count as a change. **Discard Draft** removes it, after you confirm.
 
 **Two people editing at once.** If someone else saved the same draft first, your screen stops saving and asks you to reload. Nothing is overwritten.
 
@@ -85,6 +85,7 @@ If the customer accepts only some parts, choose **Re-Quote** and remove the part
 - From Rev 1, **Review** lists what changed since the last issued revision. Write a short **Summary for the customer**, or use **Suggest from the changes**. The PDF adds a Revision History page.
 - A revision keeps the master versions (terms, makes, letterhead and so on) of the revision before it, so a later change in Masters doesn't show up as a change for the customer. **Use Current Masters** switches to the latest versions.
 - Every draft, Rev 0 too, keeps its own copy of the suggestion rules and materials from when it started (CHG-000086). When a master it uses changes, a yellow banner above the steps says which: Suggestion rules, Materials, a pinned page master such as Company and letterhead, or the exchange rate. **Use Current Masters** on the banner, or on the Review step, brings them in. Lines you edited yourself stay as you set them.
+- On the Price step, **Show only missing rates (N)** lists every row still without a rate, from all parts, in one list (CHG-000089). Rows stay in the list while you type; **Enter** moves to the next one still empty. When all are entered, Enter or **Show all rows** goes back to the normal view.
 - The step bar shows a yellow count on each step that has something blocking approval, and the total on Review (CHG-000088). On the Review step each item has a **Go to** link that opens the step where it is fixed, on the right part. Masters items (unconfirmed masters, placeholder bank details) link to Masters for Admins; other users see "An Admin fixes this in Masters."
 - Under **Revisions**, tick two revisions to compare them.
 

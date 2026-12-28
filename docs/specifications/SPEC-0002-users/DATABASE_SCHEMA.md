@@ -108,6 +108,7 @@ Generated rows added for the new table and its relations; nothing above was chan
 - submittedQuoteRevisions → QuoteRevision[] (SPEC-0005-TBL-005) @relation("QuoteRevisionSubmitter")
 - approvedQuoteRevisions → QuoteRevision[] (SPEC-0005-TBL-005) @relation("QuoteRevisionApprover")
 - returnedQuoteRevisions → QuoteRevision[] (SPEC-0005-TBL-005) @relation("QuoteRevisionReturner")
+- updatedQuoteRevisions → QuoteRevision[] (SPEC-0005-TBL-005) @relation("QuoteRevisionUpdater")
 - discardedQuoteRevisions → QuoteRevision[] (SPEC-0005-TBL-005) @relation("QuoteRevisionDiscarder")
 - quoteEvents → QuoteEvent[] (SPEC-0005-TBL-007) @relation("QuoteEventActor")
 - quoteMasterVersions → QuoteMasterVersion[] (SPEC-0019-TBL-006) @relation("QuoteMasterVersionAuthor")

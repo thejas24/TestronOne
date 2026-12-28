@@ -1,5 +1,6 @@
-import { Coins,Banknote,MapPin,Plus,Receipt,Trash2 } from "lucide-react";
-import { PART_NAMES,PLACE_OF_SUPPLY_LABELS,SET_ROW,chargesOf,chargesInQuoteCurrency,toBaseMinor,type QuoteCharge } from "@testron/shared/quotation";
+import { useState, type KeyboardEvent } from "react";
+import { Coins,Banknote,Filter,MapPin,Plus,Receipt,Trash2 } from "lucide-react";
+import { PART_NAMES,PLACE_OF_SUPPLY_LABELS,SET_ROW,QUOTE_PART_TYPES,isBlank,parseDecimal,chargesOf,chargesInQuoteCurrency,toBaseMinor,type QuoteCharge } from "@testron/shared/quotation";
 import { CardTitle } from "@/components/company/card-title";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -24,11 +25,23 @@ export function PriceStep({ w }: { w: WizardCtx }) {
   const setCharges = (next: QuoteCharge[]) => w.update((s) => { s.doc ??= {}; s.doc.charges = next; });
   const rateKey = (k: string) => (q.mode === "item" ? q.pr : q.gp)[k] ?? "";
   const hsnKey = (k: string) => (q.mode === "item" ? k : q.mode === "set" ? SET_ROW : `g:${k}`);
+  // CHG-000089: rows with no rate, across all parts.
+  const missing = offer.parts.reduce((n, p) => n + p.missingRates, 0);
+  const [onlyMissing, setOnlyMissing] = useState<Set<string> | null>(null);
+  const filterOn = onlyMissing !== null;
+  const showMissing = () => setOnlyMissing(new Set(missingRows(w).map((m) => m.id)));
   return (
     <div className="flex flex-col gap-4">
       <StepHead icon={Banknote} title="Commercial offer">Rates are in {cur}. While a rate is missing the totals print as Pending.</StepHead>
-      <PartSwitch w={w} />
-      <Card>
+      {missing || filterOn ? (
+        <label className="flex w-fit items-center gap-2 text-table">
+          <input type="checkbox" className="accent-primary" checked={filterOn} onChange={(e) => (e.target.checked ? showMissing() : setOnlyMissing(null))} />
+          <Filter className="size-4 text-muted-foreground" aria-hidden />
+          Show only missing rates ({missing})
+        </label>
+      ) : null}
+      {filterOn ? <MissingRates w={w} keys={onlyMissing} onDone={() => setOnlyMissing(null)} /> : <PartSwitch w={w} />}
+      {filterOn ? null : <Card>
         <CardTitle icon={Banknote}>{PART_NAMES[w.part]}</CardTitle>
         <div className="mt-3"><Segmented label="Price layout" value={q.mode} options={MODES} disabled={w.readOnly} onChange={(m) => up((x) => { x.mode = m; })} /></div>
         <div className="mt-3 hidden grid-cols-[minmax(0,1fr)_6.5rem_8rem_8rem] gap-2 text-label font-medium text-muted-foreground md:grid"><span>Item</span><span>HSN / SAC</span><span>Rate ({cur})</span><span className="text-right">Amount</span></div>
@@ -60,7 +73,7 @@ export function PriceStep({ w }: { w: WizardCtx }) {
           </div>
         ))}
         {!w.readOnly ? <Button className="mt-2" size="sm" variant="secondary" onClick={() => up((x) => { x.ex.push(["New charge", "", "", "1", "Job", ""]); })}><Plus aria-hidden />Add a Charge</Button> : null}
-      </Card>
+      </Card>}
       <Card>
         <CardTitle icon={Receipt}>Whole quotation</CardTitle>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -87,6 +100,70 @@ export function PriceStep({ w }: { w: WizardCtx }) {
       </Card>
       <LiveCosting w={w} />
     </div>
+  );
+}
+
+/** A priced row: a BOM line or group (`key`), or one of the part's other charges (`x`, its index). */
+type MissingRow = { part: (typeof QUOTE_PART_TYPES)[number]; id: string; key: string; x?: number; d: string; detail: string; n?: number };
+
+/** The priced rows of every part, with whether each still needs a rate (the engine's rule: no rate and a quantity above zero). */
+function priceRows(w: WizardCtx): Array<MissingRow & { has: boolean }> {
+  const out: Array<MissingRow & { has: boolean }> = [];
+  for (const part of QUOTE_PART_TYPES) {
+    const D = w.built.derived[part];
+    if (!w.state.q[part] || !D) continue;
+    for (const r of D.rows) {
+      const key = r.k ?? "";
+      out.push({ part, id: `${part}:${r.x === undefined ? key : `x${r.x}`}`, key, x: r.x, d: r.d, detail: r.n ? `${r.n} lines` : `${r.q} ${r.u}`, n: r.n, has: !(isBlank(r.r) && parseDecimal(r.q)?.units) });
+    }
+  }
+  return out;
+}
+
+/** The priced rows that have no rate yet, part by part. */
+export const missingRows = (w: WizardCtx): MissingRow[] => priceRows(w).filter((r) => !r.has);
+
+/**
+ * CHG-000089: only the rows that had no rate when the filter was turned on, from every part, so a row
+ * stays in view while its rate is typed. Enter moves to the next one; the list closes when none is left.
+ */
+function MissingRates({ w, keys, onDone }: { w: WizardCtx; keys: Set<string>; onDone: () => void }) {
+  const cur = w.built.offer.currency;
+  const rows = priceRows(w).filter((r) => keys.has(r.id));
+  const left = w.built.offer.parts.reduce((n, p) => n + p.missingRates, 0);
+  const value = (m: MissingRow) => { const q = w.state.q[m.part]!; return m.x !== undefined ? (q.ex[m.x]?.[5] ?? "") : ((q.mode === "item" ? q.pr : q.gp)[m.key] ?? ""); };
+  const set = (m: MissingRow, v: string) => w.update((s) => {
+    const q = s.q[m.part];
+    const clean = v.replace(/[^\d.]/g, "");
+    if (!q) return;
+    if (m.x !== undefined) { const r = q.ex[m.x]; if (r) r[5] = clean; } else (q.mode === "item" ? q.pr : q.gp)[m.key] = clean;
+  });
+  const next = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const all = [...document.querySelectorAll<HTMLInputElement>("input[data-missing-rate]")];
+    const i = all.indexOf(e.currentTarget);
+    const after = [...all.slice(i + 1), ...all.slice(0, i)].find((x) => !x.value.trim());
+    if (after) after.focus();
+    else if (!left) onDone();
+  };
+  return (
+    <Card>
+      <CardTitle icon={Filter}>{left ? `${left} ${left === 1 ? "rate" : "rates"} to enter` : "All rates are entered"}</CardTitle>
+      {!rows.length ? <p className="mt-2 text-table text-muted-foreground">Nothing left to price.</p> : null}
+      {QUOTE_PART_TYPES.filter((p) => rows.some((m) => m.part === p)).map((p) => (
+        <div key={p} className="mt-3">
+          <h3 className="text-table font-semibold">{PART_NAMES[p]}</h3>
+          {rows.filter((m) => m.part === p).map((m) => (
+            <div key={m.id} className="grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-2 border-t border-border py-2">
+              <div className="min-w-0"><p className="text-table font-medium">{m.d}</p><p className="text-label text-muted-foreground">{m.detail}</p></div>
+              <Input data-missing-rate aria-label={`Rate (${cur}), ${PART_NAMES[p]}, ${m.d}`} inputMode="decimal" disabled={w.readOnly} placeholder={m.n ? "Group price" : "Unit price"} value={value(m)} onChange={(e) => set(m, e.target.value)} onKeyDown={next} />
+            </div>
+          ))}
+        </div>
+      ))}
+      {!left ? <Button className="mt-3" size="sm" variant="secondary" onClick={onDone}>Show all rows</Button> : null}
+    </Card>
   );
 }
 

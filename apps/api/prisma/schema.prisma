@@ -363,6 +363,7 @@ model User {
   submittedQuoteRevisions QuoteRevision[]                     @relation("QuoteRevisionSubmitter")
   approvedQuoteRevisions  QuoteRevision[]                     @relation("QuoteRevisionApprover")
   returnedQuoteRevisions  QuoteRevision[]                     @relation("QuoteRevisionReturner")
+  updatedQuoteRevisions   QuoteRevision[]                     @relation("QuoteRevisionUpdater")
   discardedQuoteRevisions QuoteRevision[]                     @relation("QuoteRevisionDiscarder")
   quoteEvents             QuoteEvent[]                        @relation("QuoteEventActor")
   quoteMasterVersions     QuoteMasterVersion[]                @relation("QuoteMasterVersionAuthor")
@@ -1285,6 +1286,9 @@ model QuoteRevision {
   /// SPEC-0005-ADD-004: before tax and grand total in the base currency at the frozen rate (written at approval).
   beforeTaxBaseMinor   BigInt?
   totalBaseMinor       BigInt?
+  /// CHG-000089: who last saved the draft (autosave included), so reopening asks to continue only when someone else saved it last. Null on rows saved before this column.
+  updatedById          Int?
+  updatedBy            User?                 @relation("QuoteRevisionUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
   lines                QuoteLine[]
   costing              QuoteRevisionCosting?
   events               QuoteEvent[]

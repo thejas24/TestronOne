@@ -75,7 +75,7 @@ export type ReadyLead = {
   requestedCurrency?: string | null;
 };
 
-export type OpenRevision = { id: number; revision: number; status: QuoteRevisionStatus; state: QuoteState; wizardStep: number; lockVersion: number; updatedAt: string; /** CHG-000086: masters this draft's copy no longer matches. */ mastersChanged?: string[] };
+export type OpenRevision = { id: number; revision: number; status: QuoteRevisionStatus; state: QuoteState; wizardStep: number; lockVersion: number; updatedAt: string; /** CHG-000089: who last saved the draft (its creator for drafts saved before this was recorded). */ updatedBy?: { id: number; name: string }; /** CHG-000086: masters this draft's copy no longer matches. */ mastersChanged?: string[] };
 
 export type QuoteDetail = QuoteSummary & {
   lead: { id: number; leadNumber: string; companyName: string; customerName: string; status: string; industryType?: string };

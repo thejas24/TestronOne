@@ -6421,6 +6421,35 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     await addVersion(ctx.entityIds.uae, (uaeBefore as object | null) ?? { materials: [], types: [] });
     await addVersion(ctx.entityIds.india, (indiaBefore as object | null) ?? { materials: [], types: [] });
   }, 120_000);
+  it("CHG-000089: the open draft names who last changed it (its creator until then); moving between steps does not count", async () => {
+    const l = await readyLead("salesUae");
+    const created = await start("salesUae", l.id);
+    expect(created.status).toBe(201);
+    const id = created.body.quote.id as number;
+    type Open = { lockVersion: number; wizardStep: number; state: { f: Record<string, unknown> }; updatedBy: { id: number; name: string } };
+    const open = async () => (await call("salesUae", "get", `/api/quotes/${id}`)).body.quote.open as Open;
+    const first = await open();
+    expect(first.updatedBy.id).toBe(ctx.userIds.salesUae);
+    expect(first.updatedBy.name).toBeTruthy();
+    // An Admin only looking through the steps: the step is saved, the last saver stays.
+    expect((await call("adminUae", "put", `/api/quotes/${id}/draft`, { lockVersion: first.lockVersion, state: first.state, wizardStep: 4 })).status).toBe(200);
+    const looked = await open();
+    expect(looked.wizardStep).toBe(4);
+    expect(looked.updatedBy.id).toBe(ctx.userIds.salesUae);
+    // An Admin edit names the Admin; the next edit by Sales names Sales again.
+    expect((await call("adminUae", "put", `/api/quotes/${id}/draft`, { lockVersion: looked.lockVersion, state: { ...looked.state, f: { ...looked.state.f, discount: "5" } } })).status).toBe(200);
+    const byAdmin = await open();
+    expect(byAdmin.updatedBy.id).toBe(ctx.userIds.adminUae);
+    expect((await call("salesUae", "put", `/api/quotes/${id}/draft`, { lockVersion: byAdmin.lockVersion, state: { ...byAdmin.state, f: { ...byAdmin.state.f, discount: "0" } } })).status).toBe(200);
+    expect((await open()).updatedBy.id).toBe(ctx.userIds.salesUae);
+  }, 120_000);
+  it("CHG-000089: a draft returned by an approver names the approver as its last saver", async () => {
+    const { id } = await submitted("salesUae");
+    expect((await call("adminUae", "post", `/api/quotes/${id}/return`, { comment: "Check the rates" })).status).toBe(200);
+    const open = (await call("salesUae", "get", `/api/quotes/${id}`)).body.quote.open as { status: string; updatedBy: { id: number } };
+    expect(open.status).toBe("draft");
+    expect(open.updatedBy.id).toBe(ctx.userIds.adminUae);
+  }, 120_000);
   // Phase 6: SPEC-0004-ADD-015, the closed-lead freeze and the Super Admin reopen.
   it("a closed lead takes only notes and files; Admins correct its deal value; a Super Admin reopens it to the stage before", async () => {
     const won = await submitted("salesUae");

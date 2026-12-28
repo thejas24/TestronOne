@@ -5,7 +5,7 @@
 -- crm_p0_db_initial_constraints.sql (partial indexes + triggers Prisma cannot express) +
 -- numbering_allocation_immutability.sql (append-only protection, DB-C01 §6).
 --
--- Generated: 2026-12-26T07:52:12Z from Prisma 6.19.3.
+-- Generated: 2026-12-28T03:17:34Z from Prisma 6.19.3.
 
 -- CreateTable
 CREATE TABLE "Session" (
@@ -834,13 +834,15 @@ CREATE TABLE "QuoteRevision" (
     "exchangeRateSource" TEXT,
     "beforeTaxBaseMinor" BIGINT,
     "totalBaseMinor" BIGINT,
+    "updatedById" INTEGER,
     CONSTRAINT "QuoteRevision_entityId_quoteId_fkey" FOREIGN KEY ("entityId", "quoteId") REFERENCES "Quote" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "QuoteRevision_entityId_requirementVersionId_fkey" FOREIGN KEY ("entityId", "requirementVersionId") REFERENCES "RequirementVersion" ("entityId", "id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "QuoteRevision_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "QuoteRevision_submittedById_fkey" FOREIGN KEY ("submittedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "QuoteRevision_approvedById_fkey" FOREIGN KEY ("approvedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     CONSTRAINT "QuoteRevision_returnedById_fkey" FOREIGN KEY ("returnedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-    CONSTRAINT "QuoteRevision_discardedById_fkey" FOREIGN KEY ("discardedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+    CONSTRAINT "QuoteRevision_discardedById_fkey" FOREIGN KEY ("discardedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "QuoteRevision_updatedById_fkey" FOREIGN KEY ("updatedById") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 -- CreateTable

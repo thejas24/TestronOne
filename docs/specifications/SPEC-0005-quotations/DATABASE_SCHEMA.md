@@ -76,6 +76,7 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 |SPEC-0005-TBL-005-COL-044|exchangeRateSource|String?||
 |SPEC-0005-TBL-005-COL-045|beforeTaxBaseMinor|BigInt?||
 |SPEC-0005-TBL-005-COL-046|totalBaseMinor|BigInt?||
+|SPEC-0005-TBL-005-COL-047|updatedById|Int?||
 |SPEC-0005-TBL-004-COL-001|id|Int|@id @default(autoincrement())|
 |SPEC-0005-TBL-004-COL-002|entityId|Int||
 |SPEC-0005-TBL-004-COL-003|leadId|Int||
@@ -97,12 +98,12 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 |SPEC-0005-TBL-001-COL-001|id|Int|@id @default(autoincrement())|
 
 ### Relations and model constraints
-- SPEC-0005-REL-016 quote → Quote (SPEC-0005-TBL-004) @relation(fields: [entityId, quoteId], references: [entityId, id], onDelete: Restrict)
-- SPEC-0005-REL-017 quoteRevision → QuoteRevision? (SPEC-0005-TBL-005) @relation(fields: [quoteRevisionId], references: [id], onDelete: Restrict)
-- SPEC-0005-REL-018 actor → User (SPEC-0002-TBL-001) @relation("QuoteEventActor", fields: [actorId], references: [id], onDelete: Restrict)
+- SPEC-0005-REL-017 quote → Quote (SPEC-0005-TBL-004) @relation(fields: [entityId, quoteId], references: [entityId, id], onDelete: Restrict)
+- SPEC-0005-REL-018 quoteRevision → QuoteRevision? (SPEC-0005-TBL-005) @relation(fields: [quoteRevisionId], references: [id], onDelete: Restrict)
+- SPEC-0005-REL-019 actor → User (SPEC-0002-TBL-001) @relation("QuoteEventActor", fields: [actorId], references: [id], onDelete: Restrict)
 - Constraint: @@index([quoteId, createdAt])
 - Constraint: @@index([entityId, type])
-- SPEC-0005-REL-015 quoteRevision → QuoteRevision (SPEC-0005-TBL-005) @relation(fields: [entityId, quoteRevisionId], references: [entityId, id], onDelete: Restrict)
+- SPEC-0005-REL-016 quoteRevision → QuoteRevision (SPEC-0005-TBL-005) @relation(fields: [entityId, quoteRevisionId], references: [entityId, id], onDelete: Restrict)
 - Constraint: @@unique([quoteRevisionId, part, lineKey])
 - Constraint: @@index([entityId, itemCode])
 ## SPEC-0005-TBL-007 · QuoteEvent
@@ -113,6 +114,7 @@ Types and attributes are Prisma declarations. ? means nullable. Verify physical 
 - SPEC-0005-REL-012 approvedBy → User? (SPEC-0002-TBL-001) @relation("QuoteRevisionApprover", fields: [approvedById], references: [id], onDelete: Restrict)
 - SPEC-0005-REL-013 returnedBy → User? (SPEC-0002-TBL-001) @relation("QuoteRevisionReturner", fields: [returnedById], references: [id], onDelete: Restrict)
 - SPEC-0005-REL-014 discardedBy → User? (SPEC-0002-TBL-001) @relation("QuoteRevisionDiscarder", fields: [discardedById], references: [id], onDelete: Restrict)
+- SPEC-0005-REL-015 updatedBy → User? (SPEC-0002-TBL-001) @relation("QuoteRevisionUpdater", fields: [updatedById], references: [id], onDelete: Restrict)
 - lines → QuoteLine[] (SPEC-0005-TBL-006) 
 - SPEC-0005-REL-003 lead → Lead (SPEC-0004-TBL-001) @relation(fields: [entityId, leadId], references: [entityId, id], onDelete: Restrict)
 - SPEC-0005-REL-004 company → Company (SPEC-0017-TBL-001) @relation(fields: [entityId, companyId], references: [entityId, id], onDelete: Restrict)
@@ -209,6 +211,6 @@ None declared.
 
 ### Relations and model constraints
 
-- SPEC-0005-REL-019 quoteRevision → QuoteRevision (SPEC-0005-TBL-005) @relation(fields: [entityId, quoteRevisionId], references: [entityId, id], onDelete: Restrict)
+- SPEC-0005-REL-020 quoteRevision → QuoteRevision (SPEC-0005-TBL-005) @relation(fields: [entityId, quoteRevisionId], references: [entityId, id], onDelete: Restrict)
 
 - Constraint: @@unique([entityId, quoteRevisionId])
