@@ -17,6 +17,7 @@ import {
 } from "@/components/quote/wizard-steps";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Banner, MastersChangedBanner } from "@/components/quote/quote-banner";
 import { Dialog } from "@/components/ui/dialog";
 import { EmptyState, LoadingState } from "@/components/ui/empty-state";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -133,13 +134,11 @@ function Wizard({ entityId, quote, open, ctx, currency }: { entityId: number; qu
     money: { info: currency, flush: draft.flush, lockVersion: draft.lockVersion, refresh },
     review: editable ? (todo: number) => (
       <>
-        {open.revision > 0 ? (
-          <Card className="flex flex-wrap items-center gap-3 py-3">
-            <Database className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            <p className="min-w-0 flex-1 text-table text-muted-foreground">This revision keeps the master versions of Rev {open.revision - 1}, so a later master edit does not show up as a customer change.</p>
-            <Button size="sm" variant="secondary" disabled={masters.isPending || draft.status === "conflict"} onClick={() => masters.mutate()}><RotateCcw aria-hidden />Use Current Masters</Button>
-          </Card>
-        ) : null}
+        <Card className="flex flex-wrap items-center gap-3 py-3">
+          <Database className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <p className="min-w-0 flex-1 text-table text-muted-foreground">{open.revision > 0 ? `This revision keeps the master versions of Rev ${open.revision - 1}, so a later master edit does not show up as a customer change.` : "This draft keeps the suggestion rules and materials it started with."}{open.mastersChanged?.length ? ` Changed since: ${open.mastersChanged.join(" and ")}.` : " They are up to date."}</p>
+          <Button size="sm" variant="secondary" disabled={masters.isPending || draft.status === "conflict"} onClick={() => masters.mutate()}><RotateCcw aria-hidden />Use Current Masters</Button>
+        </Card>
         <SubmitPanel entityId={entityId} quote={quote} revision={open.revision} flush={draft.flush} lockVersion={draft.lockVersion} disabled={draft.status === "conflict"} todo={todo} />
       </>
     ) : undefined,
@@ -173,6 +172,8 @@ function Wizard({ entityId, quote, open, ctx, currency }: { entityId: number; qu
           The customer&apos;s requirement changed since Rev {open.revision - 1}{quote.requirement ? ` (now version ${quote.requirement.version})` : ""}. This draft is a copy of Rev {open.revision - 1}: update the inputs, scope and prices to match.
         </Banner>
       ) : null}
+      {/* CHG-000086: any draft (Rev 0 too) can take the current masters; say when they changed. */}
+      {editable ? <MastersChangedBanner changed={open.mastersChanged ?? []} disabled={masters.isPending || draft.status === "conflict"} onUse={() => masters.mutate()} /> : null}
       {editable && current?.returnComment && current.returnedAt ?<Banner icon={CornerUpLeft}>Returned for changes on {formatDateTime(current.returnedAt)}: {current.returnComment}</Banner> : null}
       {draft.status === "conflict" ? (
         <Banner icon={CloudOff} tone="danger" action={<Button size="sm" variant="secondary" onClick={() => window.location.reload()}><RotateCcw aria-hidden />Reload</Button>}>
@@ -326,12 +327,3 @@ function SaveBadge({ status, savedAt, editable }: { status: SaveStatus; savedAt:
   return <span role="status" aria-live="polite" className={cn("inline-flex items-center gap-1", m.cls)}><m.icon className={cn("size-3.5", status === "saving" && "animate-spin")} aria-hidden />{m.text}</span>;
 }
 
-function Banner({ icon: Icon, tone = "warning", action, children }: { icon: typeof Eye; tone?: "warning" | "danger"; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <Card className={cn("flex flex-wrap items-center gap-3 py-3", tone === "danger" ? "border-danger-border/40 bg-danger-surface text-danger-foreground" : "border-warning-border/40 bg-warning-surface text-warning-foreground")}>
-      <Icon className="size-4 shrink-0" aria-hidden />
-      <p className="min-w-0 flex-1 text-table">{children}</p>
-      {action}
-    </Card>
-  );
-}

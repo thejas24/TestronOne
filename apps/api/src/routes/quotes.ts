@@ -10,7 +10,7 @@ import { canAccessLead, parseLeadId, visibleLeadWhere } from "../lib/leadAccess.
 import { recordActivity, transitionStatus } from "../lib/leadStatus.js";
 import { authorizeLeadTarget, authorizeMutation, MutationAuthorizationError } from "../lib/mutationAuthorization.js";
 import { prisma } from "../lib/prisma.js";
-import { quoteDocContext, quotePagesSource } from "../lib/quoteDocument.js";
+import { draftMastersChanged, quoteDocContext, quotePagesSource } from "../lib/quoteDocument.js";
 import { renderQuotePdf } from "../lib/quotationPdf/quotePdf.js";
 import { QuotationPdfError } from "../lib/quotationPdf/types.js";
 import {
@@ -313,13 +313,15 @@ quotesRouter.get("/:id", async (req, res) => {
   }
   const open = quote.revisions.find((r) => (OPEN_REVISION_STATUSES as readonly string[]).includes(r.status));
   const frozen = open?.requirementVersion ?? quote.revisions.at(-1)?.requirementVersion ?? null;
+  // CHG-000086: the masters this draft's copy no longer matches (any revision), so the wizard can offer Use Current Masters.
+  const mastersChanged = open?.status === "draft" ? await draftMastersChanged(prisma, quote.entityId, open) : [];
   res.setHeader("Cache-Control", "no-store");
   res.json({
     quote: {
       ...toQuoteSummary(quote),
       lead: { id: quote.lead.id, leadNumber: quote.lead.leadNumber, companyName: quote.lead.companyName, customerName: quote.lead.customerName, status: quote.lead.status, industryType: quote.lead.industryType ?? "" },
       revisions: quote.revisions.map(toRevisionSummary),
-      open: open ? { id: open.id, revision: open.revision, status: open.status, state: open.state, wizardStep: open.wizardStep, lockVersion: open.lockVersion, updatedAt: open.updatedAt.toISOString() } : null,
+      open: open ? { id: open.id, revision: open.revision, status: open.status, state: open.state, wizardStep: open.wizardStep, lockVersion: open.lockVersion, updatedAt: open.updatedAt.toISOString(), mastersChanged } : null,
       requirement: frozen
         ? { version: frozen.version, requirementTypes: frozenTypesOf(frozen), answers: answersOfVersion(frozen), formRevisions: frozen.formRevisions, frozenAt: frozen.createdAt.toISOString() }
         : null,

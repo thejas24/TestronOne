@@ -84,6 +84,7 @@ If the customer accepts only some parts, choose **Re-Quote** and remove the part
 - A Re-Quote keeps the same quotation number. Rev 1, Rev 2 and so on are added, and every earlier PDF is kept unchanged.
 - From Rev 1, **Review** lists what changed since the last issued revision. Write a short **Summary for the customer**, or use **Suggest from the changes**. The PDF adds a Revision History page.
 - A revision keeps the master versions (terms, makes, letterhead and so on) of the revision before it, so a later change in Masters doesn't show up as a change for the customer. **Use Current Masters** switches to the latest versions.
+- Every draft, Rev 0 too, keeps its own copy of the suggestion rules and materials from when it started (CHG-000086). When a master it uses changes, a yellow banner above the steps says which: Suggestion rules, Materials, a pinned page master such as Company and letterhead, or the exchange rate. **Use Current Masters** on the banner, or on the Review step, brings them in. Lines you edited yourself stay as you set them.
 - Under **Revisions**, tick two revisions to compare them.
 
 ## 8. Closed leads

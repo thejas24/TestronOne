@@ -6385,9 +6385,41 @@ describe("SPEC-0005-ADD-002 quotations: freeze, quote record, numbering and mast
     expect(pinned.body.context.masters.company.legalName).toBe(oldName);
     expect(pinned.body.context.previous).toBeTruthy();
     const open = (await call("salesUae", "get", `/api/quotes/${q.id}`)).body.quote.open;
+    // CHG-000086: the pinned letterhead counts as a changed master until the draft takes the current ones.
+    expect(open.mastersChanged).toContain("Company and letterhead");
     expect((await call("salesUae", "post", `/api/quotes/${q.id}/update-masters`, { lockVersion: open.lockVersion })).status).toBe(200);
+    expect((await call("salesUae", "get", `/api/quotes/${q.id}`)).body.quote.open.mastersChanged).not.toContain("Company and letterhead");
     const current = await call("salesUae", "get", `/api/quotes/${q.id}/document`);
     expect(current.body.context.masters.company.legalName).toBe(`${tag} New Letterhead`);
+  }, 120_000);
+  it("CHG-000086: a Rev 0 draft says which masters changed since it started, counts only its own entity, and takes the current ones", async () => {
+    const l = await readyLead("salesUae");
+    const created = await start("salesUae", l.id);
+    expect(created.status).toBe(201);
+    const id = created.body.quote.id as number;
+    const changed = async () => (await call("salesUae", "get", `/api/quotes/${id}`)).body.quote.open as { mastersChanged: string[]; lockVersion: number; state: { q: Record<string, unknown> } };
+    expect((await changed()).mastersChanged).toEqual([]);
+    const addVersion = async (entityId: number, content: object) => {
+      const last = await prisma.quoteMasterVersion.findFirst({ where: { entityId, kind: "materials" }, orderBy: { version: "desc" } });
+      await prisma.quoteMasterVersion.create({ data: { entityId, kind: "materials", version: (last?.version ?? 0) + 1, content, status: "confirmed", changedById: ctx.userIds.superAdmin } });
+      return last?.content ?? null;
+    };
+    const rows = (extra: string) => ({ materials: [{ type: "body", name: "SS 304", active: "yes" }, { type: "body", name: `${tag} ${extra}`, active: "yes" }], types: [] });
+    // India's master changing does not touch a UAE draft.
+    const indiaBefore = await addVersion(ctx.entityIds.india, rows("India only"));
+    expect((await changed()).mastersChanged).toEqual([]);
+    const uaeBefore = await addVersion(ctx.entityIds.uae, rows("UAE body"));
+    const stale = await changed();
+    expect(stale.mastersChanged).toEqual(["Materials"]);
+    // The draft's own edits (state.q) survive Use Current Masters; only the masters copy changes.
+    const partsBefore = JSON.stringify(stale.state.q);
+    expect((await call("salesUae", "post", `/api/quotes/${id}/update-masters`, { lockVersion: stale.lockVersion })).status).toBe(200);
+    const fresh = await changed();
+    expect(fresh.mastersChanged).toEqual([]);
+    expect(JSON.stringify(fresh.state.q)).toBe(partsBefore);
+    // Put both masters back as they were for the tests after this one.
+    await addVersion(ctx.entityIds.uae, (uaeBefore as object | null) ?? { materials: [], types: [] });
+    await addVersion(ctx.entityIds.india, (indiaBefore as object | null) ?? { materials: [], types: [] });
   }, 120_000);
   // Phase 6: SPEC-0004-ADD-015, the closed-lead freeze and the Super Admin reopen.
   it("a closed lead takes only notes and files; Admins correct its deal value; a Super Admin reopens it to the stage before", async () => {

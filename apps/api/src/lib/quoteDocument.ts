@@ -12,9 +12,9 @@ import {
   type QuoteSnapshot,
 } from "@testron/shared/quotation";
 import type { RequirementAnswers } from "@testron/shared";
-import { fxOf } from "./exchangeRates.js";
+import { activeRate, fxOf } from "./exchangeRates.js";
 import { MutationAuthorizationError } from "./mutationAuthorization.js";
-import { answersOfVersion, checkDraftState, currentMaster } from "./quotes.js";
+import { answersOfVersion, checkDraftState, currentMaster, currentRuleState, mastersChangedOf, stableJson } from "./quotes.js";
 
 /**
  * SPEC-0005-ADD-002: gathers what the quotation pages need for one revision: the customer from the
@@ -58,6 +58,31 @@ export type QuoteDocSource = {
   /** Master kind -> QuoteMasterVersion id used. Empty kinds are absent. */
   masterVersionIds: Partial<Record<PageMasterKind, number>>;
 };
+
+/**
+ * CHG-000086: every master a draft no longer matches, the ones Use Current Masters would bring in:
+ * its copy of the suggestion rules and materials, the page masters a Re-Quote pinned (by content, so
+ * a re-confirmation alone does not count), and an exchange rate taken from Masters.
+ */
+export async function draftMastersChanged(
+  db: Prisma.TransactionClient,
+  entityId: number,
+  open: { state: Prisma.JsonValue; masterVersionIds?: Prisma.JsonValue | null; currency?: string | null; baseCurrency?: string | null; exchangeRate?: string | null; exchangeRateSource?: string | null },
+): Promise<string[]> {
+  const out = mastersChangedOf((open.state as { m?: Parameters<typeof mastersChangedOf>[0] } | null)?.m, await currentRuleState(db, entityId));
+  const pinned = pinnedMasterIds(open.masterVersionIds);
+  for (const kind of PAGE_MASTER_KINDS) {
+    const id = pinned[kind];
+    if (!id) continue;
+    const [was, now] = await Promise.all([db.quoteMasterVersion.findFirst({ where: { id, entityId, kind } }), currentMaster(db, entityId, kind)]);
+    if (stableJson(was?.content ?? null) !== stableJson(now?.content ?? null)) out.push(QUOTE_MASTER_DEFS[kind].label);
+  }
+  if (open.baseCurrency && open.currency && open.currency !== open.baseCurrency && open.exchangeRateSource !== "manual") {
+    const rate = await activeRate(db, entityId, open.currency);
+    if (rate && rate.rate !== open.exchangeRate) out.push("Exchange rate");
+  }
+  return out;
+}
 
 /** The context of one revision (see QuoteDocContext). Signatory phone and email are left out. */
 export async function quoteDocContext(tx: Prisma.TransactionClient, quote: QuoteRef, revision: RevisionRef): Promise<QuoteDocSource> {

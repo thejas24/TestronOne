@@ -76,6 +76,25 @@ export async function currentRuleState(tx: Prisma.TransactionClient, entityId: n
   return { ...(masters ?? DEFAULT_RULE_MASTERS), rules: rules ?? withBarrelRules(DEFAULT_RULE_TABLES) };
 }
 
+/** JSON with object keys sorted, so two equal values compare equal whatever order they were stored in. */
+export function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value as object).filter((k) => (value as Record<string, unknown>)[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stableJson((value as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(value) ?? "null";
+}
+
+/**
+ * CHG-000086: which masters a draft's copy (state.m) no longer matches: "Suggestion rules" (rule
+ * tables, Do/Di, torque limit) and "Materials". Empty when the draft is up to date.
+ */
+export function mastersChangedOf(draft: Partial<QuoteState["m"]> | null | undefined, current: QuoteState["m"]): string[] {
+  const d = (draft ?? {}) as Partial<QuoteState["m"]>;
+  const out: string[] = [];
+  if (stableJson(d.rules) !== stableJson(current.rules) || stableJson(d.doDi) !== stableJson(current.doDi) || stableJson(d.torqueLimit) !== stableJson(current.torqueLimit)) out.push("Suggestion rules");
+  if (stableJson(d.materials) !== stableJson(current.materials)) out.push("Materials");
+  return out;
+}
+
 /**
  * Builds a draft's wizard state from the frozen requirement: the engine's suggestions per part,
  * the house price layout (machines one set price, spares line by line), today's date in the
