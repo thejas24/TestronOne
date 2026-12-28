@@ -11,3 +11,4 @@ export * from "./steps/pages-step";
 export * from "./steps/price-step";
 export * from "./steps/terms-step";
 export * from "./steps/review-step";
+export * from "./steps/review-issues";

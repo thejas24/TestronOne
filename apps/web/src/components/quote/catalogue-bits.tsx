@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Calculator, Check, CircleDashed, Factory, Link2, Link2Off, Lock, Package, Plus, Search, TrendingDown, TrendingUp, Truck, X } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Product } from "@testron/shared";
 import { computeCosting, formatMinor, linkedProductIds, PART_NAMES, productRateIn, QUOTE_PART_TYPES, type CostingProduct, type ProductLinks, type QuoteCosting, type QuoteFx, type QuotePages, type QuoteState } from "@testron/shared/quotation";
 import { fetchProductsByIds } from "@/api/products";
@@ -108,11 +108,15 @@ export function useLiveCosting(entityId: number, state: QuoteState, built: Pick<
     enabled: enabled && ids.length > 0,
     staleTime: 30_000,
   });
-  if (!enabled) return null;
-  const map = new Map<number, CostingProduct>(
-    (products.data?.products ?? []).map((p) => [p.id, { id: p.id, code: p.code, description: p.description, source: p.source, make: makeLabel(p.makeCode), model: p.model, costs: p.costs ?? {}, confirmed: p.confirmed, active: p.active }]),
-  );
-  return computeCosting(built, links, map, fx);
+  const data = products.data;
+  // CHG-000088: worked out again only when the draft, its products or the rate change.
+  return useMemo(() => {
+    if (!enabled) return null;
+    const map = new Map<number, CostingProduct>(
+      (data?.products ?? []).map((p) => [p.id, { id: p.id, code: p.code, description: p.description, source: p.source, make: makeLabel(p.makeCode), model: p.model, costs: p.costs ?? {}, confirmed: p.confirmed, active: p.active }]),
+    );
+    return computeCosting(built, productLinks(state), map, fx);
+  }, [enabled, built, state, data, fx, makeLabel]);
 }
 
 const money = (minor: number, cur: string) => `${formatMinor(minor, cur)} ${cur}`;

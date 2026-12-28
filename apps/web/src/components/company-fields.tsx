@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 import { COUNTRIES, findCountry, type MasterListCategory } from "@testron/shared";
 import { fetchMasterList } from "@/api/companies";
 import { fetchListValues } from "@/api/masters";
@@ -79,7 +79,8 @@ export function useMasterValues(category: MasterListCategory, all = false) {
 /** SPEC-0017-ADD-002: code → label for display, retired values included; an unknown code is shown as stored. */
 export function useMasterLabel(category: MasterListCategory) {
   const all = useMasterValues(category, true);
-  return (code: string) => (code ? all?.find((v) => v.code === code)?.label ?? code : "");
+  // Stable while the list is unchanged, so callers can memoise on it (CHG-000088).
+  return useCallback((code: string) => (code ? all?.find((v) => v.code === code)?.label ?? code : ""), [all]);
 }
 
 /** A select of active values of a master list, keeping a retired value that is already stored. */

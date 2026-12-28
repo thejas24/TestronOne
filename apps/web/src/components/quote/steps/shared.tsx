@@ -6,7 +6,7 @@ import { type ReactNode } from "react";
 import {
 DEFAULT_BARREL_RULES,PART_NAMES,QUOTE_PART_TYPES,barrelBehaviour,barrelTypesOf,formatMinor,type DerivedPart,type PartState,type QuoteDocContext,type QuotePages,type QuotePartType,
 type QuoteState,type Supply
-} from "@testron/shared/quotation";
+,type ReviewIssue } from "@testron/shared/quotation";
 import type { QuoteDetail } from "@/api/quotes";
 import { selectClass } from "@/components/company-fields";
 import { CardTitle } from "@/components/company/card-title";
@@ -35,6 +35,10 @@ export type WizardCtx = {
   quote: QuoteDetail;
   readOnly: boolean;
   goStep: (key: StepKey) => void;
+  /** CHG-000088: the Review issues, worked out once by the page for the step bar and the Review step. */
+  issues: ReviewIssue[];
+  /** CHG-000088: whether this user can open Masters (Admin tier), for the Review links. */
+  canOpenMasters: boolean;
   /** Phase 5: Submit for Approval (or the approver's actions), shown at the end of the Review step. */
   review?: (todo: number) => ReactNode;
   /** SPEC-0005-ADD-004: the quote currency and how to change it. */

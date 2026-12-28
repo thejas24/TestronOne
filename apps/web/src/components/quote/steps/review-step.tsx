@@ -1,26 +1,21 @@
 import {
 AlertTriangle,CheckCircle2,GitCompare,ShieldCheck,Sparkles
 } from "lucide-react";
-import { PART_NAMES,canApprove,quotePagesInputFrom,quoteReview,catalogueReviewIssues } from "@testron/shared/quotation";
+import { PART_NAMES,canApprove,quotePagesInputFrom,type ReviewIssue } from "@testron/shared/quotation";
 import { CardTitle } from "@/components/company/card-title";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { QuoteCostingCard,useCanSeeCost,useLiveCosting } from "../catalogue-bits";
+import { QuoteCostingCard,useCanSeeCost } from "../catalogue-bits";
 import { Flag,StepHead,WField,textareaClass } from "../quote-ui";
-import { parts,type WizardCtx } from "./shared";
+import { Link } from "react-router";
+import { issueTarget } from "./review-issues";
+import { parts,STEPS,type WizardCtx } from "./shared";
 
 // ---------------------------------------------------------------- 11. Review
 
 export function ReviewStep({ w }: { w: WizardCtx }) {
-  // Linked products are looked up for everyone (an Unconfirmed one blocks approval); costs only reach Admins.
-  const costing = useLiveCosting(w.entityId, w.state, w.built, true, w.ctx.fx);
   const canSeeCost = useCanSeeCost();
-  const issues = [
-    ...quoteReview(w.ctx, w.state, w.built),
-    ...(costing ? catalogueReviewIssues(costing) : []),
-    // CHG-000072: a below-cost warning for Admins only (Sales never see costs); it does not block.
-    ...(canSeeCost && costing && costing.total.costMinor > 0 && costing.total.marginMinor < 0 ? [{ code: "below_cost", message: "The offer is priced below our cost. See Cost & margin.", blocking: false }] : []),
-  ];
+  const issues = w.issues;
   const blocking = issues.filter((i) => i.blocking);
   const warnings = issues.filter((i) => !i.blocking);
   const reviewed = parts(w.state).every((p) => w.state.q[p]?.ok);
@@ -31,14 +26,14 @@ export function ReviewStep({ w }: { w: WizardCtx }) {
       <Card>
         <CardTitle icon={canApprove(issues) ? CheckCircle2 : AlertTriangle}>{blocking.length ? `${blocking.length} to do before approval` : "Ready for approval"}</CardTitle>
         <ul className="mt-3 flex flex-col gap-2">
-          {blocking.map((i, n) => <li key={`b${n}`}><Flag icon={AlertTriangle}>{i.part ? <b>{PART_NAMES[i.part]}: </b> : null}{i.message}</Flag></li>)}
+          {blocking.map((i, n) => <li key={`b${n}`}><Flag icon={AlertTriangle}>{i.part ? <b>{PART_NAMES[i.part]}: </b> : null}{i.message}<IssueLink w={w} issue={i} /></Flag></li>)}
           {!blocking.length ? <li><Flag ok icon={CheckCircle2}>Nothing blocks approval.</Flag></li> : null}
         </ul>
         {warnings.length ? (
           <>
             <h3 className="mt-4 text-table font-semibold">To look at</h3>
             <ul className="mt-2 flex flex-col gap-1.5">
-              {warnings.map((i, n) => <li key={`w${n}`} className="flex items-start gap-2 text-table text-muted-foreground"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-foreground" aria-hidden />{i.part ? `${PART_NAMES[i.part]}: ` : ""}{i.message}</li>)}
+              {warnings.map((i, n) => <li key={`w${n}`} className="flex items-start gap-2 text-table text-muted-foreground"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-foreground" aria-hidden /><span>{i.part ? `${PART_NAMES[i.part]}: ` : ""}{i.message}<IssueLink w={w} issue={i} /></span></li>)}
             </ul>
           </>
         ) : null}
@@ -76,5 +71,20 @@ function RevisionSummary({ w }: { w: WizardCtx }) {
         {changes.length && !summary.trim() && !w.readOnly ? <Button size="sm" variant="secondary" className="mt-2" onClick={() => { const v = suggest(); w.update((s) => { s.doc ??= {}; s.doc.summary = v.slice(0, 300); }, true); }}><Sparkles aria-hidden />Suggest from the changes</Button> : null}
       </div>
     </Card>
+  );
+}
+
+/** CHG-000088: a link from a review issue to the step (or Masters) where it is fixed. */
+export function IssueLink({ w, issue }: { w: WizardCtx; issue: ReviewIssue }) {
+  const target = issueTarget(issue.code);
+  const cls = "ml-2 whitespace-nowrap text-label font-medium text-brand-foreground underline-offset-2 hover:underline";
+  if (target === "masters") return w.canOpenMasters ? <Link to="/masters" className={cls}>Open Masters</Link> : <span className="ml-2 text-label text-muted-foreground">An Admin fixes this in Masters.</span>;
+  const step = target ? STEPS.find((s) => s.key === target) : undefined;
+  if (!step || (step.key === "drawing" && !w.state.q.machine)) return null;
+  const part = issue.part;
+  return (
+    <button type="button" className={cls} onClick={() => { if (part && w.state.q[part]) w.setPart(part); w.goStep(step.key); }}>
+      Go to {step.label}
+    </button>
   );
 }

@@ -13,9 +13,11 @@ import { textareaClass } from "@/components/quote/quote-ui";
 import { useQuoteDraft, type SaveStatus } from "@/components/quote/use-quote-draft";
 import {
   BomStep, CustomerStep, DrawingStep, InputsStep, LeadStep, PagesStep, PriceStep, ReviewStep, STEPS, ScopeStep, SectionsStep, TermsStep,
-  type StepKey, type WizardCtx,
+  blockingByStep, useReviewIssues, type StepDef, type StepKey, type WizardCtx,
 } from "@/components/quote/wizard-steps";
 import { Button } from "@/components/ui/button";
+import { MASTERS_PATH, NAV_ITEMS } from "@/app/nav-config";
+import { usePermissions } from "@/context/use-permissions";
 import { Card } from "@/components/ui/card";
 import { Banner, MastersChangedBanner } from "@/components/quote/quote-banner";
 import { Dialog } from "@/components/ui/dialog";
@@ -113,6 +115,10 @@ function Wizard({ entityId, quote, open, ctx, currency }: { entityId: number; qu
       return { ok: false as const, error: e instanceof Error ? e.message : "The quotation could not be worked out." };
     }
   }, [ctx, state]);
+  const issues = useReviewIssues(entityId, ctx, state, built.ok ? built.value : null);
+  const { canSee } = usePermissions();
+  const mastersNav = NAV_ITEMS.find((i) => i.path === MASTERS_PATH);
+  const canOpenMasters = !!mastersNav && canSee(mastersNav);
   const deferredSpec = useDeferredValue(built.ok ? built.value.spec : null);
 
   const over = useMutation({
@@ -130,7 +136,7 @@ function Wizard({ entityId, quote, open, ctx, currency }: { entityId: number; qu
   if (!built.ok) {
     return <EmptyState icon={AlertTriangle} title="The quotation could not be worked out" description={built.error} />;
   }
-  const w: WizardCtx = { entityId, state, update: draft.update, part: currentPart, setPart: setPartState, D: built.value.derived[currentPart]!, built: built.value, ctx, quote, readOnly: !editable || draft.status === "conflict", goStep,
+  const w: WizardCtx = { entityId, state, update: draft.update, part: currentPart, setPart: setPartState, D: built.value.derived[currentPart]!, built: built.value, ctx, quote, readOnly: !editable || draft.status === "conflict", goStep, issues, canOpenMasters,
     money: { info: currency, flush: draft.flush, lockVersion: draft.lockVersion, refresh },
     review: editable ? (todo: number) => (
       <>
@@ -182,23 +188,7 @@ function Wizard({ entityId, quote, open, ctx, currency }: { entityId: number; qu
       ) : null}
 
       {/* CHG-000085: the steps wrap onto a second line rather than hiding Terms and Review off the edge. */}
-      <nav aria-label="Wizard steps" className="-mx-1 px-1">
-        <ol className="flex flex-wrap gap-1">
-          {steps.map((s, i) => (
-            <li key={s.key}>
-              <button
-                type="button"
-                aria-current={s.key === step.key ? "step" : undefined}
-                onClick={() => goStep(s.key)}
-                className={cn("flex items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1.5 text-label font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", s.key === step.key && "border-border bg-card text-foreground shadow-subtle")}
-              >
-                <span className={cn("flex size-5 items-center justify-center rounded-full text-[11px] tabular-nums", s.key === step.key ? "bg-primary text-primary-foreground" : i < stepIndex ? "bg-primary/15 text-brand-foreground" : "bg-muted")}>{i < stepIndex ? <Check className="size-3" aria-hidden /> : i + 1}</span>
-                {s.label}
-              </button>
-            </li>
-          ))}
-        </ol>
-      </nav>
+      <StepBar w={w} steps={steps} stepIndex={stepIndex} />
 
       <div role="group" aria-label="View" className="inline-flex w-fit rounded-md border border-border bg-muted/40 p-0.5 xl:hidden">
         {(["form", "preview"] as const).map((v) => (
@@ -327,3 +317,32 @@ function SaveBadge({ status, savedAt, editable }: { status: SaveStatus; savedAt:
   return <span role="status" aria-live="polite" className={cn("inline-flex items-center gap-1", m.cls)}><m.icon className={cn("size-3.5", status === "saving" && "animate-spin")} aria-hidden />{m.text}</span>;
 }
 
+
+/** The wizard's steps. CHG-000088: each step shows how many things block approval there; Review shows the total. */
+function StepBar({ w, steps, stepIndex }: { w: WizardCtx; steps: StepDef[]; stepIndex: number }) {
+  const issues = w.issues;
+  const todo: Partial<Record<StepKey, number>> = { ...blockingByStep(issues) };
+  const total = issues.filter((i) => i.blocking).length;
+  if (total) todo.review = total;
+  return (
+    <nav aria-label="Wizard steps" className="-mx-1 px-1">
+      <ol className="flex flex-wrap gap-1">
+        {steps.map((s, i) => (
+          <li key={s.key}>
+            <button
+              type="button"
+              aria-label={todo[s.key] ? `${s.label}, ${todo[s.key]} to do` : undefined}
+              aria-current={s.key === steps[stepIndex]!.key ? "step" : undefined}
+              onClick={() => w.goStep(s.key)}
+              className={cn("flex items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1.5 text-label font-medium text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", s.key === steps[stepIndex]!.key && "border-border bg-card text-foreground shadow-subtle")}
+            >
+              <span className={cn("flex size-5 items-center justify-center rounded-full text-[11px] tabular-nums", s.key === steps[stepIndex]!.key ? "bg-primary text-primary-foreground" : i < stepIndex ? "bg-primary/15 text-brand-foreground" : "bg-muted")}>{i < stepIndex ? <Check className="size-3" aria-hidden /> : i + 1}</span>
+              {s.label}
+              {todo[s.key] ? <span aria-hidden className="rounded-full bg-warning-surface px-1.5 text-[11px] font-semibold tabular-nums text-warning-foreground">{todo[s.key]}</span> : null}
+            </button>
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
